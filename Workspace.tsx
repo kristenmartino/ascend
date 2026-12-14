@@ -314,14 +314,15 @@ function Import({data,actor,busy,error,save,close,done}:any){
   async function commit(){
     report('')
     try{
-      const next=importSelected(data,rows.filter((r,i)=>selected.has(i)).map(r=>r.job),actor)
-      if(await save(next))done('Imported '+selected.size+(selected.size===1?' role':' roles'),'Today')
+      const jobs=rows.filter((r,i)=>selected.has(i)).map(r=>r.job)
+      const next=importSelected(data,jobs,actor)
+      if(await save(next))done('Imported '+jobs.length+(jobs.length===1?' role':' roles'),jobs.some(hasText)?'Review':'Today')
     }catch(e){report(e.message)}
   }
   return <Dialog wide title="Import opportunities" subtitle="Shortlist preview" {...{busy,close}} error={issue||error}
     footer={<button className={s.primary} disabled={busy||!selected.size||reading} onClick={commit}>Import {selected.size} selected</button>}>
     <label>JSON or CSV file<input type="file" disabled={busy||reading} accept=".csv,.json" onChange={e=>inspect(e.target.files?.[0])}/></label>
-    <p>Include company and title for each role. Up to 500 roles and 5 MB per file. Selected opportunities start as Saved. Existing applications stay unchanged.</p>
+    <p>Include company and title for each role. Up to 500 roles and 5 MB per file. Roles with drafts go to Review. Other roles start as Saved. Existing applications stay unchanged.</p>
     {reading && <p role="status">Checking your file…</p>}
     {!!rows.length && <>
       <div className={s.tabs}>
@@ -342,6 +343,7 @@ function Import({data,actor,busy,error,save,close,done}:any){
           }}/>
           <span><b>{[job?.company,job?.title].filter(Boolean).join(' · ')||'Row '+(i+1)}</b>
             <small>{[job?.priority,job?.location,job?.reqId,job?.source].filter(Boolean).join(' · ')}</small>
+            {hasText(job)&&<small>Draft for review · {Object.keys(materials).filter(k=>job[k]?.trim()).map(k=>materials[k]).join(' + ')}</small>}
             {reason&&<small>{reason}</small>}
           </span>
           <span className={s.stage} data-stage={kind}>{labels[kind]}</span>

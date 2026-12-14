@@ -210,6 +210,18 @@ function readRole(row) {
   }))
   const field=(...names)=>names.map(n=>display(values.get(norm(n)))).find(v=>v && !/^(n\/a|null|none|unknown|undisclosed|not specified)$/i.test(v))||''
   const job=blankJob()
+  // Import only explicit draft text. A file cannot supply approvals, actors,
+  // application dates or version history. Ordinary sourcing rows are unchanged.
+  if (Object.hasOwn(row,'application_draft')) {
+    const draft=row.application_draft
+    if (!draft || typeof draft!=='object' || Array.isArray(draft)) throw Error('Expected a draft with text fields.')
+    for (const [input,target] of [['resume','resume'],['cover_letter','coverLetter'],['answers','answers']]) {
+      if (!Object.hasOwn(draft,input)) continue
+      if (typeof draft[input]!=='string') throw Error('Use plain text for draft materials.')
+      job[target]=draft[input].trim()
+    }
+    if (!job.resume && !job.coverLetter && !job.answers) throw Error('No draft text found. Check the file before importing.')
+  }
   job.company=field('company','employer','company_name','employer_name','organization')
   job.title=field('title','job_title','role','position','role_title')
   job.externalId=field('opportunity_id','external_id','id','record_id')
@@ -306,7 +318,9 @@ export function importSelected(data,selectedJobs,actor) {
     validateJob(job)
     if (index.match(job).kind==='duplicate') throw Error('Already listed. Review the import again.')
     index.add(job)
-    return {...job,id:newId(),createdAt:at,updatedAt:at,updatedBy:actor,status:'Saved',appliedOn:'',versions:[]}
+    const draft=[job.resume,job.coverLetter,job.answers].some(value=>clean(value))
+    const versions=draft ? [{...material(job),number:1,at,by:actor}] : []
+    return {...job,id:newId(),createdAt:at,updatedAt:at,updatedBy:actor,status:draft?'Preparing':'Saved',appliedOn:'',versions}
   })
   return {...data,jobs:[...additions,...data.jobs]}
 }

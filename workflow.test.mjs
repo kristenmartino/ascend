@@ -113,3 +113,39 @@ test('parses CSV with quoted commas, multiline text, missing columns, invalid li
   assert.throws(()=>previewImport('company,title\n"Bad,Role',[]))
   assert.throws(()=>previewImport('title,title\nA,B',[]))
 })
+
+test('draft import creates one unapproved version, alongside regular discoveries',()=>{
+  const s=workspace({jobs:historical()})
+  const raw=JSON.stringify([{employer:'One',job_title:'Analyst',posting_id:'abc',
+    status:'Applied',submittedAt:'2026-12-12',approvedBy:b,versions:[{number:10,approvedBy:b}],
+    application_draft:{resume:'R\nRésumé',cover_letter:'Letter',answers:'A',approvedBy:b,by:b}},
+    {company:'Two',title:'Analyst',resume:'old unrelated data'}])
+  const rows=previewImport(raw,s.jobs)
+  assert.deepEqual(rows.map(r=>r.kind),['new','new'])
+  const state=importSelected(s,rows.map(r=>r.job),a)
+  const [job,lead]=state.jobs
+  assert.equal(job.status,'Preparing')
+  assert.equal(lead.status,'Saved')
+  assert.deepEqual(lead.versions,[])
+  assert.equal(lead.resume,'')
+  assert.equal(job.versions.length,1)
+  const [v]=job.versions
+  assert.deepEqual([v.number,v.by,v.resume,v.coverLetter,v.answers],[1,a,'R\nRésumé','Letter','A'])
+  assert.equal(v.approvedBy,undefined)
+  assert.equal(job.submittedAt,undefined)
+  assert.equal(job.appliedOn,'')
+  assert.throws(()=>edit(state,{appliedOn:today()},'submit'),/approve/)
+  const approved=edit(state,{},'approve',b)
+  assert.equal(approved.jobs[0].versions[0].approvedBy,b)
+  assert.equal(approved.jobs[0].versions.length,1)
+  assert.equal(edit(approved,{resume:'revise'}).jobs[0].status,'Preparing')
+  assert.deepEqual(previewImport(raw,state.jobs).map(r=>r.kind),['duplicate','duplicate'])
+  assert.deepEqual(state.jobs.slice(2),s.jobs)
+  validateSave(s,state)
+})
+test('malformed drafts never silently become empty leads',()=>{
+  for(const application_draft of [null,[],{},'content',{resume:[]},{answers:'  '},{cover_letter:'x'.repeat(100001)}]){
+    const [row]=previewImport(JSON.stringify([{company:'A',title:'B',application_draft}]),[])
+    assert.equal(row.kind,'invalid')
+  }
+})
