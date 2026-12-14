@@ -1,0 +1,502 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  stages, today, weekCount, scoreJob, blankJob, previewImport, importSelected,
+  saveJob, isSubmitted, safeUrl, matchJob
+} from './workflow.mjs'
+import s from './Workspace.module.css'
+
+const paths = {
+  plus: 'M12 5v14M5 12h14',
+  upload: 'M4 15v5h16v-5M12 15V3m-5 5 5-5 5 5',
+  edit: 'M4 16 16 4a2.83 2.83 0 0 1 4 4L8 20l-5 1zM14 6l4 4',
+  right: 'M9 6l6 6-6 6', left: 'M15 6l-6 6 6 6',
+  out: 'M14 4h6v6M20 4 9 15M10 5H4v15h15v-6',
+  search: 'M17 10a7 7 0 1 0-14 0 7 7 0 0 0 14 0zm-2 5 6 6',
+  close: 'M6 6l12 12M6 18 18 6',
+  lock: 'M7 10V7a5 5 0 0 1 10 0v3M5 10h14v11H5zM12 14v3',
+  refresh: 'M20 4v5h-5m5 0a8.5 8.5 0 1 0 0 7',
+  sliders: 'M3 8h4m4 0h10M3 16h10m4 0h4M11 8a2 2 0 1 1-4 0 2 2 0 1 1 4 0zm6 8a2 2 0 1 1-4 0 2 2 0 1 1 4 0z',
+  check: 'M5 12l5 5L20 6',
+  bell: 'M6 10a6 6 0 0 1 12 0v3l2 4H4l2-4zM10 20q2 3 4 0M12 3V2',
+  draft: 'M14 3H5v18h14V8zM14 3v6h5M9 13h6M9 17h4',
+  ready: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0zM8 12l3 3 5-6',
+  inbox: 'M3 14l4-9h10l4 9v5H3zM3 14h6l1 2h4l1-2h6',
+  arrow: 'M4 12h16m-6-6 6 6-6 6',
+}
+function Icon({ name, size = 17 }: {name: keyof typeof paths, size?: number}) {
+  return <svg width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d={paths[name]}/></svg>
+}
+const trackName = { A: 'Immediate income', B: 'Long-term career' }
+const fields = { skills: 'Skills', experience: 'Experience', interest: 'Interest', compensation: 'Compensation', location: 'Location' }
+const materials = { resume: 'Résumé', coverLetter: 'Cover letter', answers: 'Application answers' }
+const hasText = (job: any) => Object.keys(materials).some(k => job[k]?.trim())
+const inReview = j => j.status === 'Preparing' || (j.status === 'Saved' && hasText(j))
+const due = (j, day) => j.status !== 'Closed' && j.followUp && j.followUp <= day
+const dayText = (date, long = false) => {
+  if (!date || isNaN(Date.parse(date))) return '—'
+  return new Date(date.slice(0,10) + 'T12:00:00Z').toLocaleDateString('en-US', long
+    ? {weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC'}
+    : {month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC'})
+}
+const stamp = value => new Date(value).toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit',timeZone:'America/New_York',timeZoneName:'short'})
+const number = n => n.toLocaleString('en-US')
+const pageSize = 20
+const filters = {q:'', stage:'', source:'', track:'', sort:'Priority'}
+const tabNames = ['Today','Pipeline','Review']
+
+export default function Workspace({data,actor,preview,busy,error,save,refresh,lock}:any) {
+  const [page, pageTo] = useState(0)
+  const [view, setView] = useState('Today')
+  const [filter, update] = useState(filters)
+  const [modal, setModal] = useState('')
+  const [role, setRole] = useState<any>(null)
+  const [message, notify] = useState('')
+  const [day, setDay] = useState(()=>today())
+  const {jobs, goal, weights} = data
+  const change = (patch) => { update(f=>({...f,...patch})); pageTo(0) }
+  function go(next, patch={}) {
+    setView(next)
+    update({...filters, sort: next === 'Pipeline' ? 'Latest' : 'Priority', ...patch})
+    pageTo(0)
+  }
+  function open(job: any = null) { setRole(job); setModal('role') }
+  function done(text, target?) { setModal(''); notify(text); if(target) go(target) }
+  useEffect(()=>{
+    const id = setInterval(()=>setDay(today()),30000)
+    return ()=>clearInterval(id)
+  },[])
+  useEffect(()=>{
+    if(!message) return
+    const id = setTimeout(()=>notify(''),4500)
+    return ()=>clearTimeout(id)
+  },[message])
+  const counts = useMemo(()=>({
+    submitted:weekCount(jobs,day),
+    review:jobs.filter(inReview).length,
+    ready:jobs.filter(j=>j.status==='Approved').length,
+    due:jobs.filter(j=>due(j,day)).length
+  }),[jobs,day])
+  const sources = useMemo(()=> Array.from(new Set<string>(jobs.map(j=>j.source).filter(Boolean))).sort(),[jobs])
+  const list = useMemo(()=>{
+    const needle = filter.q.trim().toLowerCase()
+    const rows = jobs.filter(j=>{
+      if(view==='Today' && !['Saved','Preparing','Approved'].includes(j.status) && !due(j,day)) return false
+      if(view==='Review' && !inReview(j)) return false
+      if(filter.stage==='Due' ? !due(j,day) : filter.stage && j.status!==filter.stage) return false
+      if(filter.source && j.source!==filter.source || filter.track && j.track!==filter.track) return false
+      return !needle || [j.company,j.title,j.reqId,j.location].join(' ').toLowerCase().includes(needle)
+    }).map(j=>({j, ...scoreJob(j,weights)}))
+    const priority = j => due(j,day) ? 0 : j.status==='Approved' ? 1 : inReview(j) ? 2 : 3
+    const byScore = (a,b) => (b.score??-1) - (a.score??-1)
+    // Use the timestamp of the recorded submission, keeping the Eastern calendar
+    // date for display and weekly goal calculations.
+    const latest = j => j.submittedAt || j.appliedOn || j.createdAt || j.discoveredOn || ''
+    return rows.sort((a,b)=>{
+      if(filter.sort==='Fit') return byScore(a,b)
+      if(filter.sort==='Company') return a.j.company.localeCompare(b.j.company)
+      if(filter.sort==='Latest') return latest(b.j).localeCompare(latest(a.j))
+      const urgency=priority(a.j)-priority(b.j)
+      if(urgency)return urgency
+      if(due(a.j,day))return a.j.followUp.localeCompare(b.j.followUp)||byScore(a,b)
+      return (a.j.priority||'Z').localeCompare(b.j.priority||'Z', 'en', {numeric:true}) ||
+        (a.j.batchOrder??Infinity)-(b.j.batchOrder??Infinity) || byScore(a,b)
+    })
+  },[view,filter,jobs,weights,day])
+  const start = Math.max(0,Math.min(page, Math.ceil(list.length/pageSize)-1))*pageSize
+  const filtered = !!(filter.stage || filter.source || filter.track || filter.q)
+  const props = {data,actor,busy,error,save,done,close:()=>setModal('')}
+  const title = view === 'Review' ? 'Application review' : view
+  const stageOptions = view==='Today' ? ['Saved','Preparing','Approved','Due'] : view === 'Review' ? ['Saved','Preparing'] : [...stages,'Due']
+  const shell = useRef<HTMLElement>(null)
+  function turn(delta) {
+    pageTo(start/pageSize + delta)
+    shell.current?.focus({preventScroll:true})
+    shell.current?.scrollIntoView({block:'start'})
+  }
+  return <div className={s.app}>
+    <header className={s.header}>
+      <div className={s.frame}>
+        <div className={s.brand}>
+          <svg viewBox="0 0 36 36" height="34" width="34" aria-hidden="true">
+            <rect width="36" height="36" rx="10" fill="#104c40"/>
+            <path d="M5 26 15 8h4L9 26zM12 26 22 8l10 18h-4l-6-11-6 11z" fill="#e1fae9"/>
+            <path d="m19 26 3-5 3 5z" fill="#efc578"/>
+          </svg>Ascend
+        </div>
+        <nav className={s.nav} aria-label="Workspace">
+          {tabNames.map(tab=><button key={tab} aria-current={view===tab?'page':undefined} onClick={()=>go(tab)}>{tab}
+            {tab==='Review' && counts.review>0 && <span>{counts.review}</span>}
+          </button>)}
+        </nav>
+        <div className={s.user}>
+          <span className={s.actor} title={actor}>{preview?'Local preview':actor}</span>
+          <button className={s.icon} disabled={busy} aria-label="Refresh workspace" title="Refresh workspace" onClick={()=>refresh()}><Icon name="refresh"/></button>
+          <button className={s.icon} disabled={busy} aria-label="Workspace settings" title="Goal & fit weights" onClick={()=>setModal('settings')}><Icon name="sliders"/></button>
+          {!preview && <button className={s.icon} disabled={busy} aria-label="Lock workspace" title="Lock workspace" onClick={()=>lock()}><Icon name="lock"/></button>}
+        </div>
+      </div>
+    </header>
+    <main className={s.frame}>
+      {preview && <div className={s.preview}>Local preview · Fictional data only. Changes stay in this browser.</div>}
+      <div className={s.heading}>
+        <div>
+          <div className={s.eyebrow}>{view==='Today'?dayText(day,true):view==='Review'?'Drafts and decisions':'All opportunities'}</div>
+          <h1>{title}</h1>
+        </div>
+        <div className={s.actions}>
+          <button className={s.btn} onClick={()=>setModal('import')} disabled={busy}><Icon name="upload"/>Import</button>
+          <button className={s.primary} onClick={()=>open()} disabled={busy}><Icon name="plus"/>Add role</button>
+        </div>
+      </div>
+      {error && !modal && <div className={s.error} role="alert">{error}</div>}
+      {view==='Today' && <section className={s.overview} aria-label="Weekly activity">
+        <button className={s.progress} onClick={()=>setModal('settings')} title="Adjust weekly goal">
+          <span className={s.progTitle}>Applications this week <Icon name="edit" size={15}/></span>
+          <span className={s.progNumber}><strong>{counts.submitted}</strong> submitted<span>Goal {goal.min}–{goal.max}</span></span>
+          <span className={s.meter} aria-hidden="true" style={{'--start':goal.min/goal.max*100+'%', '--fill':Math.min(1,counts.submitted/goal.max)*100+'%', '--step':100/Math.min(60,goal.max)+'%'} as any}><i/></span>
+        </button>
+        <div className={s.stats}>
+          <button onClick={()=>go('Review')}><Icon name="draft" size={19}/><b>{counts.review}</b>In review</button>
+          <button onClick={()=>go('Today',{stage:'Approved'})}><Icon name="ready" size={19}/><b>{counts.ready}</b>Approved</button>
+          <button onClick={()=>go('Today',{stage:'Due'})}><Icon name="bell" size={19}/><b>{counts.due}</b>Follow-ups due</button>
+        </div>
+      </section>}
+      {view==='Review' && <p className={s.intro}>Open a draft to check its materials. Approved applications move to Today, where you can record submission after applying.</p>}
+      <section ref={shell} tabIndex={-1} className={s.list} aria-label="Opportunities">
+        <div className={s.listTop}>
+          <h2>{view==='Today'?'Action queue':view==='Review'?'Drafts':'Roles'} <span>{number(list.length)}</span></h2>
+          <button className={s.link} onClick={()=>setModal('settings')}><Icon name="sliders" size={16}/>Fit weights</button>
+        </div>
+        <div className={s.toolbar}>
+          <div className={s.search}>
+            <Icon name="search"/>
+            <input type="search" placeholder="Search company or role" aria-label="Search company or role" value={filter.q} onChange={e=>change({q:e.target.value})}/>
+          </div>
+          <select aria-label="Filter by stage" value={filter.stage} onChange={e=>change({stage:e.target.value})}>
+            <option value="">All stages</option>
+            {stageOptions.map(opt=><option key={opt} value={opt}>{opt==='Due'?'Follow-ups due':opt}</option>)}
+          </select>
+          <select aria-label="Filter by track" value={filter.track} onChange={e=>change({track:e.target.value})}>
+            <option value="">Both tracks</option>
+            <option value="A">Immediate income</option><option value="B">Long-term career</option>
+          </select>
+          <select aria-label="Filter by source" value={filter.source} onChange={e=>change({source:e.target.value})}>
+            <option value="">All sources</option>
+            {sources.map(src=><option key={src}>{src}</option>)}
+          </select>
+          <select aria-label="Sort roles" value={filter.sort} onChange={e=>change({sort:e.target.value})}>
+            <option value="Priority">Priority first</option><option value="Latest">Newest first</option>
+            <option value="Fit">Highest score</option><option value="Company">Company A–Z</option>
+          </select>
+        </div>
+        {filtered && <button className={s.clear} onClick={()=>go(view)}>Clear filters <Icon name="close" size={14}/></button>}
+        {list.length ? <>
+          <div className={s.tableHead} aria-hidden="true"><span>Role & company</span><span>Stage</span><span>{view==='Pipeline'?'Applied / follow-up':'Next action'}</span><span>Score</span></div>
+          {list.slice(start,start+pageSize).map(({j,score,kind})=>{
+            const isDue=due(j,day)
+            const cue=isDue?'Follow up':j.status==='Approved'?'Apply externally':inReview(j)?'Review materials':j.nextAction||'Prepare draft'
+            return <button type="button" key={j.id} className={s.row} onClick={()=>open(j)}>
+              <span className={s.role}>
+                <strong>{j.title}</strong>
+                <small>{[j.company,trackName[j.track],j.source].filter(Boolean).join('  ·  ')}</small>
+              </span>
+              <span className={s.stage} data-stage={j.status}>{j.status}</span>
+              <span className={s.next}>
+                {view==='Pipeline'?<>{j.appliedOn?dayText(j.appliedOn):'—'}</>:<span>{cue}</span>}
+                {view!=='Pipeline'&&!isDue&&(j.priority||j.effortMinutes)&&<small>{[j.priority,j.effortMinutes?j.effortMinutes+' min':null].filter(Boolean).join(' · ')}</small>}
+                {j.status!=='Closed' && j.followUp && <small className={isDue?s.due:''}>{view==='Pipeline'?'Follow up · ':''}{j.followUp===day?'Today':dayText(j.followUp)}</small>}
+              </span>
+              <span className={s.score}>{score!=null && <strong>{score.toFixed(1)}</strong>}<small>{kind}</small></span>
+              <Icon name="right"/>
+            </button>
+          })}
+          <div className={s.pages}>
+            <span>{number(start+1)}–{number(Math.min(list.length,start+pageSize))} of {number(list.length)}</span>
+            {view==='Today' && <button className={s.link} onClick={()=>go('Pipeline')}>View pipeline <Icon name="arrow"/></button>}
+            {list.length>pageSize && <div className={s.actions}>
+              <button className={s.btn} aria-label="Previous page" disabled={!start} onClick={()=>turn(-1)}><Icon name="left"/></button>
+              <button className={s.btn} aria-label="Next page" disabled={start+pageSize>=list.length} onClick={()=>turn(1)}><Icon name="right"/></button>
+            </div>}
+          </div>
+        </> : <div className={s.empty}>
+          <span><Icon name={filtered?'search':view==='Review'?'ready':'inbox'} size={26}/></span>
+          <h3>{filtered?'No matching roles':view==='Review'?'No drafts to review':jobs.length?'Your queue is clear':'Start with an opportunity'}</h3>
+          <p>{filtered?'Try a different search or clear your filters.':view==='Review'?'Save a role as Preparing or add materials to start a review.':'Add a role or import a shortlist to start preparing applications.'}</p>
+          {filtered ? <button className={s.btn} onClick={()=>go(view)}>Clear filters</button> :
+            view==='Review'||jobs.length ? <button className={s.link} onClick={()=>go('Pipeline')}>View pipeline ({number(jobs.length)}) <Icon name="arrow"/></button> :
+              <button className={s.btn} onClick={()=>setModal('import')}>Import shortlist <Icon name="arrow"/></button>}
+        </div>}
+      </section>
+      <div role="status" className={(message||busy)&&!modal?s.toast:''}>{!modal&&(busy?'Updating workspace…':message)}</div>
+    </main>
+    {modal==='settings' && <Settings {...props} preview={preview}/>}
+    {modal==='import' && <Import {...props}/>}
+    {modal==='role' && <Role {...props} original={role} initialTab={view==='Review'?'Materials':'Role'}/>}
+  </div>
+}
+
+function Dialog({title,subtitle,close,children,footer,busy,error,wide=false,tabs}:any){
+  const ref=useRef<HTMLDialogElement>(null)
+  useEffect(()=>{
+    const el=ref.current!
+    el.showModal()
+    return ()=>el.close()
+  },[])
+  return <dialog ref={ref} className={wide?s.wide:s.modal} aria-labelledby="title" onCancel={e=>{e.preventDefault(); if(!busy)close()}}>
+    <div className={s.inside}>
+      <div className={s.modalTop}>
+        <div><div className={s.eyebrow}>{subtitle}</div><h2 id="title">{title}</h2></div>
+        <button disabled={busy} className={s.icon} aria-label="Close dialog" onClick={close}><Icon name="close" size={21}/></button>
+      </div>
+      {tabs}
+      <div className={s.scroll}>{children}</div>
+      {error && <div className={s.error} role="alert">{error}</div>}
+      <div className={s.footer} aria-busy={busy}>
+        <button className={s.btn} onClick={close} disabled={busy}>Cancel</button>
+        {footer}
+      </div>
+    </div>
+  </dialog>
+}
+
+function Sliders({values,set,parts=null}:any){
+  return <div className={s.sliders}>
+    {Object.keys(fields).map(k=><label key={k}><span>{fields[k]} <b>{values[k]}</b>
+      {parts && <small>{Number(parts[k]||0).toFixed(1)} pts</small>}</span>
+      <input type="range" min="0" max="100" value={values[k]} onChange={e=>set({...values,[k]:+e.target.value})}/>
+    </label>)}
+  </div>
+}
+function Settings({data,busy,error,save,close,done,actor,preview}:any) {
+  const [goal,target] = useState(data.goal)
+  const [weights,tune] = useState(data.weights)
+  const valid=Number.isInteger(goal.min)&&goal.min>=1&&Number.isInteger(goal.max)&&goal.max>=goal.min
+  const weighted=Object.values(weights).some(Boolean)
+  async function commit(){
+    if(await save({...data,weights,goal}))done('Workspace settings saved')
+  }
+  return <Dialog title="Workspace settings" subtitle="Shared preferences" {...{close,busy,error}}
+    footer={<button className={s.primary} disabled={busy||!valid||!weighted} onClick={commit}>Save settings</button>}>
+    {!preview && <p>Signed in as <strong>{actor}</strong></p>}
+    <h3>Weekly goal</h3>
+    <p>Submitted applications from Monday to Sunday, Eastern time.</p>
+    <div className={s.pair}>{['min','max'].map(k=><label key={k}>{k==='min'?'Minimum':'Target'}
+      <input type="number" min={1} step={1} value={goal[k]||''} onChange={e=>target({...goal,[k]:+e.target.value})}/>
+    </label>)}</div>
+    {!valid&&<p role="alert">Enter whole numbers starting at 1. The target must meet or exceed the minimum.</p>}
+    <h3>Fit weights</h3>
+    <p>Weights scale to 100% across all manually rated roles. Imported source scores stay separate.</p>
+    <Sliders values={weights} set={tune}/>
+    {!weighted&&<p role="alert">Choose at least one positive weight.</p>}
+  </Dialog>
+}
+
+function Import({data,actor,busy,error,save,close,done}:any){
+  const [rows,show]=useState<any[]>([])
+  const [selected,choose]=useState<Set<number>>(new Set())
+  const [issue,report]=useState('')
+  const [reading,read]=useState(false)
+  const [filter,showKind]=useState('')
+  const newRows=()=>new Set(rows.flatMap((r,i)=>r.kind==='new'?[i]:[]))
+  const labels={ new:'New',possible:'Check first',duplicate:'Duplicate',invalid:'Invalid' }
+  async function inspect(file: File){
+    if(!file)return
+    report('');read(true);show([]);choose(new Set());showKind('')
+    try{
+      if(file.size>5_000_000)throw Error('Please split this file into batches under 5 MB.')
+      const result=previewImport(await file.text(),data.jobs)
+      if(!result.length)throw Error('No roles found in this file.')
+      show(result)
+      choose(new Set<number>(result.flatMap((r,i)=>r.kind==='new'?[i]:[])))
+    }catch(e){report(e.message || 'Could not read the file.')}
+    finally{read(false)}
+  }
+  async function commit(){
+    report('')
+    try{
+      const next=importSelected(data,rows.filter((r,i)=>selected.has(i)).map(r=>r.job),actor)
+      if(await save(next))done('Imported '+selected.size+(selected.size===1?' role':' roles'),'Today')
+    }catch(e){report(e.message)}
+  }
+  return <Dialog wide title="Import opportunities" subtitle="Shortlist preview" {...{busy,close}} error={issue||error}
+    footer={<button className={s.primary} disabled={busy||!selected.size||reading} onClick={commit}>Import {selected.size} selected</button>}>
+    <label>JSON or CSV file<input type="file" disabled={busy||reading} accept=".csv,.json" onChange={e=>inspect(e.target.files?.[0])}/></label>
+    <p>Include company and title for each role. Up to 500 roles and 5 MB per file. Selected opportunities start as Saved. Existing applications stay unchanged.</p>
+    {reading && <p role="status">Checking your file…</p>}
+    {!!rows.length && <>
+      <div className={s.tabs}>
+        {['',...Object.keys(labels)].map(k=><button key={k} aria-pressed={filter===k} onClick={()=>showKind(k)}>{k?labels[k]:'All'} · {rows.filter(r=>!k||r.kind===k).length}</button>)}
+      </div>
+      <div className={s.importBar}>
+        <button className={s.link} onClick={()=>choose(newRows())}>Select new only</button>
+        <button className={s.link} onClick={()=>choose(new Set())}>Deselect all</button>
+      </div>
+      <p>Review flagged roles individually. Duplicates and invalid rows are blocked.</p>
+      {rows.map(({job,kind,reason},i)=>filter&&filter!==kind ? null :
+        <label key={i} className={s.importRow}>
+          <input type="checkbox" disabled={busy||!['new','possible'].includes(kind)} checked={selected.has(i)} onChange={e=>{
+            const next=new Set(selected)
+            if(e.target.checked)next.add(i)
+            else next.delete(i)
+            choose(next)
+          }}/>
+          <span><b>{[job?.company,job?.title].filter(Boolean).join(' · ')||'Row '+(i+1)}</b>
+            <small>{[job?.priority,job?.location,job?.reqId,job?.source].filter(Boolean).join(' · ')}</small>
+            {reason&&<small>{reason}</small>}
+          </span>
+          <span className={s.stage} data-stage={kind}>{labels[kind]}</span>
+        </label>)}
+    </>}
+  </Dialog>
+}
+
+function Posting({url}) {
+  const href=safeUrl(url)
+  return href?<a className={s.link} href={href} target="_blank" rel="noopener noreferrer">Open posting <Icon name="out" size={15}/></a>:null
+}
+
+function Role({data,actor,busy,error,save,close,done,original,initialTab}:any) {
+  const [job,edit]=useState<any>(()=>({
+    ...blankJob(),...original,
+    ratings:{...blankJob().ratings,...original?.ratings},
+    unrated:original?.ratings ? Boolean(original.unrated) : true
+  }))
+  const [section,select]=useState(initialTab)
+  const [issue,report]=useState('')
+  const [dirty,setDirty]=useState(false)
+  const [date,chooseDate]=useState(()=>today())
+  const [confirmed,confirmSubmit]=useState(false)
+  const [copied,copyLabel]=useState('')
+  const submitted=original && isSubmitted(original)
+  const locked=Boolean(original?.submittedAt)
+  const versions=job.versions||[]
+  const last=versions[versions.length-1]
+  const approved=original?.status==='Approved' && job.status==='Approved'
+  const revised=approved&&['title','company','url','reqId',...Object.keys(materials)].some(k=>job[k]!== (original[k]??''))
+  const canSubmit=approved&&!revised
+  const fit=scoreJob(job,data.weights)
+  const tabs=['Role','Materials','Fit',...(versions.length?['Versions']:[]),...(canSubmit?['Submission']:[])]
+  const [newMatch,match]=useState('')
+  const top=useRef<HTMLDivElement>(null)
+  useEffect(()=>{
+    if(top.current) top.current.parentElement.scrollTop=0
+  },[section])
+  function move(tab) {select(tab);report('');copyLabel('');confirmSubmit(false)}
+  function patch(values) {
+    edit(current=>({...current,...values}))
+    setDirty(true);report('');copyLabel('');match('')
+  }
+  function cancel() { if(!dirty || window.confirm('Discard your unsaved changes?'))close() }
+  async function commit(action='save'){
+    report('')
+    if(!job.company.trim()||!job.title.trim()||job.url&&!safeUrl(job.url)) {
+      move('Role')
+      report(!job.company.trim()||!job.title.trim()?'Enter a company and job title.':'Check the posting URL. Include https:// or http://.')
+      return
+    }
+    try {
+      if(!job.id && !newMatch){
+        const found=matchJob(job,data.jobs)
+        if(found.kind==='possible'){match(found.reason||'A similar role is already in your pipeline.');return}
+      }
+      const draft=action==='submit'?{...job,appliedOn:date}:job
+      const next=saveJob(data,draft,actor,action)
+      if(await save(next)){
+        if(action==='submit')done('Submission recorded','Pipeline')
+        else if(action==='approve')done('Approved · Ready to apply','Today')
+        else done(revised?'New draft saved. Approval cleared.':'Role saved', !original?'Today':undefined)
+      }
+    }catch(e){report(e.message)}
+  }
+  async function copy(k){
+    try{await navigator.clipboard.writeText(job[k]);copyLabel(k)}
+    catch{report('Clipboard access is blocked. Select the text to copy it manually.')}
+  }
+  function field(k:string,label:string,rows=0,hidden=false){
+    const props={value:job[k]??'',onChange:e=>patch({[k]:e.target.value}),readOnly:hidden}
+    return <label key={k}>{label}{rows?<textarea {...props} rows={rows}/>:<input {...props} required={['company','title'].includes(k)}/>}</label>
+  }
+  const statusOptions=submitted ? ['Applied','Interview','Offer','Closed'] : original?.status==='Approved' ? ['Approved','Closed'] : ['Saved','Preparing','Closed']
+  const canApprove=!submitted && job.status!=='Closed' && !canSubmit
+  const footer=<>
+    {section==='Submission' ?
+      <button className={s.primary} disabled={busy||!confirmed||!date} onClick={()=>commit('submit')}>Record submission</button> :
+      <>
+        <button className={section==='Materials'&&canApprove||canSubmit?s.btn:s.primary} disabled={busy} onClick={()=>commit()}>{newMatch?'Save anyway':'Save'}</button>
+        {section==='Materials' && canApprove && <button className={s.primary} disabled={busy||!hasText(job)} onClick={()=>commit('approve')}>{newMatch?'Approve anyway':'Approve'}</button>}
+        {canSubmit && <button className={s.primary} disabled={busy} onClick={()=>move('Submission')}>Record submission</button>}
+      </>}
+  </>
+  return <Dialog wide title={original ? original.title:'Add role'} subtitle={original?original.company+' · '+original.status:'New opportunity'}
+    busy={busy} error={issue||newMatch||error} close={cancel} footer={footer}
+    tabs={<div className={s.tabs}>{tabs.map(t=><button key={t} aria-pressed={section===t} onClick={()=>move(t)}>{t}</button>)}</div>}>
+    <div ref={top}/>
+    {job.priorFlag && <p className={s.caution}><b>Check first</b> · {job.priorFlag}</p>}
+    {revised && <p className={s.notice}>Changing this version clears approval. Review the revised materials before applying.</p>}
+    {section==='Role' && <>
+      {(job.priority || job.effortMinutes) && <p>{[job.priority,job.effortMinutes?job.effortMinutes+' min estimated effort':''].filter(Boolean).join(' · ')}</p>}
+      <div className={s.pair}>{field('company','Company',0,locked)}{field('title','Job title',0,locked)}</div>
+      <div className={s.pair}>
+        <label>Stage<select value={job.status} onChange={e=>patch({status:e.target.value})}>
+          {statusOptions.map(t=><option key={t}>{t}</option>)}
+        </select></label>
+        <label>Track<select value={job.track||''} onChange={e=>patch({track:e.target.value})}>
+          <option value="">Unassigned</option><option value="A">Immediate income</option><option value="B">Long-term career</option>
+        </select></label>
+      </div>
+      <div className={s.inline}><span>Posting URL</span><Posting url={job.url}/></div>
+      <input aria-label="Posting URL" type="url" placeholder="https://" value={job.url||''} readOnly={locked} onChange={e=>patch({url:e.target.value})}/>
+      <div className={s.pair}>
+        {field('nextAction','Next action')}
+        <label>Follow up on<input type="date" value={job.followUp||''} onChange={e=>patch({followUp:e.target.value})}/></label>
+      </div>
+      {submitted && <label>Applied on<input type="date" max={today()} readOnly={locked} value={job.appliedOn||''} onChange={e=>patch({appliedOn:e.target.value})}/></label>}
+      {field('notes','Notes',3)}
+      <div className={s.pair}>{field('source','Source')}{field('reqId','Requisition ID',0,locked)}</div>
+      <div className={s.pair}>{field('location','Location')}{field('pay','Compensation')}</div>
+      {field('description','Job description',5)}
+      {!submitted && <button className={s.link} onClick={()=>move('Materials')}>Review materials <Icon name="arrow"/></button>}
+    </>}
+    {section==='Materials'&& <>
+      {submitted ? <p className={s.notice}>{hasText(job)?'Submitted materials are locked.':'There are no materials attached to this historical record.'}</p> :
+        <p className={s.notice}>{canSubmit?'Approved by '+(last?.approvedBy||'a reviewer')+'. Edits require fresh approval.':'Add a résumé, cover letter or answers to approve a version. Approval does not send an application.'}</p>}
+      {['strengths','gaps','positioning','description'].some(k=>job[k])&&
+        <details><summary>Role and tailoring notes</summary>
+          {Object.entries({strengths:'Strengths',gaps:'Gaps',positioning:'Positioning',description:'Job description'}).map(([k,label])=>job[k]&&<div key={k}><b>{label}</b><p className={s.pre}>{job[k]}</p></div>)}
+        </details>}
+      {Object.entries(materials).map(([k,label])=>(!submitted || job[k])&& <div key={k}>
+        <div className={s.inline}><span>{label}</span>{job[k]&&<button className={s.link} onClick={()=>copy(k)}>{copied===k?'Copied':'Copy'}</button>}</div>
+        <textarea aria-label={label} rows={k==='resume'?8:5} value={job[k]||''} readOnly={submitted} onChange={e=>patch({[k]:e.target.value})}/>
+      </div>)}
+    </>}
+    {section==='Fit' && <>
+      <div className={s.inline}><h3>{fit.kind==='Unrated'?'Unrated':fit.kind+' score · '+fit.score.toFixed(1)}</h3>
+        {fit.kind==='Fit'&&<button className={s.link} onClick={()=>patch({unrated:true})}>Clear rating</button>}</div>
+      <p>Adjust each factor from 0 to 100. Manual ratings use your shared fit weights. Leave unknowns at 50.</p>
+      {job.sourceScore!=null&&fit.kind==='Fit'&& <p>Original source score · {job.sourceScore}</p>}
+      <Sliders values={job.ratings} set={ratings=>patch({ratings,unrated:false})} parts={fit.kind==='Fit'?fit.contributions:null}/>
+      {field('strengths','Strengths',3)}
+      {field('gaps','Gaps to review',3)}
+      {field('positioning','Recommended positioning',3)}
+    </>}
+    {section==='Versions' && [...versions].reverse().map(v=><details key={v.number}>
+      <summary>Version {v.number} · {v.submittedAt?'Submitted':v.approvedAt?'Approved':'Draft'}</summary>
+      <b>{v.company} · {v.title}</b>
+      <p>Saved by {v.by} · {stamp(v.at)}</p>
+      {v.approvedAt&&<p>Approved by {v.approvedBy} · {stamp(v.approvedAt)}</p>}
+      {v.submittedAt&&<p>Recorded by {v.submittedBy} · {stamp(v.submittedAt)}</p>}
+      {v.reqId&& <p>Requisition {v.reqId}</p>}
+      <Posting url={v.url}/>
+      {Object.entries(materials).map(([k,label])=>v[k]&&<div key={k}><b>{label}</b><p className={s.pre}>{v[k]}</p></div>)}
+    </details>)}
+    {section==='Submission' && canSubmit && <>
+      <h3>{job.company} · {job.title}</h3>
+      <p>Version {last?.number} approved by {last?.approvedBy}. Complete your application on the employer’s site, then record it here.</p>
+      <Posting url={job.url}/>
+      <button className={s.link} style={{display:'flex',margin:'16px 0'}} onClick={()=>move('Materials')}>View approved materials <Icon name="arrow"/></button>
+      <label>Application date<input type="date" value={date} max={today()} onChange={e=>chooseDate(e.target.value)}/></label>
+      <label className={s.confirm}><input type="checkbox" checked={confirmed} onChange={e=>confirmSubmit(e.target.checked)}/>I submitted this approved version externally.</label>
+      <p>Recording locks the submitted version and date. This action sends nothing to the employer.</p>
+    </>}
+  </Dialog>
+}

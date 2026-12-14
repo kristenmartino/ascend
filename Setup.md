@@ -1,9 +1,25 @@
-# Running Ascend
-Use Node 22 and npm install, then npm test and npm run dev. Open http://localhost:3000. With neither environment variable set, local development stores jobs in this browser only. Use fictional records. There is no automatic migration. The npm prebuild and predev scripts create the Pages Router entry if absent.
+# Ascend
 
-## Shared pilot
-Use a dedicated Supabase project. Run schema.sql once, disable public signups and provision each account separately. Add each authorized Auth UUID to public.members through the admin console. Both members can edit the entire pipeline. No admin key belongs in this app.
+Use Node 22 or later and run npm install, npm test, then npm run dev. The predev and prebuild hooks create the Next.js Pages Router entry if absent. The app uses a single shared Supabase pilot workspace. No schema migration is needed when upgrading the original tracker.
 
-Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY in Vercel. Use npm run build. Verify an unlisted test account cannot read or update the pipeline. Test two authorized sessions and a conflicting edit before importing real data. Refresh to load others' changes. Sign in again after reload or session expiry. Keep local preview records separate.
+## Shared workspace
 
-Current scope covers tracking only. Stages are manual. No submission, outreach, or automatic import runs.
+For a new project only, run schema.sql once, disable public signups and provision each account separately. Add authorized Auth UUIDs to public.members in the admin console. Both members can read and change the entire pipeline. Supply NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY to the build. Keep private keys and job data out of the repository.
+
+When signed in, access and refresh tokens live only in the current page. Reloading requires signing in again. Refresh inside the app loads other members' changes. Writes compare the revision read from the server with the current revision. A conflict leaves the pending edit open. Copy pending text, close the dialog, refresh and reconcile before saving.
+
+Versions and activity attestations are application-level records in shared JSON. An authorized editor has database permission to edit that JSON. This is a trusted two-person pilot. Larger datasets and document attachments should use separate rows, server-side version checks and private storage before wider collaboration.
+
+## Working with opportunities
+
+Today shows unsubmitted roles and follow-ups due. Use Pipeline to see historical applications. Review opens drafts. Imported source scores are preserved when custom fit ratings take over. Weekly counts use Monday through the current Eastern date and require an application date. Approving materials does not count as applying. After applying outside Ascend, record the actual date using Record submission. No action here submits materials to employers or sends messages.
+
+Import accepts a JSON array, an opportunities array in an object or a UTF-8 CSV with column headings. Choose the sourcing session's opportunities.json for the most complete fields. Limit each file to 500 rows and 5 MB. Provide employer and job_title or company and title. Include opportunity_id, requisition_id and application_url when possible. The importer maps the sourcing fields to the review form, including summary, requirements, scores, recommendations, date checked, pay, and first-batch order. A summary is labeled separately from a full description. The original file remains the source for detailed provenance.
+
+Only new roles are preselected. Review holds and possible matches manually. Exact matches on source ID, requisition and employer, or normalized URL are blocked. Reimporting never updates existing roles, including after a manual edit. This import is for discoveries. Historical submissions, personal documents and credentials do not belong in this file. Every selected row begins as Saved.
+
+## Local testing
+
+With neither configuration variable set in development, localhost and 127.0.0.1 use browser-local preview data. Use fictional entries. No automatic migration connects local and shared data. The production build does not use this fallback.
+
+Test sign-in with two authorized accounts and check denial with an unlisted account before first use. Exercise a conflicting write, refresh, import the same batch twice, adjust weights, edit approved text and record an external submission using a test workspace.
