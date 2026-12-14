@@ -1,0 +1,22 @@
+{
+  "name": "ascend",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --webpack",
+    "build": "next build --webpack",
+    "start": "next start",
+    "test": "node ranking.test.mjs",
+    "predev": "node prepare.mjs",
+    "prebuild": "node prepare.mjs"
+  },
+  "dependencies": {
+    "next": "16.4.3",
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
+  },
+  "devDependencies": {
+    "typescript": "6.0.3",
+    "@types/react": "19.2.18",
+    "@types/node": "26.2.0"
+  }
+}
