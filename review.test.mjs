@@ -430,3 +430,53 @@ test('discussion excludes model edits and includes both documents regardless of 
   assert.equal(intent('Revise both documents'),'edit')
   assert.equal(intent('Which projects are strongest?'),'rank')
 })
+
+test('work facts require a consistent U.S. location for generic questions',()=>{
+  const generic='Do you now or will you in the future need sponsorship?'
+  const eligible='Are you authorized to work in the United States?'
+  for(const location of ['Miami, Florida','Miami FL','Miami, FL','Florida','Remote · New York',
+    'Washington, D.C.','Indianapolis, Indiana','US remote','San Francisco, CA, United States']){
+    assert.equal(matchWork(generic,{...job,location}),'No',location)
+  }
+  for(const location of ['Bengaluru, IN','Remote, CA','Berlin, DE','Remote - IN','Georgia','US / IN','Florida eligibility unconfirmed',
+    'Remote (US Eastern hours)','Remote - US time zones','United States / Portugal','Canada or USA',
+    'Florida / London','U.S. & Argentina','Toronto, CA','Remote worldwide','Remote, US hours']){
+    assert.equal(matchWork(generic,{...job,location}),'',location)
+  }
+  for(const location of ['Bengaluru, IN','Toronto, Canada','US or Portugal','US / London','London, UK']){
+    assert.equal(matchWork(eligible,{...job,location}),'',location)
+  }
+  assert.equal(matchWork(generic,{...job,country:'us',location:'Indianapolis, IN'}),'No')
+  assert.equal(matchWork(generic,{...job,country:'CA',location:'United States'}),'')
+  assert.equal(matchWork(eligible,{...job,country:'US',location:'Toronto, Canada'}),'')
+  assert.equal(matchWork(generic,{...job,country:'US',location:'Remote'}),'No')
+  assert.equal(matchWork(eligible,{...job,location:'Remote'}),'Yes')
+})
+test('sponsorship at the end of a question retains its time period and answer scope',()=>{
+  for(const label of ['Do you require visa sponsorship now or in the future?',
+    'Will you need sponsorship, now or at any time in the future?',
+    'Will you, now or in the future, require sponsorship to work for our company?',
+    'Do you currently or will you in the future require sponsorship?']){
+    assert.equal(matchWork(label),'No',label)
+    assert.equal(commonAnswer({...work,label},usRole),'sponsorUS')
+    assert.equal(matchWork(label,usRole,['Yes','No'],new Map([['common:sponsorNowUS',{value:'No'}]])),'')
+  }
+  for(const label of ['Are you legally authorized to work in the United States for any employer?',
+    'Are you authorized to work for any employer in the U.S.?']){
+    assert.equal(matchWork(label),'Yes')
+    assert.equal(matchWork(label,usRole,['Yes','No'],new Map([['common:workUS',{value:'Yes'}]])),'')
+  }
+  assert.equal(matchWork('2. Are you legally eligible to work in the USA? (Note: sponsorship by Example not available)'),'Yes')
+  assert.equal(matchWork('Do you require sponsorship now or in the future?',usRole,['No','NO','Yes']),'')
+  assert.equal(matchWork('Are you legally authorized to work for any employer and willing to relocate?'),'')
+  assert.equal(matchWork('Do you require sponsorship or relocation assistance now or in the future?'),'')
+  const form={...blank,questions:[{...work,label:'Do you require visa sponsorship now or in the future?'}],answers:['']}
+  const first=restoreAnswers(usRole,form,usIndex)
+  assert.deepEqual(first.answers,['No'])
+  assert(!screenStatus(first).proof)
+  for(const answer of ['Yes','']){
+    const edited={...first,answers:[answer],edited:{0:true}}
+    assert.equal(restoreAnswers(usRole,edited,usIndex),edited)
+  }
+  assert.equal(restoreAnswers({...usRole,location:'Bengaluru, IN'},form,usIndex).answers[0],'')
+})
