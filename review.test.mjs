@@ -158,3 +158,29 @@ test('the work defaults do not answer unrelated, mixed, reversed or non-US quest
   assert.equal(matchWork('Are you authorized to work in the USA without sponsorship?',usRole,['Yes','No'],new Map([['common:workUS',{value:'Yes'}]])),'')
 })
 
+import {lookupKind,postingReply,payPassages} from './review-ai.mjs'
+test('pay lookup reads the footer beyond model context without picking benefits or ARR',async()=>{
+  const footer='Expected base compensation for this role is $130,000–$150,000 USD annually.'
+  const role={...job,description:'Build products from $10M to $100M ARR. '+'Responsibilities. '.repeat(220)+footer+' Benefits include $3,000 wellness. '+'More details. '.repeat(120)}
+  const input=reviewInput({job:role,q:pay,text:'123456',request:'What is the posted salary band?',turns:[]})
+  assert.equal(lookupKind(input),'pay')
+  assert.equal(input.excerpt,true)
+  assert.deepEqual(input.pay,[footer])
+  const result=await postingReply(input,role,null,new AbortController().signal)
+  assert.equal(result.draft,'')
+  assert.ok(result.feedback.includes(footer))
+  assert.equal(lookupKind({...input,request:'do you have the whole text?'}),'source')
+  assert.deepEqual(payPassages('Salary range\n$90,000 - $110,000'),['Salary range $90,000 - $110,000'])
+})
+test('summary lookup verifies role and only sends the public URL and signal',async()=>{
+  const role={...job,descriptionKind:'summary'}
+  const input=reviewInput({job:role,q:pay,text:'',request:'yes it does',turns:[]})
+  const signal=new AbortController().signal
+  assert.equal(lookupKind(input),'pay')
+  const live={...job,description:'Base pay $120k to $140k.'}
+  const result=await postingReply(input,role,async(...args)=>{assert.deepEqual(args,[job.url,signal]);return live},signal)
+  assert.match(result.feedback,/\$120k/)
+  for(const read of [null,async()=>{throw Error()},async()=>({...live,title:'Wrong'}),async()=>job]){
+    assert.match((await postingReply(input,role,read,signal)).feedback,/summary.*don’t know/)
+  }
+})

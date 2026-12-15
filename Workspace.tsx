@@ -617,7 +617,7 @@ function Role({revision,data,actor,busy,error,save,close,done,original,initialTa
       {Object.entries(materials).map(([k,label])=>(!submitted || job[k])&& <div key={k}>
         <div className={s.inline}><span>{label}</span>{job[k]&&<button className={s.link} onClick={()=>copy(k)}>{copied===k?'Copied':'Copy'}</button>}</div>
         <textarea aria-label={label} rows={k==='resume'?8:5} value={job[k]||''} readOnly={submitted} onChange={e=>patch({[k]:e.target.value})}/>
-        {allowTailor&&<ReviewAI {...{job,profile,label}} field={k} value={job[k]||''} disabled={busy||pending} onUse={text=>patch({[k]:text})}/>}
+        {allowTailor&&<ReviewAI {...{readPosting,job,profile,label}} field={k} value={job[k]||''} disabled={busy||pending} onUse={text=>patch({[k]:text})}/>}
       </div>)}
       {!submitted&&original&&applyNow&&!dirty&&!pending&&<SingleDelivery {...{data,profile,applyNow,done,busy}} job={original}/>}
       {!submitted&&applyNow&&dirty&&destination(job)&&<p className={s.notice}>Save changes, then reopen the saved version to approve and apply.</p>}
@@ -644,7 +644,7 @@ function Role({revision,data,actor,busy,error,save,close,done,original,initialTa
       <Trace trace={v.tailoring}/>
       {Object.entries(materials).map(([k,label])=>v[k]&&<div key={k}><b>{label}</b><p className={s.pre}>{v[k]}</p></div>)}
     </details>)}
-    {section==='Apply'&&canSubmit&&<ApplyPanel {...{job,profile,data,busy,dirty,applyNow,checkForm,move,done,save,actor}}/>}
+    {section==='Apply'&&canSubmit&&<ApplyPanel {...{readPosting,job,profile,data,busy,dirty,applyNow,checkForm,move,done,save,actor}}/>}
     {section==='Submission' && canSubmit && <>
       <h3>{job.company} · {job.title}</h3>
       <p>Version {last?.number} approved by {last?.approvedBy}. Complete your application on the employer’s site, then record it here.</p>
