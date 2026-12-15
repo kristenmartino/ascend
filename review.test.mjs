@@ -232,3 +232,64 @@ test('oversized review scans every section and passes the relevant original text
   assert.equal(seen,description)
   assert.equal(created,destroyed)
 })
+
+const profileExample=(text,topics=[],limits=[])=>({job:'studio',text,topics,limits})
+const profile={
+  contact:'Alex Taylor\nprivate@example.org',
+  jobs:[{id:'studio',name:'Studio'}],
+  items:[
+    profileExample('Built product reports for the engineering department.'),
+    profileExample('Led engineering planning and sprint refinement for the backlog.'),
+    profileExample('Partnered with Engineering on technical tradeoffs and platform constraints.'),
+    profileExample('Investigated API failures across system boundaries.'),
+    profileExample('Gathered feedback from internal users and helped prioritize changes.',
+      ['customer insight','discovery','customer interviews','local tag'],['Internal users only. Confirm direct ownership.']),
+    profileExample('Visited a private site and recorded customer insight.', ['discovery'])
+  ]
+}
+test('review compares the same relevant profile evidence for every choice and blank selection',async()=>{
+  for(const [label,choices,expected] of [
+    ['How do you gather customer insights?', ['Sales shares findings','I conduct customer interviews','I set discovery standards'],[4]],
+    ['How do you collaborate with Engineering?', ['Hand off requirements','Discuss APIs, technical tradeoffs and constraints','Set platform architecture'],[2,3]],
+    ['Describe your product execution', ['Write product reports','Lead sprint refinements and manage the backlog','Set delivery standards'],[1]]
+  ]){
+    const q={label,choices,kind:'combo'}
+    let first
+    for(const text of ['',...choices]){
+      const input=reviewInput({job,q,profile,text,request:'Compare choices',turns:[]})
+      assert.equal(input.evidenceSource,'Career profile')
+      assert.deepEqual(input.evidence.slice(0,expected.length).map(e=>e.example),expected.map(i=>profile.items[i].text))
+      assert.deepEqual(input.evidence,first??=input.evidence)
+      assert(!/private site|local tag|private@/.test(JSON.stringify(input)))
+      const model={create:async opts=>{
+        assert.match(opts.initialPrompts[0].content,/selection and option wording are never proof/)
+        return {prompt:async body=>{
+          const payload=JSON.parse(body)
+          assert.deepEqual(payload.choices,choices)
+          assert.deepEqual(payload.evidence,first)
+          if(expected[0]===4)assert.match(payload.evidence[0].limits,/Internal users only/)
+          return JSON.stringify({feedback:'Check ownership.',draft:choices[1]})
+        },destroy(){}}
+      }}
+      const result=await askReview(model,input,new AbortController().signal,()=>{})
+      assert.equal(result.draft,text===choices[1]?'':choices[1])
+    }
+  }
+})
+test('missing evidence, incomplete menus and sensitive fields cannot yield a menu revision',async()=>{
+  const q={label:'How do you gather customer insights?',kind:'select-one',choices:['Research','Interviews']}
+  const get=(profile,q2=q)=>reviewInput({job,profile,q:q2,text:'',request:'Recommend one',turns:[]})
+  const model={create:async()=>({prompt:async()=>JSON.stringify({feedback:'Check.',draft:'Research'}),destroy(){}})}
+  for(const input of [get(null),get({...profile,contact:'Another Candidate'}),get(profile,{...q,choices:['Research','X'.repeat(310)]}),get(profile,work)]){
+    if(!input.incompleteChoices){
+      assert.notEqual(input.evidenceSource,'Career profile')
+      assert.deepEqual(input.evidence,[])
+    }
+    assert.equal((await askReview(model,input,new AbortController().signal,()=>{})).draft,'')
+  }
+  const fromResume=get(null,{...q,label:'How have you used Power BI dashboards?'})
+  assert.equal(fromResume.evidenceSource,'Résumé')
+  assert.match(fromResume.evidence[0].example,/Power BI/)
+  const report={...blank,questions:[q],answers:['']}
+  assert.deepEqual((await draftAnswers(job,report,profile)).answers,[''])
+})

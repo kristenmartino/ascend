@@ -24,7 +24,7 @@ export default function ReviewAI(props:any){
           <option value={i} key={p.start}>{i+1}. {p.text.slice(0,88)}{p.text.length>88?'…':''}</option>)}</select>
       </label>}
       {field&&parts[index]&&parts[index].text!==value&&<div className={c.excerpt}>{parts[index].text}</div>}
-      {parts[index]?<Conversation {...props} key={index} part={parts[index]} mode={mode}/>:
+      {parts[index]?<Conversation {...props} key={index+':'+(props.profile?.version||'resume')} part={parts[index]} mode={mode}/>:
         <p>There’s no passage to review without contact details. You can edit this document in Materials.</p>}
     </div>}
   </div>
@@ -59,7 +59,8 @@ function Conversation({readPosting,job,profile,field,q,label,value,part,mode,onU
   const available=['available','downloadable','downloading'].includes(status)
   const download=status==='downloadable'||status==='downloading'
   const explain=mode==='explain'
-  const starters=explain?['What does this mean?','What should I verify?']:['Does this address the role?','Make it more concise','Use a stronger example']
+  const menu=!explain&&input.choices.length>1
+  const starters=menu?['What supports this choice?', 'What would I need to verify?']:explain?['What does this mean?','What should I verify?']:['Does this address the role?','Make it more concise','Use a stronger example']
   async function ask(preset?:string){
     const request=preset||question
     const context=preset?{...input,request}:input
@@ -114,17 +115,26 @@ function Conversation({readPosting,job,profile,field,q,label,value,part,mode,onU
       {!next&&<p role="alert">Check the length, format or available choices before using this revision.</p>}
     </>)}
     {used&&<p role="status">{field?'Revision inserted. Save to keep this edit.':'Answer updated. Save to remember it.'}</p>}
+    {!explain&&<small>
+      {input.evidenceSource==='Career profile'?'Career profile · '+profile.items.length+' examples searched':
+        profile?'Résumé only · The profile name doesn’t match this résumé.':'Résumé only · Connect your career profile in Review to include more examples.'}
+      {!input.evidence.length&&' No matching examples found.'}
+    </small>}
+    {menu&&input.incompleteChoices&&<small>Some options are too long or incomplete. Compare them on the employer form.</small>}
     {!!input.evidence.length&&<details open={!available&&status!=='checking'}><summary>Relevant examples ({input.evidence.length})</summary>
       {input.evidence.map((e,i)=><div key={i} className={c.history}><b>{e.employer||'Résumé'}</b><p>{e.example}</p>{e.limits&&<small>{e.limits}</small>}</div>)}
     </details>}
     {payQuestion&&!question&&<button type="button" className={c.ask} disabled={disabled||working} onClick={()=>void ask("What is the posted salary band?")}>What is the posted salary band?</button>}
     {(available||payQuestion)&&<>
-      {!last&&<div className={c.prompts}>{starters.map(item=><button type="button" key={item} disabled={disabled||working}
+      {!last&&<div className={c.prompts}>
+        {available&&menu&&!input.incompleteChoices&&!question&&<button type="button" disabled={disabled||working}
+          onClick={()=>void ask('Compare the choices against my experience. Recommend the best supported answer and suggest the exact option if fully supported.')}>Compare choices</button>}
+        {starters.map(item=><button type="button" key={item} disabled={disabled||working}
         onClick={()=>{write(item);prompt.current?.focus()}}>{item}</button>)}</div>}
       <div className={c.compose}>
         <textarea ref={prompt} rows={2} maxLength={1000} aria-label="Ask AI a question" value={question}
           onChange={e=>write(e.target.value)} disabled={disabled||working}
-          placeholder={last?'Ask a follow-up…':explain?'Ask about this question…':'What would you change for this role?'}
+          placeholder={last?'Ask a follow-up…':explain?'Ask about this question…':menu?'Which choice fits my experience?':'What would you change for this role?'}
           onKeyDown={e=>{if(e.key==='Enter'&&(e.metaKey||e.ctrlKey)){e.preventDefault();void ask()}}}/>
         {working?<button type="button" className={s.btn} onClick={()=>{pending.current?.abort();pending.current=null;report('')}}>Stop</button>:
           <button type="button" className={s.primary} disabled={disabled||!question.trim()||(!available&&!lookup)} onClick={()=>void ask()}>{download&&!lookup?'Download & ask':'Ask'}</button>}
