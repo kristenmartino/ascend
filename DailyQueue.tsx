@@ -1,0 +1,220 @@
+import {useEffect,useMemo,useRef,useState} from 'react'
+import {candidates,prepareDay,reviewRow,dailyCount,hasDraft,batchLimit} from './daily.mjs'
+import {emailIn,validEmail,reasons} from './delivery.mjs'
+import {checkProfile} from './tailor.mjs'
+import {isSubmitted,weekCount} from './workflow.mjs'
+import {descriptionKind} from './posting.mjs'
+import s from './Workspace.module.css'
+import q from './DailyQueue.module.css'
+
+const applicationAddress=(data,profile,job?)=>data.applicationEmail||emailIn(profile?.contact)||emailIn(job?.resume)
+const receipt=(job)=>job.dispatch?.state==='confirmed'?'Receipt confirmed':isSubmitted(job)?'Submitted':
+  job.dispatch?.state==='uncertain'?'Check receipt':job.dispatch?.state==='running'?'In progress':
+  job.dispatch?.state==='manual'?'Finish manually':''
+const sendLabel=(row)=>row.job.status==='Approved'?'Apply now':'Approve & apply'
+
+function Destination({row}:any){
+  if(!row.target)return null
+  return <a className={s.link} href={row.target.url} target="_blank" rel="noopener noreferrer">{new URL(row.target.url).hostname} ↗</a>
+}
+function Copies({row}:any){
+  const {docs,target}=row
+  if(!docs)return null
+  return <span>{docs.first} {docs.last} · {docs.phone} · {docs.email} · Résumé{target.provider==='greenhouse'&&docs.coverLetter?' + letter if accepted':''}</span>
+}
+export function SingleDelivery({job,data,profile,applyNow,busy,done}:any){
+  const email=applicationAddress(data,profile,job)
+  const row=useMemo(()=>reviewRow(data,job,email),[data,job,email])
+  const active=useRef(false)
+  if(job.status==='Approved'||!row.input)return null
+  async function start(){
+    if(busy||active.current)return
+    active.current=true
+    try{
+      const result=await applyNow(row.input)
+      if(result)done(reasons[result]||reasons.uncertain,result==='confirmed'?'Pipeline':'Review')
+    }finally{active.current=false}
+  }
+  return <div className={q.single}>
+    <b>Send version {row.version} to {job.company}</b> · <Destination row={row}/>
+    <p><Copies row={row}/></p>
+    {row.docs.originalEmail!==email&&<p>The outgoing copies replace {row.docs.originalEmail} with {email}.</p>}
+    <p>This starts one employer submission and remembers this email for future applications. Additional questions may need your input. Keep this tab open.</p>
+    <button className={s.primary} disabled={busy} onClick={start}>{sendLabel(row)}</button>
+  </div>
+}
+
+function ReviewItem({row,checked,toggle,disabled,open,note,step}:any){
+  const {job,docs,version}=row
+  const status=receipt(job)
+  const issue=step?.error||reasons[step?.state]||reasons[job.dispatch?.reason]||(!isSubmitted(job)&&row.issue)
+  const label=step?.state==='running'?'Applying…':status||(row.input?'Ready':'Needs attention')
+  const caution=!!row.checks.length||!!note
+  return <article className={q.item} data-selected={checked}>
+    <div className={q.itemHead}>
+      <input type="checkbox" checked={checked} disabled={disabled||!row.input}
+        aria-label={'Select '+job.company+' · '+job.title} onChange={toggle}/>
+      <div className={q.name}><b>{job.title}</b><span>{job.company}{version?' · v'+version:''} · {descriptionKind(job)==='full'?'Full posting':'Check posting'}</span></div>
+      <span className={q.pill} data-good={!!row.input||isSubmitted(job)}>{label}</span>
+      <button className={s.link} disabled={disabled} onClick={()=>open(job)}>{isSubmitted(job)?'Record':job.status==='Approved'?'Open':'Edit'}</button>
+    </div>
+    <div className={q.itemBody}>
+      {issue&&<p className={isSubmitted(job)?q.good:q.warn}>{issue}</p>}
+      {note&&!isSubmitted(job)&&!row.input&&<p>{note}</p>}
+      {row.input&&<div className={q.meta}><Destination row={row}/><span>{row.target.provider==='greenhouse'&&docs.coverLetter?'Résumé + letter if accepted':'Résumé only'}</span></div>}
+      {caution&&!isSubmitted(job)&&row.checks.length>0&&<div className={q.warn}>{row.checks.map((c,i)=><p key={i}>{c}</p>)}</div>}
+      {(job.resume||job.coverLetter||job.answers)&&<details>
+        <summary>Review materials{job.tailoring?.family?' · '+job.tailoring.family:''}</summary>
+        {docs&&<p><Copies row={row}/></p>}
+        {docs&&docs.originalEmail!==docs.email&&<p>Outgoing copies use {docs.email} in place of {docs.originalEmail}.</p>}
+        {job.resume&&<><b>Résumé</b><div className={q.paper}>{docs?.resume||job.resume}</div></>}
+        {job.coverLetter&&<><b>Cover letter{row.target?.provider!=='greenhouse'?' · for manual use':''}</b><div className={q.paper}>{docs?.coverLetter||job.coverLetter}</div></>}
+        {job.answers&&<><b>Saved answers · for manual use</b><div className={q.paper}>{job.answers}</div></>}
+      </details>}
+    </div>
+  </article>
+}
+
+export default function DailyQueue({data,actor,profile,setProfile,day,open,save,readPosting,applySelected,busy,prepare}:any){
+  const pool=useMemo(()=>candidates(data),[data])
+  const pace=dailyCount(data,day)
+  const batch=data.dailyBatch?.date===day?data.dailyBatch:null
+  const [size,resize]=useState(String(Math.min(pool.length,pace)))
+  const [custom,choose]=useState<string[]|null>(null)
+  const [edit,configure]=useState(!batch)
+  const [address,changeAddress]=useState<string|null>(null)
+  const [selected,select]=useState<string[]>([])
+  const [progress,report]=useState('')
+  const [note,tell]=useState('')
+  const [error,warn]=useState('')
+  const [sending,setSending]=useState(false)
+  const [steps,update]=useState<any>({})
+  const [stopping,setStopping]=useState(false)
+  const cancel=useRef<AbortController|null>(null)
+  const stop=useRef(false)
+  const running=useRef(false)
+  const working=!!progress||sending||busy
+  const limit=Math.min(batchLimit,pool.length)
+  const picked=custom??pool.slice(0,Math.max(0,Math.min(Number(size)||0,limit))).map(r=>r.job.id)
+  const needsProfile=pool.some(x=>picked.includes(x.job.id)&&!hasDraft(x.job)&&x.job.status!=='Approved')
+  const jobs=useMemo(()=>{
+    if(batch){
+      const index=new Map(data.jobs.map(j=>[j.id,j]))
+      return batch.ids.map(id=>index.get(id)).filter(Boolean)
+    }
+    return pool.filter(c=>hasDraft(c.job)).slice(0,batchLimit).map(c=>c.job)
+  },[batch,data,pool])
+  const email=address??applicationAddress(data,profile,jobs.find(j=>j.resume))
+  const rows=useMemo(()=>jobs.map(j=>reviewRow(data,j,email)),[jobs,email,data])
+  const ready=rows.filter(r=>r.input)
+  const chosen=ready.filter(r=>selected.includes(r.signature))
+  const finished=jobs.filter(isSubmitted).length
+  const notices=new Map((batch?.notes||[]).map(n=>[n.id,n.text]))
+  useEffect(()=>()=>{cancel.current?.abort();stop.current=true},[])
+  useEffect(()=>{
+    if(!sending&&!progress)return
+    const warnLeave=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue=true}
+    window.addEventListener('beforeunload',warnLeave)
+    return ()=>window.removeEventListener('beforeunload',warnLeave)
+  },[sending,progress])
+  useEffect(()=>{if(!sending){select([]);update({})}},[data,profile])
+  function togglePick(id){
+    const ids=picked.includes(id)?picked.filter(x=>x!==id):[...picked,id]
+    choose(ids);resize(String(ids.length))
+  }
+  async function connect(file){
+    if(!file)return
+    warn('')
+    try{
+      if(file.size>1000000)throw Error('Choose a profile smaller than 1 MB.')
+      setProfile(checkProfile(JSON.parse(await file.text())))
+    }catch{warn('Choose a valid Ascend-Profile.json file.')}
+  }
+  async function build(){
+    if(working||running.current||!picked.length||picked.length>limit)return
+    running.current=true
+    const controller=new AbortController()
+    cancel.current=controller
+    prepare(true);warn('');tell('');select([]);update({});report('Preparing your queue…')
+    try{
+      const next=await prepareDay(data,picked,profile,actor,{date:day,readPosting,signal:controller.signal,
+        progress:(index,job)=>report((index+1)+' of '+picked.length+' · '+job.company)})
+      cancel.current=null
+      report('Saving drafts…')
+      if(await save(next)){
+        configure(false);choose(null)
+        tell(next.dailyBatch.created+' new drafts saved. Existing materials were preserved. Nothing was sent.')
+      }
+    }catch(e){if(controller.signal.aborted)tell('Preparation cancelled. No changes saved.');else warn(e.message)}
+    finally{report('');cancel.current=null;running.current=false;prepare(false)}
+  }
+  async function send(){
+    if(working||running.current||!applySelected||!chosen.length)return
+    running.current=true;stop.current=false;setStopping(false)
+    setSending(true);warn('');tell('');update({});select([])
+    let confirmed=0,attempted=0
+    try{
+      const ok=await applySelected(chosen,{stop:()=>stop.current,onStep:(id,state,error)=>{
+        if(state==='running')attempted++
+        if(state==='confirmed')confirmed++
+        update(prev=>({...prev,[id]:{state,error}}))
+        tell('Processing '+attempted+' of '+chosen.length+' · '+confirmed+' confirmed')
+      }})
+      if(ok)tell(confirmed+' confirmed · '+(attempted-confirmed)+' need attention · '+(chosen.length-attempted)+' not started.')
+      else warn('Delivery paused. Refresh the workspace to check results before continuing.')
+    }catch{warn('Delivery paused. Check the latest results before continuing.')}
+    finally{setSending(false);running.current=false}
+  }
+  return <section className={q.queue} aria-label="Daily applications">
+    <div className={q.top}>
+      <div><div className={s.eyebrow}>Daily applications</div>
+        <h2>{batch?jobs.length+' in today’s set':pace?'Prepare today’s applications':'Choose a set for today'}</h2>
+        <p>{weekCount(data.jobs,day)} submitted this week · Goal {data.goal.min}–{data.goal.max} · {pace?pace+' suggested today':'Optional today'}</p></div>
+      {batch&&<button className={s.btn} disabled={working} onClick={()=>{configure(!edit);select([])}}>{edit?'Close setup':'Change set'}</button>}
+    </div>
+    {edit&&<div className={q.setup}>
+      <div className={q.inputs}>
+        <label>Daily count<input type="number" value={size} min="0" max={limit} step="1" disabled={working}
+          onChange={e=>{resize(e.target.value);choose(null)}}/></label>
+        <div>{profile?<><b>{profile.name}</b><p>{profile.items.length} examples · <button disabled={working} className={s.link} onClick={()=>setProfile(null)}>Disconnect profile</button></p></>:
+          <label>Career profile · stays in this tab<input type="file" accept=".json" disabled={working} onChange={e=>{void connect(e.target.files?.[0]);e.target.value=''}}/></label>}</div>
+        <button className={s.primary} disabled={working||!picked.length||!Number.isInteger(Number(size))||Number(size)>limit||Number(size)<1||needsProfile&&!profile}
+          onClick={build}>{progress?'Preparing…':'Prepare '+picked.length+(picked.length===1?' application':' applications')}</button>
+      </div>
+      <details className={q.picker}>
+        <summary>Choose roles · {picked.length} of {pool.length} selected</summary>
+        <p>Existing drafts and approvals come first, followed by priority, supported forms and score. Change the count to reset the picks.</p>
+        <div className={q.options}>{pool.map(({job,score,target})=><label key={job.id}>
+          <input type="checkbox" disabled={working||!picked.includes(job.id)&&picked.length>=batchLimit} checked={picked.includes(job.id)} onChange={()=>togglePick(job.id)}/>
+          <span><b>{job.company}</b> · {job.title}<small>{job.priority||'Unranked'} · {score??'No score'} · {hasDraft(job)?'Keep version':'New draft'} · {target?'Browser supported':'Manual finish'}</small></span>
+        </label>)}</div>
+      </details>
+      {Number(size)>limit&&<p className={q.warn}>Choose up to {limit} available roles.</p>}
+      <p>{needsProfile&&!profile?'Choose Ascend-Profile.json to draft new materials. ':''}Ascend checks supported postings and uses your profile to draft a résumé and cover letter for each new role. Drafts are saved to the shared workspace. Existing materials stay intact. Nothing goes to employers.</p>
+      {progress&&<div className={q.line}><span role="status">{progress}</span>{cancel.current&&<button className={s.link} onClick={()=>cancel.current?.abort()}>Cancel preparation</button>}</div>}
+    </div>}
+    {!pool.length&&!rows.length&&<p className={q.message}>Add a role or import a shortlist to prepare applications.</p>}
+    {error&&<p className={q.warn} role="alert">{error}</p>}
+    {note&&<div className={q.message} role="status">{note}</div>}
+    {!!rows.length&&<>
+      <div className={q.line}>
+        <div><h3>{batch?'Review & send':'Saved applications'}</h3><p>{ready.length} ready · {rows.length-ready.length-finished} {rows.length-ready.length-finished===1?'needs':'need'} attention · {finished} submitted</p></div>
+        <label>Application email<input type="email" value={email} maxLength={254} disabled={working} onChange={e=>{select([]);changeAddress(e.target.value.trim())}}/></label>
+      </div>
+      <div className={q.cards}>{rows.map(row=><ReviewItem key={row.job.id} {...{row,open}} step={steps[row.job.id]} note={notices.get(row.job.id)}
+        disabled={working||!applySelected} checked={!!row.input&&selected.includes(row.signature)}
+        toggle={()=>select(v=>v.includes(row.signature)?v.filter(x=>x!==row.signature):[...v,row.signature])}/>)}</div>
+      <div className={q.send}>
+        {applySelected?<><div className={q.line}>
+          <label><input type="checkbox" checked={!!ready.length&&chosen.length===ready.length} disabled={!ready.length||working}
+            onChange={e=>select(e.target.checked?ready.map(r=>r.signature):[])}/> Select all ready ({ready.length})</label>
+          {sending?<button className={s.btn} disabled={stopping} onClick={()=>{stop.current=true;setStopping(true)}}>{stopping?'Stopping after this role…':'Stop after this role'}</button>:
+            <button className={s.primary} disabled={!chosen.length||working||!validEmail(email)} onClick={send}>
+              {chosen.length===1?sendLabel(chosen[0]):'Approve & apply to '+chosen.length}</button>}
+        </div>
+        {chosen.length>0&&<div className={q.manifest}>{chosen.map(r=><p key={r.job.id}><b>{r.job.company}</b> · {r.job.title} · v{r.version} · <Destination row={r}/><br/><Copies row={r}/></p>)}</div>}
+        <p>{sending?'Keep this tab open. Each employer is processed once, in order.':'This sends your contact details and files to the selected employers and saves this email for future applications. Keep this tab open. Extra questions or verification may require a manual finish.'}</p></>:<p>Sign in to enable browser delivery.</p>}
+      </div>
+    </>}
+  </section>
+}
