@@ -1,4 +1,4 @@
-import {screenPage,fillScreen,questionControls} from './employer-questions.mjs'
+import {screenPage,fillScreen,questionControls,checkDropdowns} from './employer-questions.mjs'
 import {visitForm} from './form-browser.mjs'
 import {makePdf,filename} from './application-pdf.mjs'
 import {loadPosting} from './read-posting.mjs'
@@ -60,7 +60,7 @@ export function inspectForm(meta,values=null,verify=false){
   if(!meta.screened&&[...form.elements].some(el=>!known.has(el)&&!el.disabled&&el.type!=='hidden'&&
     (el.required||el.getAttribute('aria-required')==='true'||(visible(el)&&[...(el.labels||[])].some(x=>/\*\s*$/.test(x.innerText))))))return {reason:'questions'}
   if([...form.querySelectorAll('input[type=checkbox]:checked,input[type=radio]:checked')].some(el=>visible(el)&&
-    !(meta.screened&&el.type==='radio'&&meta.radioNames?.includes(el.name))))return {reason:'questions'}
+    !(meta.screened&&['radio','checkbox'].includes(el.type)&&meta.radioNames?.includes(el.name))))return {reason:'questions'}
   if(cover?.required&&!meta.withLetter)return {reason:'questions'}
   const letter=!!(meta.withLetter&&cover&&!cover.disabled)
   if(!values)return {letter}
@@ -118,7 +118,7 @@ export async function drive(page,meta,docs,beforeSubmit,guard=async()=>{}){
     const result=await fillScreen(page,meta,guard)
     if(!result.answers)return result
     answers=result.answers
-    view.radioNames=answers.fields.filter(q=>q.kind==='radio').map(q=>q.key)
+    view.radioNames=answers.fields.filter(q=>q.kind==='radio'||q.kind==='range').map(q=>q.key)
   }
   const filled=await inspect(values,false)
   if(filled.reason||filled.letter!==check.letter)return {reason:filled.reason||'changed'}
@@ -131,6 +131,7 @@ export async function drive(page,meta,docs,beforeSubmit,guard=async()=>{}){
   })
   if(answers){
     await guard()
+    if(!await checkDropdowns(page,answers))return {reason:'questions'}
     const verified=await page.evaluate(questionControls,meta.provider,'verify',answers)
     if(!verified?.ok)return {reason:verified?.reason||'questions'}
   }
@@ -154,6 +155,7 @@ export async function submitApplication({target,docs},guard){
 }
 async function runDirect(target,job,docs,guard){
   let browser,attempted=false
+  const stats=globalThis.checkStats={}
   try{
     let mismatch=''
     if(target.provider!=='brooksource'){
@@ -166,6 +168,8 @@ async function runDirect(target,job,docs,guard){
     browser=await launchBrowser()
     const page=await browser.newPage()
     await page.setBypassServiceWorker(true)
+    page.on('pageerror',e=>{stats.error=String(e.message).slice(0,110)})
+    page.on('requestfailed',r=>{const key=r.resourceType()+' '+new URL(r.url()).hostname;stats[key]=(stats[key]||0)+1})
     const host=new URL(target.url).hostname
     const staticHosts=target.provider==='greenhouse'?['job-boards.cdn.greenhouse.io','job-boards.cdn.eu.greenhouse.io','boards.greenhouse.io']:target.provider==='lever'?['jobs.lever.co','jobs.eu.lever.co','lever-client-logos.s3.amazonaws.com']:[]
     await page.setRequestInterception(true)
@@ -180,12 +184,16 @@ async function runDirect(target,job,docs,guard){
     const response=await page.goto(target.url,{waitUntil:'domcontentloaded',timeout:14000})
     if(!response?.ok())return {reason:'unavailable'}
     await page.waitForSelector(target.provider==='brooksource'?'#gform_8':'#application-form',{timeout:4500})
+    if(target.provider==='greenhouse'){
+      await page.waitForFunction(()=>document.readyState==='complete',{timeout:4000}).catch(()=>{})
+    }
     await wait(850)
     if(!docs){
       const meta={...target,title:mismatch||job.title,screened:true,withLetter:!!job.hasLetter}
       const checked=await page.evaluate(inspectForm,meta)
       if(checked.liveTitle)mismatch=checked.liveTitle
       if(checked.reason&&!mismatch)return {reason:checked.reason}
+      stats.ready=await page.evaluate(()=>[document.readyState,document.querySelectorAll('script[src]').length,document.querySelectorAll('.iti').length,document.querySelectorAll('input.select__input').length])
       const report=await screenPage(page,meta)
       if(mismatch)return {...report,blocked:'Live title differs from the saved role. Verify the posting in Role first.',liveTitle:mismatch}
       return report
@@ -194,6 +202,6 @@ async function runDirect(target,job,docs,guard){
       if(!target.screen)await guard()
       attempted=true
     },guard)
-  }catch{return {reason:attempted?'uncertain':'unavailable'}}
+  }catch(e){stats.failure=String(e.message).slice(0,140);return {reason:attempted?'uncertain':'unavailable'}}
   finally{await browser?.close().catch(()=>{})}
 }

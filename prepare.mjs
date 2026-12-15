@@ -13,3 +13,16 @@ if(process.env.VERCEL_ENV==='preview'){
 }else if(existsSync(sample)&&readFileSync(sample,'utf8')===source)unlinkSync(sample)
 
 writeFileSync('pages/api/check-form.ts',"export {default} from '../../check-form.mjs'\nexport const config={api:{bodyParser:{sizeLimit:'4kb'}},maxDuration:60}\n")
+
+// Preview-only diagnostic. No database access or applicants. Only two public
+// forms, inspected read-only during build. No new API routes.
+if(process.env.VERCEL_ENV==='preview'){
+ const {inspectDirect}=await import('./employer-browser.mjs')
+ const out=[]
+ for(const [company,title,slug,id] of [['Cardata','Product Manager (Payments)','cardata','4520294009'],['Form Health','Senior Data Analyst','formhealth','5494617008']]){
+   const info=await inspectDirect({provider:'greenhouse',url:'https://job-boards.greenhouse.io/'+slug+'/jobs/'+id},{company,title})
+   out.push({reason:info.reason||'checked',items:info.questions?.map(q=>[q.kind,q.choices.length,q.blocked]),stats:globalThis.checkStats})
+ }
+ mkdirSync('public',{recursive:true})
+ writeFileSync('public/question-check.txt',JSON.stringify(out))
+}
