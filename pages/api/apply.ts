@@ -1,5 +1,5 @@
 import type {NextApiRequest,NextApiResponse} from 'next'
-import {deliver,workspaceStore} from '../../application-service.mjs'
+import {deliver,reconcile,workspaceStore} from '../../application-service.mjs'
 import {submitApplication} from '../../employer-browser.mjs'
 
 export const config={api:{bodyParser:{sizeLimit:'4kb'}},maxDuration:90}
@@ -15,12 +15,12 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse){
   const auth=req.headers.authorization
   if(!base||!key||!auth||!/^Bearer [A-Za-z0-9_.-]+$/.test(auth))return res.status(401).end()
   if(req.headers['sec-fetch-site']==='cross-site'||!req.headers['content-type']?.startsWith('application/json')||
-     req.body?.intent!=='apply-now'||typeof req.body.id!=='string')return res.status(400).end()
-  const store=workspaceStore(base,key,auth)
+     !['apply-now','sync-receipt'].includes(req.body?.intent)||typeof req.body.id!=='string')return res.status(400).end()
+  const store=workspaceStore(base,key,auth,fetch,process.env.SUPABASE_SERVICE_ROLE_KEY)
   let actor
   try{actor=await store.account()}catch{return res.status(401).end()}
   try{
-    const result=await deliver(store,req.body,actor,submitApplication)
+    const result=req.body.intent==='sync-receipt'?await reconcile(store,req.body):await deliver(store,req.body,actor,submitApplication)
     return res.status(result.status).json(result)
   }catch{
     return res.status(503).end()

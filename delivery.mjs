@@ -118,16 +118,15 @@ export const reasons={
   uncertain:'Submission was attempted, but receipt is unconfirmed. Do not resend. Check your inbox or applicant portal, then reconcile the attempt in Apply.',
   confirmed:'The employer site confirmed receipt.'
 }
-export function finish(data,run,outcome){
+export function finish(data,run,outcome,at=new Date().toISOString()){
   const job=data.jobs.find(j=>j.dispatch?.id===run.id)
   if(job?.dispatch?.state!=='running'||job.versions.at(-1)?.number!==run.version||job.status!=='Approved')throw Error('Refresh to check this application.')
-  const at=new Date().toISOString()
   const reason=Object.hasOwn(reasons,outcome.reason)&&outcome.reason!=='running'?outcome.reason:'uncertain'
   const state=reason==='confirmed'||reason==='uncertain'?reason:'manual'
   const dispatch={...run,state,reason,finishedAt:at,letter:!!outcome.letter}
   let next={...job,dispatch,updatedAt:at,updatedBy:run.by}
   if(state==='confirmed'){
-    const submission={submittedAt:at,submittedBy:run.by,appliedOn:today()}
+    const submission={submittedAt:at,submittedBy:run.by,appliedOn:today(new Date(at))}
     const versions=[...job.versions]
     // Only the verified form driver can supply these pairs. Do not consult
     // mutable saved answers or classify an unconfirmed attempt as submitted.

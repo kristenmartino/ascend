@@ -1,8 +1,9 @@
+import {memoryLog} from './mock-journal.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {saveJob,workspace,blankJob,weekCount,isSubmitted} from './workflow.mjs'
 import {packet,reserve,destination,finish,lockedRun} from './delivery.mjs'
-import {deliver} from './application-service.mjs'
+import {deliver,reconcile} from './application-service.mjs'
 import {makePdf} from './application-pdf.mjs'
 import {PDFDocument} from 'pdf-lib'
 
@@ -15,7 +16,7 @@ const actor='signed-in@example.org'
 const input={screen:{digest:'a'.repeat(64),at:Date.now(),answers:[]},id:job.id,revision:10,version:1,email:'applicant@example.org',intent:'apply-now',destination:role.url}
 function memory(){
   let row={revision:10,data:structuredClone(data)}
-  return {async read(){return structuredClone(row)},async write(rev,data){
+  return {log:memoryLog(),async read(){return structuredClone(row)},async write(rev,data){
     if(rev!==row.revision)return false
     row={revision:rev+1,data:structuredClone(data)}
     return true
@@ -139,4 +140,67 @@ test('only a confirmed delivery freezes verified fields and answers with the ver
   const manual=saveJob(data,{...job,appliedOn:'2020-01-01'},actor,'submit','My actual response')
   assert.equal(view(manual)[0].availability,'Recorded')
   assert.equal(view(manual)[0].reported,'My actual response')
+})
+
+test('durable confirmation survives conflicts, exceptions, lost acknowledgements and a restart',async()=>{
+  for(const fault of ['conflict','read','write','lost','journal']){
+    const store=memory(),{read,write,log}=store
+    let sends=0,remaining=3
+    const responses=[{question:'Preferred project?',answer:' A  &  B '}]
+    const contact=[{question:'Email',answer:input.email}]
+    const receipt={reason:'confirmed',responses,contact}
+    const result=await deliver(store,{...input,screen:{...input.screen,answers:[responses[0].answer]}},actor,async(_,guard)=>{
+      await guard()
+      sends++
+      const row=await read()
+      await write(row.revision,{...row.data,applicationEmail:'new@example.org',goal:{min:5,max:10}})
+      if(fault==='read')store.read=async()=>{if(remaining-->0)throw Error();return read()}
+      if(fault==='journal'){
+        const insert=log.insert
+        log.insert=async e=>{await insert(e);throw Error()}
+      }
+      store.write=async(...args)=>{
+        if(remaining-->0){
+          if(fault==='conflict')return false
+          if(fault==='write')throw Error()
+          if(fault==='lost'){await write(...args);throw Error()}
+        }
+        return write(...args)
+      }
+      return receipt
+    })
+    assert.equal(result.status,['lost','journal'].includes(fault)?200:202)
+    const restarted={read,write,log}
+    const runId=(await read()).data.jobs[0].dispatch.id
+    const sync=()=>reconcile(restarted,{id:job.id,runId,outcome:{reason:'uncertain'}})
+    await Promise.all([sync(),sync()])
+    assert.equal((await sync()).status,200)
+    const saved=(await read()).data,v=saved.jobs[0].versions[0]
+    assert.equal(weekCount(saved.jobs),1)
+    assert.equal(saved.goal.min,5)
+    assert.equal(v.submittedAt,log.events[1].payload.at)
+    assert.equal(v.submittedBy,actor)
+    assert.deepEqual(v.responses,responses)
+    assert.deepEqual(v.contact,contact)
+    assert.equal(log.events.length,2)
+    assert.equal(sends,1)
+  }
+})
+test('missing journal prevents dispatch and interrupted receipt cannot be supplied by a client',async()=>{
+  for(const before of [true,false]){
+    const store=memory()
+    let sends=0
+    const fail=async()=>{throw Error('offline')}
+    if(before)store.log.insert=fail
+    await assert.rejects(deliver(store,input,actor,async(_,guard)=>{
+      await guard();sends++
+      store.log.insert=fail
+      return {reason:'confirmed'}
+    }),/Receipt storage unavailable/)
+    const row=await store.read()
+    assert.equal(sends,before?0:1)
+    assert.equal((await reconcile(store,{id:job.id,runId:row.data.jobs[0].dispatch.id,reason:'confirmed'})).status,409)
+    assert.equal(weekCount(row.data.jobs),0)
+    assert.ok(lockedRun(row.data.jobs[0]))
+  }
 })

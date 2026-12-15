@@ -145,9 +145,10 @@ export default function Home() {
         body:JSON.stringify({...input,revision})
       })
     }catch{throw Error('Connection interrupted. Refresh and check the application record before trying again.')}
+    if(response.status===202)throw Error('Receipt confirmed and stored. Refresh, then use Apply → Sync receipt to update the tracker. Do not send again.')
     if(response.status===401)throw Error('Session expired. Sign in and check the latest application status.')
     if(response.status===422||response.status===200)return {...await response.json(),status:response.status}
-    throw Error('Delivery paused. Check your inbox and refresh the workspace before retrying. The application status may have changed.')
+    throw Error('Delivery paused. Refresh and use Apply → Sync receipt. If unconfirmed, verify with the employer before taking further action.')
   }
   async function applyNow(input:any){
     let reason=''

@@ -1,3 +1,4 @@
+import {memoryLog} from './mock-journal.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {sampleProfile} from './sample-data.mjs'
@@ -19,7 +20,7 @@ const snap={actor,data:prepared,revision:10}
 function harness(outcomes=['confirmed','questions','uncertain'],initial=snap){
   let row=structuredClone(initial)
   const calls=[]
-  const store={read:async()=>structuredClone(row),write:async(revision,data)=>{
+  const store={log:memoryLog(),read:async()=>structuredClone(row),write:async(revision,data)=>{
     if(revision!==row.revision)return false
     row={data,actor,revision:revision+1};return true
   }}
