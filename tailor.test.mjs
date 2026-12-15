@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {sampleProfile as p, sampleJobs} from './sample-data.mjs'
-import {compose,checkProfile,planDraft,writingInput,validateProse,browserWrite,subset} from './tailor.mjs'
+import {compose,checkProfile,planDraft,writingInput,validateProse,browserWrite,subset,chooseLearning} from './tailor.mjs'
 import {workspace,saveJob,blankJob,isSubmitted,weekCount} from './workflow.mjs'
 const [job,second]=sampleJobs
 const plan=planDraft(p,job)
@@ -81,4 +81,34 @@ test('draft records evidence on its own version, preserves answers and clears ea
  assert.deepEqual(j.versions[1].tailoring.letter[0],['report'])
  assert(!isSubmitted(j));assert.equal(weekCount(next.jobs),0)
  assert.throws(()=>saveJob(next,j,'b','submit'))
+})
+
+const trained={...p,education:[...p.education,'Example Institute | Reporting'],
+ learning:{
+  credentials:[{id:'edu',label:'Example Institute | Reporting',match:['power bi'],families:[],status:'Completed'}],
+  projects:[{id:'course',credential:'edu',name:'Dashboard lab',text:'Reviewed simulated store returns.',variant:'lab-v1',scope:'Course simulation.',projectStatus:'Passed',match:['returns'],families:['bi'],subjects:['topic'],skillIds:['bi']}],
+  subjects:[{id:'topic',credential:'edu',label:'Metrics workshop',match:['sales metrics']}]
+ }}
+test('suggest credentials for matching roles and require explicit course project and topic selection',()=>{
+ const draft=planDraft(trained,job)
+ assert.equal(chooseLearning(plan),null)
+ assert.equal(draft.learning.projects[0].hits[0],'returns')
+ const base=compose(trained,job,draft)
+ assert(base.resume.includes('Example Institute'))
+ assert(!base.resume.includes('Dashboard lab')&&!base.resume.includes('Metrics workshop'))
+ assert(!compose(trained,second,planDraft(trained,second)).resume.includes('Example Institute'))
+ const custom=subset({...draft,learning:chooseLearning(draft,{course:true,topic:true,edu:false})},draft.selected.map(x=>x.id))
+ const changed=compose(trained,job,custom)
+ assert(!changed.resume.includes('Example Institute'))
+ assert(changed.resume.includes('SELECTED COURSE PROJECTS\n• Dashboard lab'))
+ assert(changed.resume.includes('Selected coursework — Metrics workshop'))
+ assert.deepEqual(changed.trace.courseProjects,['lab-v1'])
+ assert.deepEqual(changed.trace.subjects,['topic'])
+ assert.deepEqual(changed.coverLetter,base.coverLetter)
+ assert.deepEqual(writingInput(job,custom),writingInput(job,plan))
+ assert.deepEqual(custom.selected,plan.selected)
+})
+test('reject broken course links and incomplete projects',()=>{
+ for(const patch of [{credential:'other'},{skillIds:['missing']},{subjects:['absent']},{projectStatus:'Pending'},{id:'topic'}])
+   assert.throws(()=>checkProfile({...trained,learning:{...trained.learning,projects:[{...trained.learning.projects[0],...patch}]}}))
 })

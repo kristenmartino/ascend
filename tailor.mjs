@@ -28,8 +28,48 @@ export function checkProfile(p){
     !p.items.every(i=>p.jobs.some(j=>j.id===i.job)&&idValid(i.variant)&&typeof i.text==='string'&&i.text.trim()&&strings(i.topics)&&strings(i.limits))||
     !p.skills.every(s=>typeof s.label==='string'&&strings(s.links))||
     !p.roles.every(r=>typeof r.name==='string'&&[r.targets,r.keywords,r.lead,r.support,r.skills].every(strings)))throw Error('Choose a valid Ascend career profile. A job shortlist goes in Import.')
+  checkLearning(p,valid,strings)
   return p
 }
+// Course data is optional. Keep study topics and proposed project descriptions
+// separate from previously approved employment and portfolio examples.
+function checkLearning(p,valid,strings){
+  if(p.learning===undefined)return
+  const {credentials,projects,subjects}=p.learning||{}
+  const text=v=>typeof v==='string'&&v.trim().length>0
+  const keyed=x=>strings(x.match)&&x.match.every(text)
+  const inProgram=x=>credentials.some(c=>c.id===x.credential)
+  const families=x=>strings(x.families)&&x.families.every(id=>p.roles.some(r=>r.id===id))
+  if(!valid(credentials,40)||!valid(projects,100)||!valid(subjects,200)||
+     new Set([...credentials,...subjects,...projects].map(x=>x.id)).size!==credentials.length+subjects.length+projects.length||
+     !credentials.every(c=>keyed(c)&&families(c)&&text(c.label)&&p.education.includes(c.label)&&c.status==='Completed'&&(!c.summarySuffix||text(c.summarySuffix)))||
+     !subjects.every(s=>keyed(s)&&inProgram(s)&&text(s.label))||
+     !projects.every(x=>keyed(x)&&inProgram(x)&&families(x)&&idValid(x.variant)&&[x.text,x.name,x.scope].every(text)&&x.projectStatus==='Passed'&&
+        strings(x.subjects)&&x.subjects.every(id=>subjects.some(s=>s.id===id&&s.credential===x.credential))&&
+        strings(x.skillIds)&&x.skillIds.every(id=>p.skills.some(s=>s.id===id)))){
+    throw Error('The course records have missing or inconsistent details. Choose a complete Ascend profile.')
+  }
+}
+function matchLearning(p,job,family,focus){
+  if(!p.learning)return null
+  const {credentials,subjects,projects}=p.learning
+  const fields=[focus,job.title,job.description].map(t=>' '+normalize(t)+' ')
+  const rank=x=>{
+    const hits=x.match.filter(k=>fields.some(f=>f.includes(' '+normalize(k)+' ')))
+    const score=hits.reduce((sum,k)=>sum+[6,4,1][fields.findIndex(f=>f.includes(' '+normalize(k)+' '))],0)
+    return {...x,score:score+(x.families?.includes(family.id)?(hits.length?2:0.5):0),hits}
+  }
+  const order=(x,y)=>y.score-x.score
+  const rankedProjects=projects.map(rank).sort(order)
+  return {credentials:credentials.map(rank).map(c=>({...c,selected:c.score>0||!!(c.summarySuffix&&family.opening?.endsWith(c.summarySuffix))})),
+    subjects:subjects.map(rank).sort(order),projects:rankedProjects}
+}
+export function chooseLearning(plan,choices={}){
+  if(!plan?.learning)return null
+  const picked=x=>({...x,selected:choices[x.id]??!!x.selected})
+  return {credentials:plan.learning.credentials.map(picked),subjects:plan.learning.subjects.map(picked),projects:plan.learning.projects.map(picked)}
+}
+
 // Weighted nearest neighbours over labelled titles. The index is built
 // locally and never contains application history or applicant contacts.
 function titleVotes(roles,title){
@@ -94,7 +134,7 @@ export function planDraft(profile,job,override='',focus=''){
   if(/direct reports|people management|manage a team/i.test(desc))checks.push('Check formal people-management requirements. Mentoring alone does not establish direct reports.')
   if(/power query|performance tun/i.test(desc))checks.push('Verify a specific Power Query or performance tuning example before claiming it.')
   if(/recheck posting/i.test(job.nextAction||''))checks.push('Recheck that the posting is open.')
-  return {family,selected,skills,checks,other:scores.filter(i=>!selected.includes(i))}
+  return {family,selected,skills,checks,learning:matchLearning(p,job,family,focus),other:scores.filter(i=>!selected.includes(i))}
 }
 
 const datePart=s=>!s?'Present':s.length===7?s.slice(5)+'/'+s.slice(0,4):s
@@ -114,13 +154,24 @@ export function compose(p,job,plan,ai=null,method='Evidence match'){
   const highlighted=ai?selected[0]:selected.slice(0,2).find(i=>i.job!=='EMP-INDEPENDENT')||selected[0]
   const second=ai?selected[1]:selected.find(i=>i.job!==highlighted.job)||selected.find(i=>i!==highlighted)
   const validatedOpening=family.opening||(!/[0-9%$]/.test(family.theme||'')&&family.theme)
-  const summary=validatedOpening||highlighted.text.replace(/^[^:]{1,48}: /,'')
+  let summary=validatedOpening||highlighted.text.replace(/^[^:]{1,48}: /,'')
+  const coursework=plan.learning?.projects.filter(x=>x.selected)||[]
+  const topics=plan.learning?.subjects.filter(x=>x.selected)||[]
+  const credentials=plan.learning?.credentials||[]
+  const education=p.education.filter(line=>!credentials.some(c=>c.label===line&&!c.selected))
+  for(const c of credentials){
+    // Keep credential controls effective even for historical summary templates.
+    if(c.summarySuffix&&summary.endsWith(c.summarySuffix)&&summary.length>c.summarySuffix.length)
+      summary=summary.slice(0,-c.summarySuffix.length).trim()
+  }
   const resume=[p.contact,family.name.toUpperCase(),summary,skills.length?'SKILLS\n'+[group(false).join('  •  '),group(true).length?'Portfolio projects — '+group(true).join('  •  '):''].filter(Boolean).join('\n'):'','EXPERIENCE']
   for(const j of p.jobs){
     const rows=selected.filter(i=>i.job===j.id)
     if(rows.length)resume.push([j.name,j.title+'  |  '+datePart(j.start)+' – '+datePart(j.end),...rows.map(i=>'• '+i.text)].join('\n'))
   }
-  resume.push('EDUCATION & CREDENTIALS\n'+p.education.join('\n'))
+  if(coursework.length)resume.push('SELECTED COURSE PROJECTS\n'+coursework.map(x=>'• '+x.name+' — '+x.text).join('\n'))
+  if(topics.length)education.push('Selected coursework — '+topics.map(x=>x.label).join(' • '))
+  resume.push('EDUCATION & CREDENTIALS\n'+education.join('\n'))
   const approach={
     'RF-BI-DEV':'I’d start by tracing a few critical measures to their source data with the people who rely on the reports. That would give us agreed totals to test as the dashboards change.',
     'RF-BSA':'I’d start with a transaction that breaks down today, follow it across the systems involved, and work with users and engineers to turn each exception into a test case.',
@@ -135,9 +186,11 @@ export function compose(p,job,plan,ai=null,method='Evidence match'){
   const paragraphs=[`I’m applying for the ${job.title.trim()} position at ${job.company.trim()}. `+example(p,highlighted),nextExample,ai?.approach||approach||'I’d welcome a conversation about the first problem you want this hire to solve and how your team will measure progress.'].filter(Boolean)
   const letter=['Dear '+job.company.trim()+' hiring team,',...paragraphs,'Best,\n'+p.name].join('\n\n')
   const trace={version:p.version,family:family.name,familyId:family.id,method,
+    ...(plan.learning?{credentials:credentials.filter(c=>c.selected).map(c=>c.id),courseProjects:coursework.map(x=>x.variant),subjects:topics.map(x=>x.id)}:{}),
     sources:selected.map(i=>({id:i.id,variant:i.variant})),skills:skills.map(s=>s.id),
     summary:validatedOpening?[]:[highlighted.id],letter:[[highlighted.id],...(second?[[second.id]]:[]),[]],
-    checks:ai?[...checks,'Review the AI-written closing sentence about how you would approach the job.']:checks}
+    checks:[...checks,...(ai?['Review the AI-written closing sentence about how you would approach the job.']:[]),
+      ...(coursework.length?['Review the proposed course project wording and keep the academic context.']:[])]}
   return {resume:resume.filter(Boolean).join('\n\n'),coverLetter:letter,trace}
 }
 

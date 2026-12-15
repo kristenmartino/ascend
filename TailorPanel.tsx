@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from 'react'
-import {browserWrite,checkProfile,compose,languageOptions,planDraft,subset,writingInput} from './tailor.mjs'
+import {browserWrite,checkProfile,chooseLearning,compose,languageOptions,planDraft,subset,writingInput} from './tailor.mjs'
 import s from './Workspace.module.css'
 
 export function Trace({trace}:any){
@@ -10,6 +10,8 @@ export function Trace({trace}:any){
     {trace.checks.map((v,i)=><p key={i} className={s.caution}>{v}</p>)}
     {(!trace.sections||trace.sections.includes('Résumé'))&&trace.summary.length>0&&<p>Summary · {trace.summary.join(', ')}</p>}
     {(!trace.sections||trace.sections.includes('Cover letter'))&&trace.letter.map((r,i)=>r.length>0&&<p key={i}>Letter ¶{i+1} · {r.join(', ')}</p>)}
+    {(!trace.sections||trace.sections.includes('Résumé'))&&[...(trace.credentials||[]),...(trace.courseProjects||[]),...(trace.subjects||[])].length>0&&
+      <small>Education records · {[...(trace.credentials||[]),...(trace.courseProjects||[]),...(trace.subjects||[])].join(' · ')}</small>}
     <small>Bullet versions · {trace.sources.map(r=>r.variant).join(' · ')}</small>
     {trace.skills?.length>0&&<small>Skill records · {trace.skills.join(' · ')}</small>}
   </details>
@@ -20,6 +22,7 @@ export default function Tailor({job,profile,setProfile,useDraft,sample=false}:an
   const [family,pick]=useState('')
   const [omit,exclude]=useState<string[]>([])
   const [extra,add]=useState<string[]>([])
+  const [courseChoices,setCourseChoices]=useState<Record<string,boolean>>({})
   const [result,show]=useState<any>(null)
   const [notice,tell]=useState('')
   const [issue,fail]=useState('')
@@ -49,7 +52,7 @@ export default function Tailor({job,profile,setProfile,useDraft,sample=false}:an
     try{
       if(file.size>1_000_000)throw Error('Choose a career profile smaller than 1 MB.')
       const p=checkProfile(JSON.parse(await file.text()))
-      setProfile(p);pick('');exclude([]);add([])
+      setProfile(p);pick('');exclude([]);add([]);setCourseChoices({})
     }catch(e){fail(e instanceof SyntaxError?'Could not read this JSON file.':e.message)}
   }
   const {plan,message}=useMemo<any>(()=>{
@@ -57,6 +60,10 @@ export default function Tailor({job,profile,setProfile,useDraft,sample=false}:an
     try{return {plan:planDraft(profile,job,family,focus)}}catch(e){return {message:e.message}}
   },[profile,job,family,focus])
   const ids=plan?[...plan.selected.filter(i=>!omit.includes(i.id)).map(i=>i.id),...extra]:[]
+  const learning=chooseLearning(plan,courseChoices)
+  const toggleCourse=x=><input type="checkbox" checked={x.selected} disabled={working} onChange={e=>{
+    clear();setCourseChoices({...courseChoices,[x.id]:e.target.checked})
+  }}/>
   const count=ids.length
   const supported=['available','downloadable','downloading'].includes(status)
   const byId=id=>profile.jobs.find(j=>j.id===id)?.name
@@ -67,7 +74,7 @@ export default function Tailor({job,profile,setProfile,useDraft,sample=false}:an
     const signal=controller.signal
     clear();update('Matching career evidence…')
     try{
-      const picked=subset(plan,ids)
+      const picked=subset({...plan,learning},ids)
       let prose=null,method='Evidence match'
       if(mode==='browser'){
         try{
@@ -90,7 +97,7 @@ export default function Tailor({job,profile,setProfile,useDraft,sample=false}:an
       <div className={s.eyebrow}>Application studio</div>
       <h3>{profile?'Tailor to this role':'Connect your career profile'}</h3>
       {profile?<><span>{profile.items.length} approved examples · {profile.roles.length} role families · {profile.date}</span>
-        {!sample&&<button className={s.link} disabled={working} onClick={()=>{clear();setProfile(null);exclude([]);add([]);pick('')}}>Disconnect profile</button>}</>:
+        {!sample&&<button className={s.link} disabled={working} onClick={()=>{clear();setProfile(null);exclude([]);add([]);setCourseChoices({});pick('')}}>Disconnect profile</button>}</>:
         <><p>Choose Ascend-Profile.json on this device. It stays in this tab until you disconnect, refresh or sign out. Saving shares the selected materials, evidence IDs and review notes with your workspace.</p>
         <label>Career profile<input type="file" accept=".json" onChange={e=>readProfile(e.target.files?.[0])}/></label></>}
     </div>
@@ -98,7 +105,7 @@ export default function Tailor({job,profile,setProfile,useDraft,sample=false}:an
     {message&&<p className={s.caution}>{message}</p>}
     {plan&&<>
       <div className={s.pair}>
-        <label>Role family<select disabled={working} value={family} onChange={e=>{clear();pick(e.target.value);exclude([]);add([])}}>
+        <label>Role family<select disabled={working} value={family} onChange={e=>{clear();pick(e.target.value);exclude([]);add([]);setCourseChoices({})}}>
           <option value="">Auto{!family?' · '+plan.family.name:''}</option>
           {profile.roles.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}
         </select></label>
@@ -123,6 +130,28 @@ export default function Tailor({job,profile,setProfile,useDraft,sample=false}:an
           {plan.other.filter(i=>!extra.includes(i.id)).map(i=><option key={i.id} value={i.id}>{byId(i.job)} · {i.text.slice(0,85)}…</option>)}
         </select></label>}
       </details>
+      {learning&&<details>
+        <summary>Credentials &amp; coursework · {learning.credentials.filter(x=>x.selected).length} credentials selected · {learning.projects.length} projects available</summary>
+        <p>These choices affect the résumé only. Check the suggested credentials and select any course projects or topics you want to include.</p>
+        <b>Credentials</b>
+        {learning.credentials.map(c=><label key={c.id} className={s.example}>
+          {toggleCourse(c)}<span>{c.label}</span>
+        </label>)}
+        <b>Course projects</b>
+        <p>These are proposed descriptions of completed coursework. Selected projects appear separately from employment.</p>
+        {learning.projects.map(x=><label key={x.id} className={s.example}>
+          {toggleCourse(x)}<span><b>{x.name}</b>
+            {x.hits.length>0&&<small>Matches · {x.hits.slice(0,3).join(' · ')}</small>}
+            {x.text}<small>{x.scope}</small>
+          </span>
+        </label>)}
+        <details>
+          <summary>Course topics · {learning.subjects.filter(x=>x.selected).length} selected</summary>
+          {learning.subjects.map(x=><label key={x.id} className={s.example}>
+            {toggleCourse(x)}<span>{x.label}{x.hits.length>0&&<small>Matches · {x.hits.slice(0,3).join(' · ')}</small>}</span>
+          </label>)}
+        </details>
+      </details>}
       <p>{mode==='match'?'Matches this job to your approved examples on this device and assembles a draft without generative AI.':status==='available'?'On this device, AI prioritizes résumé examples and skills, selects two examples for your letter and writes a proposed first step for the role. Your past work stays in your own wording.':'This will download the browser’s AI model, which can take several GB. Choose Evidence match to skip the download.'}</p>
       <div className={s.generate}>
         <button className={s.primary} disabled={working||count<2} onClick={generate}>{working?'Generating…':result?'Generate again':'Generate application'}</button>

@@ -37,3 +37,9 @@ Confirm the role family, add an optional area of emphasis and check the suggeste
 Check the contact line, the job description, the scope of every claim and any review notes. The checks cannot guarantee factual accuracy. Choose the sections you want and click Use selected draft. Edit in Materials, then Save to share the draft with the workspace. A saved version includes the selected text, profile version, evidence IDs, writing method and review notes. Changed text requires fresh approval. No tailoring action submits an application.
 
 To rebuild a profile from local career records, run `node pack-profile.mjs /path/to/records ../Ascend-Profile.json`. Optionally append a local file containing the approved phone number for the contact line. Review the contact header and all evidence before use. The tool requires a new output path outside the repository. Keep the source records and generated profile outside the app directory, version control and hosting settings. Run `npm test` and `npm run build` before deployment.
+
+### Preserving course records
+
+If the career snapshot predates a verified credential, include the current private profile when rebuilding. For example, run `node pack-profile.mjs /path/to/records ../Updated-Profile.json /path/to/phone-source --learning-from ../Ascend-Profile.json`. The optional phone source precedes the flag. The build preserves the learning block for the same person and validates its links. The historical source files stay unchanged.
+
+The optional learning block contains credentials, course topics and completed projects. Tailor suggests credentials by role family and job language. Open Credentials & coursework to change the selection. Projects and topics require a check mark. Proposed course descriptions appear in a separate résumé section and do not count as approved job experience. The on-device writing prompt excludes the learning block. Older profiles still load.

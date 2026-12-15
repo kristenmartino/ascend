@@ -2,7 +2,17 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import {createHash} from 'node:crypto'
-const [input,file,headerFile]=process.argv.slice(2)
+import {checkProfile} from './tailor.mjs'
+const args=process.argv.slice(2)
+const carry=args.indexOf('--learning-from')
+let prior
+if(carry>=0){
+  const [,previous]=args.splice(carry,2)
+  if(!previous) throw Error('Supply the previous private profile after --learning-from.')
+  prior=checkProfile(JSON.parse(fs.readFileSync(previous,'utf8')))
+  if(!prior.learning) throw Error('The previous profile has no course records to carry forward.')
+}
+const [input,file,headerFile]=args
 if(!input||!file||!file.endsWith('.json')||path.resolve(file).startsWith(process.cwd()+'/'))throw Error('Expected a KB directory and a new .json file outside this repo')
 const read=name=>JSON.parse(fs.readFileSync(path.join(input,name+'.json'),'utf8'))
 const master=read('master_profile'),person=master.profile.person,c=person.contact
@@ -27,8 +37,16 @@ const certs=master.certifications.filter(x=>x.evidence_status==='Confirmed'&&x.i
 const phone=headerFile?fs.readFileSync(headerFile,'utf8').match(/\b\d{3}[.-]\d{3}[.-]\d{4}\b/)?.[0]:null
 const contact=[person.preferred_resume_name,[person.location,phone,c.email_direct_applications].filter(Boolean).join('  |  '),[c.linkedin,c.github,c.portfolio].map(x=>x.replace(/^https?:\/\//,'').replace(/\/$/,'')).join('  |  ')].join('\n')
 const data={name:person.display_name,contact,education:edu.concat(certs),roles,jobs:retained,items,skills,date:master.source_snapshot_date}
+// A historical snapshot can predate newer verified credentials. Reuse only
+// the reviewed learning block, never the other profile's contact or job data.
+if(prior){
+  if(prior.name!==data.name)throw Error('The course records belong to a different profile.')
+  data.learning=prior.learning
+  data.education=[...new Set([...data.education,...data.learning.credentials.map(c=>c.label)])]
+  if(data.learning.updatedOn>data.date)data.date=data.learning.updatedOn
+}
 if(!edu.length||!c.email_direct_applications||!items.length||!roles.length||new Set(items.map(x=>x.id)).size!==items.length)throw Error('Incomplete data')
 const version=createHash('sha256').update(JSON.stringify(data)).digest('hex').slice(0,12)
-const encoded=JSON.stringify({...data,version},null,2)
+const encoded=JSON.stringify(checkProfile({...data,version}),null,2)
 fs.writeFileSync(file,encoded,{mode:0o600,flag:'wx'})
 console.log({version,bytes:Buffer.byteLength(encoded),roles:roles.length,bullets:items.length,employment:retained.length,skills:skills.length,education:edu.length,hasPhone:!!phone})
