@@ -226,7 +226,7 @@ export default function Home() {
 
   return <>
     <Head>
-      <title>Ascend · Application review, activity and day planner</title>
+      <title>Ascend · Applications, answer drafts and day planner</title>
       <meta name="theme-color" content="#104c40"/>
       <meta name="robots" content="noindex,nofollow"/>
       <meta name="referrer" content="no-referrer"/>

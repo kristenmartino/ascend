@@ -34,6 +34,12 @@ In Review, use Check questions on one job or check the stopped applications toge
 
 Open Review questions, choose or type answers and confirm them for each job. Remember for similar questions and Use matching answers are optional. Pay and written examples stay specific to each job. Responses stay in the current view and disappear when you leave. A recheck of the same form preserves answers for review and clears confirmation. Recheck after one hour. For consent, identity checks and unsupported controls, open the employer form and use the approved PDFs from Apply.
 
+### Answer drafts
+
+Use Answer profile in Review to load a career profile before or after checking the forms. When no matching file is connected, Ascend uses the role’s own résumé. During a form check it can suggest a phone country, city, LinkedIn link and written examples. An optional screeningDrafts list in the private profile matches the employer, normalized posting URL, full question, source IDs and any applicable menu choice. Keep that file out of version control.
+
+An available on-device language model can rank relevant examples. Otherwise Ascend matches the question to existing evidence locally. The model can select an example, never submit an application. Suggestions appear with their sources. Check the wording, especially skill levels. Work eligibility, sponsorship, salary and consent are left for you. A recheck preserves edits only when the job and question set still match. Suggestions already shown stay visible after disconnecting a profile until you leave Review.
+
 Only a separate Apply action sends confirmed answers along with the selected documents. The server checks the saved version, posting, destination, required fields and choices again before filling. The shared delivery record keeps a form fingerprint and answer count. It does not store these additional responses.
 
 ## Browser applications
@@ -44,7 +50,7 @@ For an existing approval, open the role from Today and review the Apply tab. Che
 
 Apply now authorizes one delivery of the displayed version. The server checks membership through the existing Supabase session, reserves that version using the workspace revision and launches a new headless browser. Only contact details, résumé and an accepted cover letter are entered. It never uses mailbox access, job board passwords, a connected personal browser or the career profile file. The recipient, address, time, actor and result are stored in the shared workspace. An employer can see form entries or attachments before the final click.
 
-Direct destinations are the mapped Brooksource requisition on the employer site and simple public Greenhouse and Lever forms. The employer, title and destination must match. Unanswered required fields, sign-ins, verification challenges and changed forms can require manual completion. No demographic choices, legal attestations or custom screening answers are inferred. Use the approved PDFs and the posting link for unsupported sites.
+Direct destinations are the mapped Brooksource requisition on the employer site and simple public Greenhouse and Lever forms. The employer, title and destination must match. Unanswered required fields, sign-ins, verification challenges and changed forms can require manual completion. Demographic choices and legal attestations stay on the employer site. Confirm any suggested screening answers yourself. Use the approved PDFs and the posting link for unsupported sites.
 
 Only a positive employer confirmation after a POST advances an automated submission to Applied. If the outcome is ambiguous, check the employer portal or inbox before submitting elsewhere. Open the role again after two minutes to record a verified submission, or explicitly confirm non-receipt and clear the hold. The browser never retries a submission. A stale workspace revision requires a refresh.
 

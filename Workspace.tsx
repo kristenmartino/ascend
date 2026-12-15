@@ -227,7 +227,7 @@ export default function Workspace({data,actor,preview,busy,error,save,refresh,lo
           <div className={s.tableHead} aria-hidden="true"><span>Role & company</span><span>Stage</span><span>{view==='Pipeline'?'Applied / follow-up':'Next action'}</span><span>Score</span></div>
           {list.slice(start,start+pageSize).map(({j,score,kind})=>{
             const isDue=due(j,day)
-            const cue=isDue?'Follow up':j.status==='Approved'?(lockedRun(j)?'Check submission':j.dispatch?.state==='manual'?'Finish manually':destination(j)?'Apply':'Download & apply'):inReview(j)?'Review materials':j.nextAction||'Prepare draft'
+            const cue=isDue?'Follow up':j.status==='Approved'?(lockedRun(j)?'Check submission':j.dispatch?.state==='manual'?(['questions','changed'].includes(j.dispatch.reason)&&['greenhouse','lever'].includes(destination(j)?.provider)?'Review questions':'Finish manually'):destination(j)?'Apply':'Download & apply'):inReview(j)?'Review materials':j.nextAction||'Prepare draft'
             return <button type="button" key={j.id} className={s.row} onClick={()=>open(j)}>
               <span className={s.role}>
                 <strong>{j.title}</strong>

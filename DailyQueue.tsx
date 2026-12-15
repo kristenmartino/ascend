@@ -58,7 +58,7 @@ function ReviewItem({row,checked,toggle,disabled,open,note,step,forms,inspect}:a
   const checkable=(screening||!!row.route?.scan)&&!row.check
   const pending=row.check?.reason
   const label=reading?'Checking…':step?.state==='running'?'Applying…':status||(row.input?'Ready':
-    !version?'Needs materials':screening?(row.check?.liveTitle?'Verify job':row.check?.blocked?'Finish on site':pending?'Recheck':row.check?.questions?.length?'Answers needed':!row.check?'Check questions':'Review draft'):pending==='consent'?'Review consent':pending==='login'?'Sign in':
+    !version?'Needs materials':screening?(row.check?.liveTitle?'Verify job':row.check?.blocked?'Finish on site':pending?'Recheck':row.check?.questions?.length?(Object.keys(row.check.origins||{}).length?'Review answers':'Answers needed'):!row.check?'Check questions':'Review draft'):pending==='consent'?'Review consent':pending==='login'?'Sign in':
     ['verification','questions','assessment','steps'].includes(pending)?'Your input':
     pending?'On site':row.target?'Review draft':row.route?.label||'On site')
   const caution=!!row.checks.length||!!note
@@ -108,7 +108,7 @@ export default function DailyQueue({data,actor,profile,setProfile,day,open,save,
   const cancel=useRef<AbortController|null>(null)
   const stop=useRef(false)
   const running=useRef(false)
-  const forms=useFormChecks(data,checkForm)
+  const forms=useFormChecks(data,checkForm,profile)
   const working=!!progress||sending||busy||!!forms.reading
   const limit=Math.min(batchLimit,pool.length)
   const picked=custom??pool.slice(0,Math.max(0,Math.min(Number(size)||0,limit))).map(r=>r.job.id)
@@ -126,6 +126,11 @@ export default function DailyQueue({data,actor,profile,setProfile,day,open,save,
   const rows=useMemo(()=>jobs.map((j,i)=>reviewRow(data,j,email,checked[i])),[jobs,email,data,reportKey])
   const scans=rows.filter(r=>(r.route?.scan||r.screen)&&r.version&&(!receipt(r.job)||r.screen&&recoverable(r.job))&&(!r.check||r.check.reason==='expired'))
   const retryChecks=scans.filter(r=>r.screen&&recoverable(r.job))
+  const draftable=rows.filter(r=>r.screen&&r.check?.screen&&!r.check.reason&&!r.check.liveTitle&&!r.check.confirmed&&r.check.questions?.length&&(!receipt(r.job)||recoverable(r.job)))
+  const toAnswer=draftable.filter(r=>!r.check.blocked)
+  const onSite=draftable.filter(r=>r.check.blocked)
+  const hold=rows.filter(r=>r.check?.liveTitle)
+  const suggestions=draftable.reduce((total,r)=>total+Object.keys(r.check.origins||{}).length,0)
   const personal=rows.filter(r=>!r.input&&!receipt(r.job)&&!!r.route&&!scans.includes(r)&&!r.target&&r.version)
   async function inspect(jobs){
     if(working||running.current||!forms.inspect)return
@@ -163,7 +168,13 @@ export default function DailyQueue({data,actor,profile,setProfile,day,open,save,
     warn('')
     try{
       if(file.size>1000000)throw Error('Choose a profile smaller than 1 MB.')
-      setProfile(checkProfile(JSON.parse(await file.text())))
+      const connected=checkProfile(JSON.parse(await file.text()))
+      setProfile(connected)
+      if(draftable.length&&forms.inspect){
+        prepare(true)
+        try{await forms.inspect(draftable.map(r=>r.job),true,connected)}
+        finally{prepare(false)}
+      }
     }catch{warn('Choose a valid Ascend-Profile.json file.')}
   }
   async function build(){
@@ -237,10 +248,18 @@ export default function DailyQueue({data,actor,profile,setProfile,day,open,save,
         <div><h3>{batch?'Review & send':'Saved applications'}</h3><p>{ready.length} ready{scans.length>0?' · '+scans.length+' to check':''}{personal.length>0?' · '+personal.length+' on site':''}{rows.length-ready.length-finished-scans.length-personal.length>0?' · '+(rows.length-ready.length-finished-scans.length-personal.length)+' to review':''} · {finished} submitted</p></div>
         <label>Application email<input type="email" value={email} maxLength={254} disabled={working} onChange={e=>{select([]);changeAddress(e.target.value.trim())}}/></label>
       </div>
+      {forms.inspect&&!edit&&(scans.some(r=>r.screen)||draftable.length>0)&&<div className={q.assistant}>
+        <div><b>Answer drafts</b>
+          <p>{profile?'Using your career profile and saved materials.':'Using saved résumés. Add a career profile for more examples and job-specific answers.'} Check each suggestion. Pay, work eligibility and personal decisions stay yours.</p>
+          {!!draftable.length&&<p role="status">{suggestions} suggestions · {toAnswer.length} to answer here · {onSite.length} to finish on site · {hold.length} to verify</p>}
+        </div>
+        {profile?<button disabled={working} className={s.link} onClick={()=>setProfile(null)}>Disconnect profile</button>:
+          <label>Answer profile · stays in this tab<input type="file" accept=".json" disabled={working} onChange={e=>{void connect(e.target.files?.[0]);e.target.value=''}}/></label>}
+      </div>}
       {forms.inspect&&(scans.length>0||forms.reading)&&<div className={q.scan}>
-        {forms.reading?<><p role="status">Checking {jobs.find(j=>j.id===forms.reading)?.company}… No application is being sent.</p>
+        {forms.reading?<><p role="status">Checking questions and drafting answers for {jobs.find(j=>j.id===forms.reading)?.company}… Nothing is being sent to the employer.</p>
           <button className={s.btn} onClick={forms.cancel}>Stop checks</button></>:
-          <><p>Check public forms without sending your details. Answer required questions and review the form before applying. Answers stay in this view until you leave.</p>
+          <><p>Checking reads public forms and drafts answers in this tab. Open Review questions, fill any gaps and confirm your answers. Leaving Review clears responses.</p>
           {retryChecks.length>0&&<button className={s.primary} disabled={working} onClick={()=>inspect(retryChecks.map(r=>r.job))}>Check {retryChecks.length} stopped {retryChecks.length===1?'application':'applications'}</button>}
               {retryChecks.length!==scans.length&&<button className={s.btn} disabled={working} onClick={()=>inspect(scans.map(r=>r.job))}>Check {scans.length} {scans.length===1?'form':'forms'}</button>}</>}
       </div>}
