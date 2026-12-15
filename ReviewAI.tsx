@@ -1,10 +1,10 @@
 import {useEffect,useMemo,useRef,useState} from 'react'
-import {lookupKind,postingReply,payPassages,askReview,passages,reviewInput,reviewMode,revise} from './review-ai.mjs'
+import {lookupKind,directReply,resolvePosting,payPassages,askReview,passages,reviewInput,reviewMode,revise} from './review-ai.mjs'
 import {languageOptions} from './tailor.mjs'
 import s from './Workspace.module.css'
 import c from './ReviewTools.module.css'
 
-type Turn={request:string,feedback:string,draft:string,original:string}
+type Turn={sectioned?:boolean,source:string,request:string,feedback:string,draft:string,original:string}
 export default function ReviewAI(props:any){
   const [open,toggle]=useState(false)
   const [selection,select]=useState(0)
@@ -47,7 +47,10 @@ function Conversation({readPosting,job,profile,field,q,label,value,part,mode,onU
     }).catch(()=>{if(active)setStatus('unavailable')})
     return ()=>{active=false;pending.current?.abort()}
   },[])
-  const input=useMemo(()=>reviewInput({job,profile,q,label,text:part.text,request:question,turns}),[job,profile,q,label,part.text,question,turns])
+  const [resolved,setResolved]=useState<any>(null)
+  const role=resolved?.original===job?resolved.role:job
+  const base=useMemo(()=>reviewInput({job:role,profile,q,label,text:part.text,request:'',turns}),[role,profile,q,label,part.text,turns])
+  const input={...base,request:question}
   const lookup=lookupKind(input)
   const payQuestion=/salary|compensation|\bpay\b/i.test(q?.label||'')
   const last=turns.at(-1)
@@ -65,15 +68,19 @@ function Conversation({readPosting,job,profile,field,q,label,value,part,mode,onU
     const ctrl=new AbortController()
     pending.current=ctrl
     const update=(msg:string)=>{if(!ctrl.signal.aborted)report(msg)}
-    warn('');update(direct?'Checking posting…':'Preparing on-device AI…')
+    warn('');update('Checking posting…')
     try{
-      const result=direct?await postingReply(context,job,readPosting,ctrl.signal):await askReview((window as any).LanguageModel,input,ctrl.signal,update)
+      const found=role.reviewHost?role:await resolvePosting(job,readPosting,ctrl.signal,direct==='pay')
+      if(ctrl.signal.aborted)return
+      setResolved({original:job,role:found})
+      const full=reviewInput({job:found,profile,q,label,text:part.text,request,turns})
+      const result=direct?directReply(direct,found):await askReview((window as any).LanguageModel,full,ctrl.signal,update)
       if(ctrl.signal.aborted)return
       if(!direct)setStatus('available')
-      setTurns(old=>[...old,{...result,request:request.trim(),original:value}].slice(-6))
+      setTurns(old=>[...old,{...result,source:full.source,request:request.trim(),original:value}].slice(-6))
       edit(result.draft);write('');setUsed(false)
-    }catch{
-      if(!ctrl.signal.aborted)warn('AI couldn’t return a usable response. Try a shorter question or edit the text yourself.')
+    }catch(e:any){
+      if(!ctrl.signal.aborted)warn(e?.message==='review-capacity'||e?.name==='QuotaExceededError'?'The full review exceeded this browser’s capacity. No answer was generated. Try a shorter question or start a fresh chat.':'AI couldn’t return a usable response. Try a shorter question or edit the text yourself.')
     }finally{if(pending.current===ctrl){pending.current=null;report('')}}
   }
   let next=''
@@ -87,15 +94,15 @@ function Conversation({readPosting,job,profile,field,q,label,value,part,mode,onU
     {status==='unavailable'&&<p>Open Ascend in a browser with built-in AI, such as a supported desktop version of Chrome. You can still edit and save your answers here.</p>}
     {download&&<p>The first request downloads the browser’s AI model, which can take several GB.</p>}
     {explain&&available&&<p>AI can clarify the question. The decision is yours.</p>}
-    {payQuestion&&input.pay.length>0&&<div className={c.reply}><b>Pay in saved description</b>{payPassages(job.description).map(line=><p key={line}>{line}</p>)}</div>}
+    {payQuestion&&payPassages(input.posting).length>0&&<div className={c.reply}><b>Pay in posting</b>{payPassages(input.posting).map(line=><p key={line}>{line}</p>)}</div>}
     <details><summary>Posting text · {input.source}</summary>
-      <p>{input.excerpt?'AI gets an excerpt from the beginning and end. ':''}Pay lookups scan the entire saved text. If no amount is found, Ascend can check the public posting using only its URL.</p>
-      <div className={c.excerpt} style={{whiteSpace:'pre-wrap',maxHeight:280,overflow:'auto'}}>{job.description||'No saved description'}</div>
+      <p>Every AI review uses all available posting text with contact details removed. Long descriptions are reviewed in sections. For incomplete records, Ascend checks supported public postings using only the URL.</p>
+      <div className={c.excerpt} style={{whiteSpace:'pre-wrap',maxHeight:280,overflow:'auto'}}>{input.posting||'No saved description'}</div>
     </details>
     {turns.length>1&&<details><summary>Earlier messages ({turns.length-1})</summary>
       {turns.slice(0,-1).map((t,i)=><div className={c.history} key={i}><b>{t.request}</b><p>{t.feedback}</p>{t.draft&&<p>{t.draft}</p>}</div>)}
     </details>}
-    {last&&<div className={c.reply} aria-live="polite"><b>{last.request}</b><div>{last.feedback}</div></div>}
+    {last&&<div className={c.reply} aria-live="polite"><b>{last.request}</b><small>{last.source}{last.sectioned?' Reviewed in sections using selected passages.':''}</small><div>{last.feedback}</div></div>}
     {last?.draft&&!used&&(changed?<p>The text has changed. Ask again to review the latest version.</p>:<>
       <label>Suggested revision
         <textarea aria-label="Suggested revision" rows={Math.min(10,Math.max(3,Math.ceil(draft.length/72)))} value={draft}
