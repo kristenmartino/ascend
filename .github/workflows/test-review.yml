@@ -18,13 +18,14 @@ jobs:
       - run: npm ci
       - name: Unit and isolated form tests
         run: |
-          export ASCEND_TEST_CHROME="$(command -v google-chrome)"
+          export ASCEND_TEST_CHROME="$(node --input-type=module -e 'import chromium from "@sparticuz/chromium"; chromium.setGraphicsMode=false; console.log(await chromium.executablePath())')"
           test -n "$ASCEND_TEST_CHROME"
           npm test
           node --test form-browser.test.mjs
         env:
           ASCEND_TEST_SINGLE_PROCESS: '1'
       - name: Check the built app against mocked services
+        if: ${{ !cancelled() }}
         run: |
           npm run build
           ASCEND_REVIEW_TEST=1 node --test review-browser.test.mjs
