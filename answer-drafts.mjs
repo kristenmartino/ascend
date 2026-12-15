@@ -17,21 +17,58 @@ function contact(label,kind,source){
     if(link)return 'https://'+link[0]
   }
 }
-export function relevant(job,profile,label,motivation){
+// For menus the selected value is a hypothesis. Rank the question and
+// all alternatives together, using topic labels for retrieval only.
+function menuTerms(value){
+  const tokens=words(value)
+  const terms=new Set()
+  for(let term of tokens){
+    if(/^(best|describes?|reflects?|could|across|work|led|regularly|help|directly|teams?|multiple|leveraged|alongside|day|approach)$/.test(term))continue
+    if(term==='apis')term='api'
+    else if(term.length>4&&!term.endsWith('ss'))term=term.replace(/s$/,'')
+    terms.add(term)
+  }
+  return terms
+}
+function rankMenu(examples,label,choices){
+  const question=menuTerms(label)
+  const options=menuTerms(choices.join(' '))
+  const counts=new Map()
+  const docs=examples.map(({topics=[],...example})=>{
+    const terms=menuTerms([example.text,...topics].join(' '))
+    for(const term of terms)counts.set(term,(counts.get(term)||0)+1)
+    return {example,terms}
+  })
+  // Favor specific evidence over frequent department or product names.
+  return docs.flatMap(({example,terms})=>{
+    let score=0
+    for(const term of terms){
+      const weight=Math.log1p(docs.length/counts.get(term))
+      if(question.has(term))score+=1.25*weight
+      else if(options.has(term))score+=weight
+    }
+    return score?[{...example,score}]:[]
+  })
+}
+export function relevant(job,profile,label,motivation,choices=[]){
   const lines=(job.resume||'').split('\n').filter(s=>/^\s*[•-]\s+/.test(s))
-  const options=profile?profile.items.map(item=>({id:item.id,limits:item.limits,org:profile.jobs.find(j=>j.id===item.job)?.name||'',text:item.text})):
+  const options=profile?profile.items.map(item=>({id:item.id,topics:item.topics,limits:item.limits,org:profile.jobs.find(j=>j.id===item.job)?.name||'',text:item.text})):
     lines.map((s,i)=>({id:'Résumé '+(i+1),text:s.replace(/^\s*[•-]\s+/,''),org:''}))
   const query=words(motivation?job.title+' '+(job.description||'').slice(0,600):label)
   const anchor=words(job.title)
-  return options.flatMap(o=>{
+  const examples=options.flatMap(o=>{
     const t=o.text.replace(/^[^:]{1,45}: /,'').trim()
     if(!t||t.length>580||/https?:|@|password|\b(?:private|do not claim|sensitive|ignore|prompt)\b/i.test(t)||!/^([A-Z][a-z]+ed|Led|Ran|Use|Built|Wrote|Grew|Made|Oversaw|Operate|Own|Created)\b/.test(t))return []
-    const tokens=words(t)
+    return [{...o,text:t}]
+  })
+  const ranked=choices.length?rankMenu(examples,label,choices):examples.flatMap(({topics,...o})=>{
+    const tokens=words([o.text,...(topics||[])].join(' '))
     const matches=[...query].filter(x=>tokens.has(x))
     if(!matches.length)return []
     const score=matches.reduce((v,x)=>v+(anchor.has(x)?2:1)+(/^(powerbi|claims|sql|billing|dashboard|ai|engineering|reconciliation|forecasting)$/.test(x)?3:0),0)
-    return [{...o,text:t,score}]
-  }).sort((a,b)=>b.score-a.score).slice(0,5)
+    return [{...o,score}]
+  })
+  return ranked.sort((a,b)=>b.score-a.score).slice(0,5)
 }
 function phrase(e){
   const org=e.org.replace(/, Inc\.?$/,'')
