@@ -88,3 +88,11 @@
   .hub .modal label :is(input:not([type=checkbox]),select,textarea){font-size:16px}
   .hub .primary,.hub .btn{padding:9px 11px}
 }
+.hub .archiveHelp{font-size:13px;color:var(--muted);margin:4px 0 16px;line-height:1.55}
+.hub .copy{overflow-wrap:anywhere;min-width:0}
+.hub .copy p{white-space:pre-wrap;line-height:1.6;margin:6px 0;font-size:14px}
+.hub .copy h3,.hub .copy summary{font-weight:650;font-size:15px;color:var(--pine)}
+.hub .copy summary{cursor:pointer;padding:8px 0}
+.hub .copy textarea{width:100%}
+.hub td .excerpt{display:block;max-width:36ch;white-space:normal;overflow-wrap:anywhere;margin-top:5px;line-height:1.5}
+.hub .excerpt mark{background:#fff1b9;color:inherit}

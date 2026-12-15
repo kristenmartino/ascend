@@ -4,6 +4,7 @@ import {useEffect,useMemo,useRef,useState} from 'react'
 import {safeUrl} from './workflow.mjs'
 import {joinCareer,insights,norm,outcomes,reason,nextRefresh,previewRecords,readMessages,refreshPeople,networkLink,planContact} from './career.mjs'
 import Network from './Network'
+import SubmittedArchive from './SubmittedArchive'
 import s from './CareerHub.module.css'
 
 const num=(n:number)=>n.toLocaleString('en-US')
@@ -148,7 +149,7 @@ function Importer({hub,kind,day,close,finish}:any){
   }
   return <Modal title={people?'Update LinkedIn':history?'Import application history':'Import target companies'} close={close} busy={busy||hub.saving}>
     <div hidden={!!preview} className={preview?undefined:s.form}>
-      <p>{people?'Request a fresh LinkedIn data archive every 30 days or after a networking event. Unzip it and select the files below. Your ratings, follow-ups, notes and outreach stay in place.':history?'Use RocketJob JSON or CSV with company, title and a submission or record ID. Historical records stay out of the live application queue.':'Use a CSV with Company and optional Sector, Careers URL and Outreach hook columns.'}</p>
+      <p>{people?'Request a fresh LinkedIn data archive every 30 days or after a networking event. Unzip it and select the files below. Your ratings, follow-ups, notes and outreach stay in place.':history?'Choose LinkedIn’s Job Applications CSV (including its response text) or RocketJob JSON or CSV with a submission ID. Imports stay in your private history and out of the live queue.':'Use a CSV with Company and optional Sector, Careers URL and Outreach hook columns.'}</p>
       <label>{people?'Connections.csv':history?'Application file':'Target companies CSV'}<input type="file" accept={history?'.csv,.json':'.csv'} onChange={e=>choose(e.target.files[0])}/></label>
       {people&&<><label>Export date<input type="date" min={hub.meta?.date} max={day} value={date} onChange={e=>pick(e.target.value)}/></label>
         <label><input type="checkbox" checked={mail} onChange={e=>email(e.target.checked)}/> Include available email addresses</label>
@@ -242,12 +243,12 @@ function Applications({hub,counts,data,open,go,toHub,focus,day,upload,say}:any){
   }
   return <>
     <div className={s.head}><div><h1>Applications</h1><p>Review roles, follow up and check past outcomes.</p></div>
-      <div className={s.row}><button className={s.link} onClick={()=>go('Pipeline')}>Pipeline</button><button className={s.btn} onClick={()=>upload('h')}>Import history</button><button className={s.primary} onClick={()=>open()}>+ Add role</button></div></div>
+      <div className={s.row}><button className={s.link} onClick={()=>go('Pipeline')}>Pipeline</button><button className={s.btn} onClick={()=>go('Archive')}>Submitted archive</button><button className={s.btn} onClick={()=>upload('h')}>Import history</button><button className={s.primary} onClick={()=>open()}>+ Add role</button></div></div>
     <Metrics items={[
       ['Submitted this week',counts.submitted+' / '+data.goal.min,'Goal of '+data.goal.min+'–'+data.goal.max],
       ['Approved, still open',counts.ready,all.filter(x=>x.finish).length+' need employer forms'],
       ['In review',counts.review,'Review materials'],['Follow-ups due',all.filter(x=>x.due).length,'Through today'],
-      ['RocketJob archive',hub.archive.length,'Separate from weekly goal']
+      ['Private history',hub.archive.length,'Separate from weekly goal']
     ]}/>
     <section className={s.panel}>
       <Tabs items={['All roles',...Object.keys(subset)]} current={f.tab} onPick={tab=>patch({tab})}/>
@@ -321,7 +322,7 @@ export default function CareerHub(props:any){
   if(!hub.ready)return <section className={s.hub}><h1>{view}</h1>{hub.failure?<div role="alert">{hub.failure} <button className={s.btn} onClick={hub.refresh}>Retry</button> <button className={s.link} onClick={()=>props.go('Pipeline')}>Open pipeline</button></div>:<p role="status">Loading your private records…</p>}</section>
   const ui={Filter,Metrics,Modal,Tabs,Paged,Plan,num,err,dateLabel}
   return <section className={s.hub}>
-    {view==='Network'?<Network {...props} {...{upload,say,ui}}/>:view==='Applications'?<Applications {...props} {...{upload,say}}/>:<Insights {...props}/>}
+    {view==='Archive'?<SubmittedArchive {...props} {...{upload,ui}}/>:view==='Network'?<Network {...props} {...{upload,say,ui}}/>:view==='Applications'?<Applications {...props} {...{upload,say}}/>:<Insights {...props}/>}
     {kind&&<Importer {...{kind,hub,day}} close={()=>upload('')} finish={text=>{upload('');say(text)}}/>}
     {msg&&<div className={s.toast} role="status">{msg}</div>}
   </section>

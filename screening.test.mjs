@@ -97,6 +97,8 @@ test('recheck, answer and submit on private Greenhouse and Lever fixtures only',
       assert.equal(posts,0)
       const result=await drive(page,{...meta,screen},docs,noop)
       assert.equal(result.reason,'confirmed',provider+' '+JSON.stringify(result))
+      assert.deepEqual(result.responses,scan.questions.map((q,i)=>({question:q.label,answer:answers[i]})))
+      assert(result.contact.some(p=>p.answer===email))
       assert.equal(posts,1)
       await page.close()
     }

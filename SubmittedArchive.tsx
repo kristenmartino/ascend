@@ -1,0 +1,85 @@
+import {useMemo,useState} from 'react'
+import {archiveRows,findSubmissions} from './archive.mjs'
+import {orderRows} from './table-order.mjs'
+import s from './CareerHub.module.css'
+
+const fields={Company:x=>x.company,Role:x=>x.title,Applied:x=>x.applied,Source:x=>x.source,Answers:x=>x.availability}
+function Match({row,query}:any){
+  if(!query.trim()||!row.response)return null
+  const text=row.response.replace(/\s+/g,' '),lower=text.toLowerCase()
+  const term=query.toLowerCase().trim().split(/\s+/).sort((a,b)=>b.length-a.length).find(t=>lower.includes(t))
+  if(!term)return null
+  const at=lower.indexOf(term),end=at+term.length
+  return <small className={s.excerpt}>{at>35?'…':''}{text.slice(Math.max(0,at-35),at)}
+    <mark>{text.slice(at,end)}</mark>{text.slice(end,end+52)}{end+52<text.length?'…':''}</small>
+}
+function Copy({label,text}:any){
+  return text?<div className={s.copy}><h3>{label}</h3><p>{text}</p></div>:null
+}
+function Submission({row:r,hub,ui,close,open}:any){
+  const {Modal,dateLabel,err}=ui
+  const [text,set]=useState(''),[error,warn]=useState('')
+  async function save(){
+    try{
+      await hub.save([hub.patch('n:reported:'+r.key,{text,recordedAt:new Date().toISOString()})])
+      set('')
+    }catch(e){warn(err(e))}
+  }
+  return <Modal title={r.company} close={close} busy={hub.saving}>
+    <div className={s.copy}><h3>{r.title}</h3>
+      <p>{[r.source,r.location,r.applied?dateLabel(r.applied):'Date unavailable',r.status].filter(Boolean).join(' · ')}</p>
+      <small>{r.evidence}{r.version?' · Version '+r.version:''}</small>
+      {r.ref&&<p>{r.ref}</p>}
+      {r.receipt&&<p>{r.receipt.email} · {new Date(r.receipt.finishedAt).toLocaleString()}</p>}
+    </div>
+    <Copy label="Submitted questions and answers" text={r.answers}/>
+    <Copy label="Recovered responses" text={r.source==='LinkedIn'?r.recorded.split(' | ').join('\n\n'):r.recorded}/>
+    <Copy label="Answers you recorded" text={r.reported}/>
+    {!r.hasAnswers&&<p>{r.availability==='Unavailable'?
+      'No copy of the screening answers was found. Current saved answers are excluded.':
+      'Ascend found no additional screening questions on this form.'}</p>}
+    <Copy label="Contact fields sent" text={r.contact}/>
+    {r.docs.map(([label,text])=><details className={s.copy} key={label}><summary>{label}</summary><p>{text}</p></details>)}
+    {!r.hasAnswers&&r.availability==='Unavailable'&&<details className={s.copy}><summary>Add a private copy</summary>
+      <label>Questions and answers you submitted<textarea value={text} onChange={e=>set(e.target.value)} maxLength={30000} rows={5}/></label>
+      <p>Use a copy of the submitted form. Omit sensitive identifiers. This stays separate from reusable answers.</p>
+      {error&&<p role="alert">{error}</p>}
+      <button className={s.btn} disabled={!text.trim()||!!hub.saving} onClick={save}>{hub.saving||'Save to archive'}</button>
+    </details>}
+    <div className={s.row}>
+      {r.job&&<button className={s.btn} onClick={()=>{close();open(r.job)}}>Open role</button>}
+      {r.url&&<a href={r.url} target="_blank" rel="noreferrer">Job posting ↗</a>}
+    </div>
+  </Modal>
+}
+export default function SubmittedArchive({hub,go,open,upload,ui}:any){
+  const {Filter,Paged,dateLabel,num}=ui
+  const [q,search]=useState(''),[source,pick]=useState(''),[filter,limit]=useState(''),[key,select]=useState('')
+  const [order,change]=useState('-Applied')
+  const all=useMemo(()=>archiveRows(hub),[hub.roles])
+  const matches=orderRows(findSubmissions(all,q,filter,source),order,fields)
+  const current=all.find(x=>x.key===key)
+  return <>
+    <div className={s.head}>
+      <div><button className={s.link} onClick={()=>go('Applications')}>← Applications</button>
+        <h1>Submitted archive</h1>
+        <p>{num(all.length)} applications · {num(all.filter(x=>x.hasAnswers).length)} with saved responses</p></div>
+      <button className={s.btn} onClick={()=>upload('h')}>Import history</button>
+    </div>
+    <section className={s.panel}>
+      <div className={s.bar}>
+        <input type="search" aria-label="Search submitted applications" placeholder="Company, role, question, answer or keyword" value={q} onChange={e=>search(e.target.value)}/>
+        <Filter label="All responses" value={filter} change={limit} options={['With answers','Captured','Recovered','Recorded','No screening questions','Unavailable']}/>
+        <Filter label="All sources" value={source} change={pick} options={Array.from(new Set(all.map(x=>x.source))).sort()}/>
+      </div>
+      <p className={s.archiveHelp}>Open a company to see the submission. Captured answers come from a confirmed form. Recovered records may be partial. Recorded answers were entered manually.</p>
+      <Paged key={JSON.stringify([q,filter,source])} rows={matches} headers={Object.keys(fields)} order={order} change={change}
+        render={r=><tr key={r.key}>
+          <td><button className={s.link} onClick={()=>select(r.key)}>{r.company}</button></td>
+          <td>{r.title}<Match row={r} query={q}/></td><td>{dateLabel(r.applied)}</td><td>{r.source}</td>
+          <td>{r.hasAnswers?<span className={s.badge}>{r.availability}</span>:r.availability}</td>
+        </tr>}/>
+    </section>
+    {current&&<Submission row={current} {...{hub,ui,open}} close={()=>select('')}/>}
+  </>
+}
