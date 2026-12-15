@@ -5,12 +5,13 @@
     "dev": "next dev --webpack",
     "build": "next build --webpack",
     "start": "next start",
-    "test": "node --test ranking.test.mjs workflow.test.mjs tailor.test.mjs",
+    "test": "node --test ranking.test.mjs workflow.test.mjs tailor.test.mjs posting.test.mjs",
     "predev": "node prepare.mjs",
     "prebuild": "node prepare.mjs"
   },
   "dependencies": {
     "next": "16.5.1",
+    "parse5": "8.0.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

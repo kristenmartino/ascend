@@ -1,5 +1,6 @@
 import {useEffect,useMemo,useRef,useState} from 'react'
 import {browserWrite,checkProfile,chooseLearning,compose,languageOptions,planDraft,subset,writingInput} from './tailor.mjs'
+import {descriptionKind} from './posting.mjs'
 import s from './Workspace.module.css'
 
 export function Trace({trace}:any){
@@ -7,6 +8,7 @@ export function Trace({trace}:any){
   return <details className={s.trace}>
     <summary>{trace.method} · {trace.family} · {trace.sources.length} examples</summary>
     <p>Draft basis · Profile {trace.version}. {trace.sections?.join(' + ')}{trace.edited?' · Edited after generation':''}</p>
+    {trace.descriptionKind&&<p>Job description · {trace.descriptionKind==='full'?'Full posting':trace.descriptionKind==='summary'?'Source summary':trace.descriptionKind==='short'?'Short description':'Provided text'}{trace.postingDate?' · '+new Date(trace.postingDate).toLocaleDateString():''}</p>}
     {trace.checks.map((v,i)=><p key={i} className={s.caution}>{v}</p>)}
     {(!trace.sections||trace.sections.includes('Résumé'))&&trace.summary.length>0&&<p>Summary · {trace.summary.join(', ')}</p>}
     {(!trace.sections||trace.sections.includes('Cover letter'))&&trace.letter.map((r,i)=>r.length>0&&<p key={i}>Letter ¶{i+1} · {r.join(', ')}</p>)}
@@ -154,7 +156,7 @@ export default function Tailor({job,profile,setProfile,useDraft,sample=false}:an
       </details>}
       <p>{mode==='match'?'Matches this job to your approved examples on this device and assembles a draft without generative AI.':status==='available'?'On this device, AI prioritizes résumé examples and skills, selects two examples for your letter and writes a proposed first step for the role. Your past work stays in your own wording.':'This will download the browser’s AI model, which can take several GB. Choose Evidence match to skip the download.'}</p>
       <div className={s.generate}>
-        <button className={s.primary} disabled={working||count<2} onClick={generate}>{working?'Generating…':result?'Generate again':'Generate application'}</button>
+        <button className={s.primary} disabled={working||count<2} onClick={generate}>{working?'Generating…':descriptionKind(job)==='summary'?'Generate from summary':result?'Generate again':'Generate application'}</button>
         {working&&<button className={s.btn} onClick={()=>{stop.current?.abort();stop.current=null;update('')}}>Stop</button>}
         {count<2&&<small>Select at least two examples.</small>}
       </div>

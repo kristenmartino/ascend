@@ -227,7 +227,7 @@ function readRole(row) {
   job.externalId=field('opportunity_id','external_id','id','record_id')
   job.reqId=field('requisition_id','req_id','requisition','job_id','posting_id','job_number')
   job.source=field('source_name','source','discovery_source','platform','job_board')||'Sourcing'
-  job.url=field('official_application_url','official_apply_url','application_url','apply_url','posting_url','job_url','url','link','official_url','application_link','source_url','posting')
+  job.url=field('official_application_url','official_apply_url','application_url','apply_url','posting_url','job_url','job_description_url','url','link','official_url','application_link','source_url','posting')
   const track=field('track','search_track','lane')
   job.track=/^(track[\s_-]*)?a\b|immediate|short.term|income/i.test(track)?'A':/^(track[\s_-]*)?b\b|long.term|career/i.test(track)?'B':''
   job.location=field('location','location_text','job_location','location_and_work_mode')
@@ -241,11 +241,23 @@ function readRole(row) {
     const range=[comp.low??field('salary_min','pay_min','compensation_min','compensation_low'),comp.high??field('salary_max','pay_max','compensation_max','compensation_high')].filter(Boolean).map(format)
     if (range.length) job.pay=[[...new Set(range)].join('–'),comp.period||field('pay_unit','salary_unit','compensation_unit','compensation_period')].filter(Boolean).join(' / ')
   }
-  const jd=field('description','job_description','full_job_description','full_available_job_description','jd_text','jd','description_text','job_description_summary','job_summary','jd_summary','summary')
+  const full=field('full_job_description','full_available_job_description','full_description')
+  const general=field('description','job_description','jd_text','jd','description_text')
+  const brief=field('job_description_summary','job_summary','jd_summary','summary')
+  const status=field('description_capture_status','description_kind')
+  const jd=full||general||brief
   const required=field('required_qualifications','requirements','required')
   const preferred=field('preferred_qualifications','preferred')
-  const summary=field('description_capture_status').includes('summary')
-  job.description=[summary && jd ? 'Source summary\n'+jd : jd,required&&'Required\n'+required,preferred&&'Preferred\n'+preferred].filter(Boolean).join('\n\n')
+  const summary=/^source summary\b/i.test(jd)||(!full&&(/summary|paraphras|partial/i.test(status)||(!general&&!!brief)))
+  const confirmed=!summary&&!!jd&&(!!full||/^full(?:$|_| )/i.test(status))
+  const notes=[required&&'Required\n'+required,preferred&&'Preferred\n'+preferred].filter(Boolean)
+  job.description=[summary&&jd&&!/^source summary\b/i.test(jd)?'Source summary\n'+jd:jd,...notes.filter(x=>!jd.includes(x.slice(x.indexOf('\n')+1)))].filter(Boolean).join('\n\n')
+  if(confirmed){
+    job.descriptionKind='full'
+    job.postingInfo={kind:'import'}
+    if(brief&&brief!==jd)job.sourceSummary=brief
+    else if(general&&general!==full&&full)job.sourceSummary=general
+  }else if(summary)job.descriptionKind='summary'
   job.strengths=field('strengths','relevant_experience','matching_experience','match_rationale','why_fit','experience_match','fit_evidence','fit')
   job.gaps=[field('gaps','missing_qualifications_or_evidence','missing_qualifications','skill_gaps','missing'),field('red_flags','potential_red_flags','risks','concerns')].filter(Boolean).join('\n')
   job.positioning=[field('positioning','recommended_resume_positioning','resume_positioning','resume_angle'),field('recommended_portfolio_projects','portfolio_projects','projects')].filter(Boolean).join('\n')

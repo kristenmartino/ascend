@@ -291,3 +291,9 @@
 .sampler .scroll{padding:clamp(14px,4vw,24px);background:white;border:1px solid var(--line);border-radius:14px}
 .sampler .inline{display:flex;align-items:center;justify-content:space-between;gap:14px}
 .signin .sampleLink{display:block;text-align:center;margin-top:18px;color:var(--pine);font-size:13px}
+
+.scroll .posting{border:1px solid var(--line);background:#f7faf8;padding:12px 16px;border-radius:12px;margin:0 0 16px;font-size:14px}
+.scroll .posting .inline{flex-wrap:wrap;gap:6px 12px}
+.scroll .posting p{margin:4px 0 10px}
+.scroll .posting details{padding:9px 0}
+.scroll .posting .draftText{margin-bottom:0;background:white}

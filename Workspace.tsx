@@ -4,6 +4,7 @@ import {
   saveJob, isSubmitted, safeUrl, matchJob
 } from './workflow.mjs'
 import s from './Workspace.module.css'
+import {descriptionKind,publicPosting,capturePosting,pastePosting} from './posting.mjs'
 import Tailor,{Trace} from './TailorPanel'
 
 const paths = {
@@ -45,7 +46,7 @@ const pageSize = 20
 const filters = {q:'', stage:'', source:'', track:'', sort:'Priority'}
 const tabNames = ['Today','Pipeline','Review']
 
-export default function Workspace({data,actor,preview,busy,error,save,refresh,lock}:any) {
+export default function Workspace({data,actor,preview,busy,error,save,refresh,lock,readPosting}:any) {
   const [profile,setProfile]=useState<any>(null)
   const [page, pageTo] = useState(0)
   const [view, setView] = useState('Today')
@@ -233,7 +234,7 @@ export default function Workspace({data,actor,preview,busy,error,save,refresh,lo
     </main>
     {modal==='settings' && <Settings {...props} preview={preview}/>}
     {modal==='import' && <Import {...props}/>}
-    {modal==='role' && <Role {...props} profile={profile} setProfile={setProfile} original={role} initialTab={view==='Review'?'Materials':'Role'}/>}
+    {modal==='role' && <Role {...props} readPosting={readPosting} profile={profile} setProfile={setProfile} original={role} initialTab={view==='Review'?'Materials':'Role'}/>}
   </div>
 }
 
@@ -359,7 +360,7 @@ function Posting({url}) {
   return href?<a className={s.link} href={href} target="_blank" rel="noopener noreferrer">Open posting <Icon name="out" size={15}/></a>:null
 }
 
-function Role({data,actor,busy,error,save,close,done,original,initialTab,profile,setProfile}:any) {
+function Role({data,actor,busy,error,save,close,done,original,initialTab,profile,setProfile,readPosting}:any) {
   const [job,edit]=useState<any>(()=>({
     ...blankJob(),...original,
     ratings:{...blankJob().ratings,...original?.ratings},
@@ -386,13 +387,62 @@ function Role({data,actor,busy,error,save,close,done,original,initialTab,profile
   useEffect(()=>{
     if(top.current) top.current.parentElement.scrollTop=0
   },[section])
-  function move(tab) {select(tab);report('');copyLabel('');confirmSubmit(false)}
+  const [loading,setLoading]=useState(false)
+  const [problem,setProblem]=useState('')
+  const [paste,setPaste]=useState<string|null>(null)
+  const request=useRef<AbortController|null>(null)
+  const kind=descriptionKind(job)
+  const source=publicPosting(job.url)
+  const partial=kind==='summary'||kind==='empty'||kind==='short'
+  const canRead=allowTailor&&source&&readPosting&&job.company.trim()&&job.title.trim()&&partial
+  const staged=kind==='full'&&job.description!==original?.description
+  const pending=loading||paste!==null
+  useEffect(()=>()=>request.current?.abort(),[])
+  function stopRead(){
+    request.current?.abort()
+    request.current=null
+    setLoading(false)
+  }
+  async function retrieve(){
+    if(!canRead||request.current||busy||paste!==null)return
+    const controller=new AbortController()
+    request.current=controller
+    setLoading(true);setProblem('');report('')
+    try{
+      const full=await readPosting(source.url,controller.signal)
+      if(controller.signal.aborted)return
+      try{edit(capturePosting(job,full));setDirty(true)}
+      catch{setProblem('The returned role or employer did not match. Check the link before pasting.')}
+    }catch{
+      if(!controller.signal.aborted)setProblem('Ascend couldn’t verify a full posting at this link. Open the posting to check it or paste the full text.')
+    }finally{
+      if(request.current===controller)stopRead()
+    }
+  }
+  function usePaste(){
+    try{
+      edit(pastePosting(job,paste))
+      setDirty(true);setPaste(null);setProblem('');report('')
+    }catch(e){report(e.message)}
+  }
+  function move(tab) {
+    if(tab==='Tailor'&&section!=='Tailor'&&!problem&&paste===null&&job.postingInfo?.kind!=='edited')void retrieve()
+    select(tab);report('');copyLabel('');confirmSubmit(false)
+  }
   function patch(values) {
+    if(request.current)stopRead()
+    if(['description','url','company','title','reqId'].some(k=>k in values)){
+      setProblem('')
+      if(kind==='full'||'description' in values){
+        values={...values,postingInfo:{kind:'edited'},descriptionKind:undefined}
+      }
+    }
     edit(current=>({...current,...values,...(!values.tailoring&&current.tailoring&&Object.keys(values).some(k=>['resume','coverLetter','title','company','description'].includes(k))?{tailoring:{...current.tailoring,edited:true}}:{})}))
     setDirty(true);report('');copyLabel('');match('')
   }
-  function cancel() { if(!dirty || window.confirm('Discard your unsaved changes?'))close() }
+  function cancel() { if((!dirty&&!paste) || window.confirm('Discard your unsaved changes?')){stopRead();close()} }
   async function commit(action='save'){
+    if(pending)return
     report('')
     if(!job.company.trim()||!job.title.trim()||job.url&&!safeUrl(job.url)) {
       move('Role')
@@ -423,18 +473,42 @@ function Role({data,actor,busy,error,save,close,done,original,initialTab,profile
   }
   const statusOptions=submitted ? ['Applied','Interview','Offer','Closed'] : original?.status==='Approved' ? ['Approved','Closed'] : ['Saved','Preparing','Closed']
   const canApprove=!submitted && job.status!=='Closed' && !canSubmit
+  const posting=allowTailor&&(job.url||job.description||section==='Tailor')&&(partial||kind==='full'||section==='Tailor'||pending)&&
+    <section className={s.posting} aria-label="Job posting">
+      <div className={s.inline}>
+        <b role="status">{loading?'Checking the full posting…':kind==='full'?'Full job description':kind==='summary'?'Summary only':kind==='empty'?'No job description':kind==='short'?'Short description':'Job description'}</b>
+        {section!=='Role'&&<Posting url={job.url}/>}
+      </div>
+      {loading?<button className={s.link} onClick={stopRead}>Stop checking</button>:kind==='full'?<>
+        <p>{job.postingInfo?.kind==='retrieved'?'Retrieved from '+source?.host+' · '+new Date(job.postingInfo.checkedAt).toLocaleDateString():job.postingInfo?.kind==='pasted'?'Pasted manually':'Imported as full'}{staged?' · Unsaved':''}</p>
+        {hasText(job)&&job.tailoring===original?.tailoring&&job.tailoring?.descriptionKind!=='full'&&<p>Existing materials haven’t been regenerated. Use Tailor to create a new draft.</p>}
+        {section==='Tailor'&&<details><summary>Read full posting</summary><div className={s.draftText}>{job.description}</div></details>}
+        {job.sourceSummary&&<details><summary>Original source text</summary><div className={s.draftText}>{job.sourceSummary}</div></details>}
+      </>:paste!==null?<>
+        <label>Full posting, including qualifications<textarea autoFocus rows={6} value={paste} onChange={e=>setPaste(e.target.value)}/></label>
+        <div className={s.inline}><button className={s.btn} onClick={()=>{setPaste(null);report('')}}>Cancel paste</button>
+          <button className={s.primary} disabled={!paste.trim()} onClick={usePaste}>Use pasted posting</button></div>
+      </>:<>
+        {problem?<p className={s.caution} role="alert">{problem}</p>:partial&&<p>{canRead&&job.postingInfo?.kind!=='edited'&&section!=='Tailor'?'Tailor checks the posting automatically.':'Check the source and paste the full text before approval.'}</p>}
+        {section==='Tailor'&&job.description&&<details><summary>Read current text</summary><div className={s.draftText}>{job.description}</div></details>}
+        <div className={s.inline}>
+          {canRead&&<button className={s.btn} disabled={busy} onClick={retrieve}>{problem?'Retry posting':'Get full posting'}</button>}
+          <button className={s.link} disabled={busy} onClick={()=>setPaste('')}>Paste full posting</button>
+        </div>
+      </>}
+    </section>
   const footer=<>
-    {section==='Tailor' ? <button className={s.btn} onClick={()=>move('Materials')}>Back to materials</button> : section==='Submission' ?
-      <button className={s.primary} disabled={busy||!confirmed||!date} onClick={()=>commit('submit')}>Record submission</button> :
+    {section==='Tailor' ? <>{staged&&<button className={s.btn} disabled={busy||pending} onClick={()=>commit()}>Save role</button>}<button className={s.btn} disabled={busy||pending} onClick={()=>move('Materials')}>Back to materials</button></> : section==='Submission' ?
+      <button className={s.primary} disabled={busy||pending||!confirmed||!date} onClick={()=>commit('submit')}>Record submission</button> :
       <>
-        <button className={section==='Materials'&&canApprove||canSubmit?s.btn:s.primary} disabled={busy} onClick={()=>commit()}>{newMatch?'Save anyway':'Save'}</button>
-        {section==='Materials' && canApprove && <button className={s.primary} disabled={busy||!hasText(job)} onClick={()=>commit('approve')}>{newMatch?'Approve anyway':'Approve'}</button>}
-        {canSubmit && <button className={s.primary} disabled={busy} onClick={()=>move('Submission')}>Record submission</button>}
+        <button className={section==='Materials'&&canApprove||canSubmit?s.btn:s.primary} disabled={busy||pending} onClick={()=>commit()}>{newMatch?'Save anyway':'Save'}</button>
+        {section==='Materials' && canApprove && <button className={s.primary} disabled={busy||pending||!hasText(job)} onClick={()=>commit('approve')}>{newMatch?'Approve anyway':'Approve'}</button>}
+        {canSubmit && <button className={s.primary} disabled={busy||pending} onClick={()=>move('Submission')}>Record submission</button>}
       </>}
   </>
   return <Dialog wide title={original ? original.title:'Add role'} subtitle={original?original.company+' · '+original.status:'New opportunity'}
     busy={busy} error={issue||newMatch||error} close={cancel} footer={footer}
-    tabs={<div className={s.tabs}>{tabs.map(t=><button key={t} aria-pressed={section===t} onClick={()=>move(t)}>{t}</button>)}</div>}>
+    tabs={<div className={s.tabs}>{tabs.map(t=><button key={t} disabled={pending||busy} aria-pressed={section===t} onClick={()=>move(t)}>{t}</button>)}</div>}>
     <div ref={top}/>
     {job.priorFlag && <p className={s.caution}><b>Check first</b> · {job.priorFlag}</p>}
     {revised && <p className={s.notice}>Changing this version clears approval. Review the revised materials before applying.</p>}
@@ -442,7 +516,7 @@ function Role({data,actor,busy,error,save,close,done,original,initialTab,profile
       {(job.priority || job.effortMinutes) && <p>{[job.priority,job.effortMinutes?job.effortMinutes+' min estimated effort':''].filter(Boolean).join(' · ')}</p>}
       <div className={s.pair}>{field('company','Company',0,locked)}{field('title','Job title',0,locked)}</div>
       <div className={s.pair}>
-        <label>Stage<select value={job.status} onChange={e=>patch({status:e.target.value})}>
+        <label>Stage<select disabled={pending} value={job.status} onChange={e=>patch({status:e.target.value})}>
           {statusOptions.map(t=><option key={t}>{t}</option>)}
         </select></label>
         <label>Track<select value={job.track||''} onChange={e=>patch({track:e.target.value})}>
@@ -459,16 +533,18 @@ function Role({data,actor,busy,error,save,close,done,original,initialTab,profile
       {field('notes','Notes',3)}
       <div className={s.pair}>{field('source','Source')}{field('reqId','Requisition ID',0,locked)}</div>
       <div className={s.pair}>{field('location','Location')}{field('pay','Compensation')}</div>
+      {posting}
       {field('description','Job description',5)}
       {!submitted&&<div className={s.inline}>
-        <button className={s.link} onClick={()=>move('Materials')}>Review materials <Icon name="arrow"/></button>
-        {allowTailor&&<button className={s.primary} onClick={()=>move('Tailor')}>Tailor application</button>}
+        <button className={s.link} disabled={pending} onClick={()=>move('Materials')}>Review materials <Icon name="arrow"/></button>
+        {allowTailor&&<button className={s.primary} disabled={pending||busy} onClick={()=>move('Tailor')}>Tailor application</button>}
       </div>}
     </>}
-    {allowTailor&&section==='Tailor'&&<Tailor job={job} profile={profile} setProfile={setProfile}
+    {['Materials','Tailor'].includes(section)&&posting}
+    {allowTailor&&section==='Tailor'&&!pending&&<Tailor job={job} profile={profile} setProfile={setProfile}
       useDraft={delta=>{patch(delta);move('Materials')}}/>}
     {section==='Materials'&& <>
-      {allowTailor&&<div className={s.inline}><h3>Application materials</h3><button className={s.link} onClick={()=>move('Tailor')}>Tailor application <Icon name="arrow"/></button></div>}
+      {allowTailor&&<div className={s.inline}><h3>Application materials</h3><button className={s.link} disabled={pending||busy} onClick={()=>move('Tailor')}>Tailor application <Icon name="arrow"/></button></div>}
       <Trace trace={job.tailoring}/>
       {submitted ? <p className={s.notice}>{hasText(job)?'Submitted materials are locked.':'There are no materials attached to this historical record.'}</p> :
         <p className={s.notice}>{canSubmit?'Approved by '+(last?.approvedBy||'a reviewer')+'. Edits require fresh approval.':'Add a résumé, cover letter or answers to approve a version. Approval does not send an application.'}</p>}

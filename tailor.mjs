@@ -1,3 +1,4 @@
+import {descriptionKind,summaryWarning} from './posting.mjs'
 // Pure, browser-side retrieval. Learn term weights from the private evidence
 // corpus and match a job to labelled examples, then diversify by employment.
 const stop = new Set('for and the your our this that with have are from into how over more work use using job all who can developer senior lead role manager team data-driven required preferred source summary analyst'.split(' '))
@@ -128,7 +129,8 @@ export function planDraft(profile,job,override='',focus=''){
   selected.sort((a,b)=>b.fit-a.fit)
   const skills=p.skills.map(s=>({...s,fit:(family.skills.includes(s.id)?2:0)+onTitle(s.label)*1.6+onDesc(s.label)+onFocus(s.label)+Math.min(1.8,s.links.filter(id=>selected.some(i=>i.id===id)).length*0.6)})).filter(s=>s.fit>0).sort((a,b)=>b.fit-a.fit).slice(0,8)
   const checks=[]
-  if(/^source summary/i.test(desc)||desc.length<180)checks.push('This description appears to be a summary. Check the full posting before approval.')
+  if(descriptionKind(job)==='summary')checks.push(summaryWarning)
+  if(descriptionKind(job)==='short')checks.push('This job description is short. Check for missing requirements before approval.')
   if(!override&&!suggested.keywords.some(w=>has(title,w)))checks.push('The title is outside the usual matches. Check the suggested role family.')
   if(!scores.some(i=>i.direct>0)||(!override&&byRole(suggested)<2))checks.push('Weak evidence match. Check the role family and add the specific job requirements.')
   if(/direct reports|people management|manage a team/i.test(desc))checks.push('Check formal people-management requirements. Mentoring alone does not establish direct reports.')
@@ -185,7 +187,7 @@ export function compose(p,job,plan,ai=null,method='Evidence match'){
   const nextExample=second?.job===highlighted.job?another.replace(/^.+?, I /,'I also '):another
   const paragraphs=[`I’m applying for the ${job.title.trim()} position at ${job.company.trim()}. `+example(p,highlighted),nextExample,ai?.approach||approach||'I’d welcome a conversation about the first problem you want this hire to solve and how your team will measure progress.'].filter(Boolean)
   const letter=['Dear '+job.company.trim()+' hiring team,',...paragraphs,'Best,\n'+p.name].join('\n\n')
-  const trace={version:p.version,family:family.name,familyId:family.id,method,
+  const trace={version:p.version,descriptionKind:descriptionKind(job),postingDate:job.postingInfo?.checkedAt,family:family.name,familyId:family.id,method,
     ...(plan.learning?{credentials:credentials.filter(c=>c.selected).map(c=>c.id),courseProjects:coursework.map(x=>x.variant),subjects:topics.map(x=>x.id)}:{}),
     sources:selected.map(i=>({id:i.id,variant:i.variant})),skills:skills.map(s=>s.id),
     summary:validatedOpening?[]:[highlighted.id],letter:[[highlighted.id],...(second?[[second.id]]:[]),[]],
@@ -199,7 +201,7 @@ export function compose(p,job,plan,ai=null,method='Evidence match'){
 const cleanText=t=>String(t||'').replace(/https?:\/\/\S+|\b\S+@\S+|(?:\+?\d[ -.(]*){9,}\d/g,'[removed]').trim()
 export function writingInput(job,plan,focus=''){
   return {title:cleanText(job.title).slice(0,180),company:cleanText(job.company).slice(0,130),
-    description:cleanText(job.description).slice(0,7500),focus:cleanText(focus).slice(0,450),
+    description:cleanText(job.description),focus:cleanText(focus).slice(0,450),
     family:plan.family.name,evidence:plan.selected.slice(0,6).map(({id,text,limits,others,contribution,scopes})=>({id,text,limits,others,contribution,scopes}))}
 }
 // The model chooses two examples by ID. It never supplies text for a claim

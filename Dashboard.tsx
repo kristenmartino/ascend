@@ -91,6 +91,33 @@ export default function Home() {
     })
   }
 
+  const renewing=useRef<Promise<Session>|null>(null)
+  async function activeSession(){
+    const current=session.current
+    if(!current)throw Error('Sign in again.')
+    if(!current.expires_at||current.expires_at*1000>=Date.now()+60000)return current
+    if(!renewing.current){
+      const pending=sessionFor('refresh_token',{refresh_token:current.refresh_token}).then(renewed=>{
+        if(renewed.user.id!==current.user.id||session.current!==current)throw Error('Sign in again.')
+        session.current=renewed
+        return renewed
+      }).finally(()=>{if(renewing.current===pending)renewing.current=null})
+      renewing.current=pending
+    }
+    return renewing.current
+  }
+
+  async function readPosting(url:string,signal:AbortSignal){
+    const auth=await activeSession()
+    const result=await fetch('/api/posting',{
+      method:'POST',credentials:'omit',cache:'no-store',signal,
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token},
+      body:JSON.stringify({url})
+    })
+    if(!result.ok)throw Error('Posting unavailable')
+    return result.json()
+  }
+
   async function sync(next?:any) {
     return run(async()=>{
       if(!snapshot) throw Error('Sign in again.')
@@ -102,14 +129,8 @@ export default function Home() {
         localStorage.setItem(previewKey,JSON.stringify({...next,previewRevision:snapshot.revision+1}))
         return local()
       }
-      const current=session.current
-      if(!current) throw Error('Sign in again.')
-      if(current.expires_at && current.expires_at*1000 < Date.now()+60000) {
-        const renewed=await sessionFor('refresh_token',{refresh_token:current.refresh_token})
-        if(renewed.user.id!==current.user.id || session.current!==current) throw Error('Sign in again.')
-        session.current=renewed
-      }
-      return shared(session.current!,next?{data:next,revision:snapshot.revision}:undefined)
+      const auth=await activeSession()
+      return shared(auth,next?{data:next,revision:snapshot.revision}:undefined)
     }, !next)
   }
 
@@ -117,6 +138,7 @@ export default function Home() {
     ++generation.current
     const current=session.current
     session.current=null
+    renewing.current=null
     show(null)
     warn('')
     if(current) void fetch(base+'/auth/v1/logout?scope=local',{
@@ -135,7 +157,7 @@ export default function Home() {
     </Head>
     <style jsx global>{`body{margin:0}`}</style>
     {snapshot ? <Workspace key={refreshId} data={snapshot.data} actor={snapshot.actor} preview={snapshot.preview}
-      busy={busy} error={error} save={sync} refresh={()=>sync()} lock={lock}/>
+      readPosting={snapshot.preview?undefined:readPosting} busy={busy} error={error} save={sync} refresh={()=>sync()} lock={lock}/>
       : <SignIn login={login} busy={busy} error={error} configured={configured}/>}
   </>
 }

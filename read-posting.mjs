@@ -1,0 +1,144 @@
+import {parse,parseFragment} from 'parse5'
+import {publicPosting} from './posting.mjs'
+
+const blocked=new Set(['script','style','template','svg','iframe','noscript','form','button'])
+const blocks=new Set('li br p div ol ul section article h1 h2 h3 h4 h5 h6 tr dt dd hr'.split(' '))
+const attr=(el,name)=>el.attrs?.find(a=>a.name===name)?.value
+const all=root=>{
+  const stack=[root],nodes=[]
+  while(stack.length){
+    const n=stack.pop()
+    if(n.tagName)nodes.push(n)
+    for(let i=(n.childNodes||[]).length-1;i>=0;i--)stack.push(n.childNodes[i])
+  }
+  return nodes
+}
+function plain(node){
+  const out=[]
+  function visit(n,depth){
+    if(depth>100)throw Error('structure')
+    if(n.nodeName==='#text'){out.push(n.value);return}
+    if(blocked.has(n.tagName)||attr(n,'hidden')!=null||attr(n,'aria-hidden')==='true')return
+    if(blocks.has(n.tagName))out.push('\n')
+    if(n.tagName==='li')out.push('• ')
+    for(const c of n.childNodes||[])visit(c,depth+1)
+    if(blocks.has(n.tagName))out.push('\n')
+  }
+  visit(node,0)
+  return out.join('').replace(/\u00a0/g,' ').replace(/[\u200b\u200e\u200f\ufeff]/g,'').replace(/[^\S\n]+/g,' ').replace(/ *\n */g,'\n').replace(/\n{3,}/g,'\n\n').trim()
+}
+function fromHtml(s){
+  if(typeof s!=='string')return ''
+  if(/&lt;\/?(?:p|div|li|br|ul|span|strong|h[1-6])(?:&gt;|\s|\/)/i.test(s))s=plain(parseFragment(s))
+  return plain(parseFragment(s))
+}
+function structured(nodes){
+  const jobs=[]
+  function collect(x,depth=0){
+    if(!x||typeof x!=='object'||depth>12)return
+    if(Array.isArray(x)){for(const v of x)collect(v,depth+1);return}
+    if([x['@type']].flat().includes('JobPosting')){jobs.push(x);return}
+    collect(x['@graph'],depth+1);collect(x.mainEntity,depth+1)
+  }
+  for(const script of nodes.filter(x=>x.tagName==='script'&&attr(x,'type')?.toLowerCase()==='application/ld+json')){
+    try{collect(JSON.parse(script.childNodes[0]?.value||''))}catch{}
+  }
+  if(jobs.length!==1)throw Error('no single posting')
+  return jobs[0]
+}
+function readPage(src,raw){
+  const nodes=all(parse(raw))
+  const by=(k,v)=>nodes.find(n=>attr(n,k)?.split(/\s+/).includes(v))
+  if(src.provider==='nextera'){
+    const scope=nodes.find(n=>/schema\.org\/JobPosting$/i.test(attr(n,'itemtype')||''))
+    if(!scope)throw Error('missing description')
+    const prop=name=>all(scope).find(n=>attr(n,'itemprop')===name)
+    // Some pages close the schema span before the qualifications list.
+    const description=plain(by('class','job')||prop('description'))
+    if(!/required qualifications/i.test(description))throw Error('missing requirements')
+    return {title:plain(prop('title')),description,company:'NextEra Energy',validThrough:attr(prop('validThrough')||{},'content')}
+  }
+  if(src.provider==='jobvite'){
+    const title=plain(by('class','jv-header'))
+    const company=plain(nodes.find(n=>n.tagName==='title')).split(/ Careers\s*[-–]/i)[0]
+    if(!nodes.some(n=>attr(n,'href')?.endsWith('/job/'+src.id+'/apply')))throw Error('missing job')
+    return {title,company,description:plain(by('class','jv-job-detail-description'))}
+  }
+  if(src.provider==='apex'){
+    const description=plain(by('class','job-details__description'))
+    if(!description.includes('Job#: '+src.id))throw Error('different job')
+    return {title:plain(by('class','job-details__header-title')),company:attr(by('property','og:site_name')||{},'content'),description}
+  }
+  const post=structured(nodes)
+  if(src.provider==='roberthalf'){
+    const part=name=>fromHtml(plain(by('data-testid','job-details-'+name)))
+    const requirements=part('requirements')
+    if(!requirements)throw Error('missing requirements')
+    post.description=part('description')
+    post.qualifications=requirements
+  }
+  if(src.provider==='dice'&&String(post.identifier?.value)!==src.id)throw Error('different id')
+  if(post.url&&publicPosting(post.url)?.id!==src.id)throw Error('different url')
+  if(['terac','experis'].includes(src.provider)&&post.identifier?.value&&String(post.identifier.value)!==src.id)throw Error('different id')
+  return {title:fromHtml(post.title),company:post.hiringOrganization?.name||({experis:'Experis',apex:'Apex Systems'}[src.provider]),
+    description:[post.description,post.responsibilities,post.qualifications].map(fromHtml).filter(Boolean).join('\n\n'),validThrough:post.validThrough}
+}
+export function parsePosting(src,raw,now=new Date()){
+  let data
+  if(['greenhouse','lever'].includes(src.provider)){
+    const j=JSON.parse(raw)
+    if(String(j.id)!==src.id)throw Error('different id')
+    if(src.provider==='greenhouse'){
+      data={company:j.company_name,title:j.title,description:fromHtml(j.content),validThrough:j.application_deadline}
+    }else{
+      if(publicPosting(j.hostedUrl)?.url!==src.url)throw Error('different job')
+      const lead=fromHtml(j.description)||j.descriptionPlain
+      const details=(j.lists||[]).map(l=>[fromHtml(l.text),fromHtml(l.content)].filter(Boolean).join('\n'))
+      data={company:src.url.split('/')[3],title:j.text,description:[lead,...details,fromHtml(j.salaryDescription),fromHtml(j.additional)].filter(Boolean).join('\n\n')}
+    }
+  }else data=readPage(src,raw)
+  if(typeof data.title!=='string'||!data.title.trim()||!data.company||typeof data.company!=='string'||data.title.length>400||data.company.length>260)throw Error('missing role')
+  const text=data.description.trim()
+  if(text.length<450||text.length>80000||/\0|(?:\.\.\.|…)\s*$|(?:position|job|posting) (?:has been filled|is no longer available|has expired)|enable javascript to continue|access denied|verify you are human/i.test(text))throw Error('incomplete')
+  const expires=String(data.validThrough||'').replace(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/,'$1-$2-$3T$4:$5:$6Z')
+  if(expires&&(!Number.isFinite(Date.parse(expires))||Date.parse(expires)<now.getTime()))throw Error('expired')
+  return {url:src.url,title:data.title.trim(),company:data.company.trim(),description:text,checkedAt:now.toISOString(),validThrough:expires||null}
+}
+export async function loadPosting(link,request=fetch){
+  const src=publicPosting(link)
+  if(!src)throw Error('unsupported')
+  const options={cache:'no-store',redirect:'manual',credentials:'omit',signal:AbortSignal.timeout(10500),
+    headers:{Accept:'application/json, text/html;q=0.9'}}
+  let res=await request(src.target,options)
+  if([301,302,307,308].includes(res.status)&&src.provider==='apex'){
+    const next=publicPosting(res.headers.get('location'))
+    await res.body?.cancel()
+    if(!next||next.host!==src.host||next.id!==src.id)throw Error('redirect')
+    res=await request(next.target,options)
+  }
+  if(!res.ok||!res.body||!/(application\/json|text\/html)/i.test(res.headers.get('content-type')||''))throw Error('unavailable')
+  const reader=res.body.getReader(),decoder=new TextDecoder()
+  let total=0,raw=''
+  try{
+    while(true){
+      const {done,value}=await reader.read()
+      if(done)break
+      total+=value.byteLength
+      if(total>2500000)throw Error('size')
+      raw+=decoder.decode(value,{stream:true})
+    }
+  }finally{await reader.cancel().catch(()=>{})}
+  return parsePosting(src,raw+decoder.decode())
+}
+
+// The members table exposes only the signed-in member's own row. Never use
+// this request's headers when reading the public job source.
+export async function canReadPostings(base,key,authorization,request=fetch){
+  if(!base||!key||!/^Bearer [A-Za-z0-9_.-]+$/.test(authorization||''))return false
+  try{
+    const res=await request(base+'/rest/v1/members?select=id&limit=1',{
+      headers:{apikey:key,Authorization:authorization},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(5500)
+    })
+    return res.ok&&Boolean((await res.json())[0]?.id)
+  }catch{return false}
+}
