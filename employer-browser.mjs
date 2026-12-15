@@ -64,6 +64,8 @@ export function inspectForm(meta,values=null,verify=false){
   if(cover?.required&&!meta.withLetter)return {reason:'questions'}
   const letter=!!(meta.withLetter&&cover&&!cover.disabled)
   if(!values)return {letter}
+  const contact=[]
+  const labels={first:'First name',last:'Last name',name:'Full name',email:'Email',phone:'Phone'}
   for(const [key,selector] of Object.entries(fields)){
     const input=form.querySelector(selector)
     if(!input)continue
@@ -76,6 +78,11 @@ export function inspectForm(meta,values=null,verify=false){
       input.blur()
     }
     if((key==='phone'?input.value.replace(/\D/g,'').slice(-10):input.value)!==value||!input.validity.valid)return {reason:'questions'}
+    if(verify)contact.push({question:labels[key],answer:input.value})
+  }
+  if(verify&&brook){
+    const field=form.querySelector('#input_8_4')
+    contact.push({question:field.labels?.[0]?.innerText?.trim().slice(0,400)||'Brooksource field 8_4',answer:field.value})
   }
   for(const [input,doc] of [[resume,values.resume],[letter&&cover,values.coverLetter]]){
     if(!input)continue
@@ -93,7 +100,7 @@ export function inspectForm(meta,values=null,verify=false){
       form.querySelector('[aria-invalid=true]'))return {reason:'questions'}
     submit.click()
   }
-  return {letter}
+  return verify?{letter,contact}:{letter}
 }
 export function receiptOnPage(provider){
   const root=document.querySelector(provider==='brooksource'?'#gform_confirmation_message_8, .gform_confirmation_message':
@@ -141,7 +148,8 @@ export async function drive(page,meta,docs,beforeSubmit,guard=async()=>{}){
   for(let n=0;n<22;n++){
     await wait(500)
     if(accepted&&new URL(page.url()).origin===new URL(meta.url).origin&&await page.evaluate(receiptOnPage,meta.provider).catch(()=>false))
-      return {reason:'confirmed',letter:filled.letter}
+      return {reason:'confirmed',letter:filled.letter,contact:click.contact,
+        responses:answers?answers.fields.map((field,i)=>({question:field.label,answer:answers.answers[i]})):[]}
   }
   return {reason:'uncertain',letter:filled.letter}
 }

@@ -109,3 +109,34 @@ test('both verified public job IDs resolve to the same employer form, with no fa
   assert.equal(destination({...example,reqId:'unrelated'}),null)
   assert.equal(destination({...example,url:example.url.replace('a98a9','a98b9'),reqId:'a1Wcv000001EyYPEA0'}),null)
 })
+test('only a confirmed delivery freezes verified fields and answers with the version',async()=>{
+  const {archiveRows,findSubmissions}=await import('./archive.mjs')
+  const {joinCareer}=await import('./career.mjs')
+  const answers=[{question:'Your motivation?',answer:'I study data quality.'}]
+  const contact=[{question:'Email',answer:input.email}]
+  const req={...input,screen:{...input.screen,at:Date.now(),answers:[answers[0].answer]}}
+  const {data:pending,run}=reserve(data,req,actor)
+  const result={reason:'confirmed',responses:answers,contact,letter:false}
+  const view=d=>archiveRows(joinCareer([],d.jobs,d.weights,'2026-12-15'))
+  assert.equal(view(pending).length,0)
+  for(const reason of ['uncertain','questions']){
+    const failed=finish(pending,run,{...result,reason})
+    assert.equal(failed.jobs[0].versions[0].responses,undefined)
+    assert.equal(view(failed).length,0)
+  }
+  const done=finish(pending,run,result)
+  answers[0].answer='New draft'
+  done.answerBook=[{question:'Your motivation?',answer:'Changed'}]
+  const archived=view(done)
+  assert.equal(archived.length,1)
+  assert.equal(archived[0].availability,'Captured')
+  assert.equal(archived[0].docs.length,1)
+  assert(archived[0].docs[0][1].includes(input.email))
+  assert.equal(findSubmissions(archived,'EXAMPLE Motivation quality').length,1)
+  assert.equal(findSubmissions(archived,'Changed').length,0)
+  assert.equal(findSubmissions(archived,'New draft').length,0)
+  assert.equal(view(finish(pending,run,{reason:'confirmed'}))[0].availability,'Unavailable')
+  const manual=saveJob(data,{...job,appliedOn:'2020-01-01'},actor,'submit','My actual response')
+  assert.equal(view(manual)[0].availability,'Recorded')
+  assert.equal(view(manual)[0].reported,'My actual response')
+})

@@ -119,7 +119,8 @@ export async function handleForm(page,meta,docs,guard,network){
       if(document.querySelector('form input[type=file],form input[type=email]'))return false
       const el=document.querySelector('.confirmation,[role=status],main,h1,h2')
       return !!el?.getClientRects().length&&/thank you for (?:applying|your application)|(?:we (?:have )?received your application|application (?:was |has been )?(?:successfully )?(?:submitted|received))/i.test(el.innerText)
-    }).catch(()=>false))return {reason:'confirmed',letter}
+    }).catch(()=>false))return {reason:'confirmed',letter,responses:[],
+      contact:report.fields.flatMap((field,i)=>typeof values[i]==='string'?[{question:field.label,answer:values[i]}]:[])}
   }
   return {reason:'uncertain',letter}
 }

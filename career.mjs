@@ -57,6 +57,19 @@ export function previewRecords(raw,kind,current=[]){
       if(!company){skipped++;continue}
       key='t:'+norm(company)
       data={company,sector:f('sector','industry').slice(0,160),url:safeUrl(f('careersurl','url')),hook:f('outreachhook').slice(0,500)}
+    }else if(kind==='h'&&row.applicationdate&&row.joburl){
+      const id=f('joburl').match(/^https?:\/\/(?:www\.)?linkedin\.com\/jobs\/view\/(\d+)(?:[/?#]|$)/i)?.[1]
+      const date=f('applicationdate').replace(/^(\d{1,2}\/\d{1,2}\/)(\d{2})\b/,'$120$2')
+      const applied=iso(date)
+      if(!id||!applied){skipped++;continue}
+      const ref='linkedin-'+id+'-'+applied
+      key='h:'+ref
+      // Keep the original text. Exported prompts and answers can themselves
+      // contain colons, pipes, newlines and repeated field names.
+      data={ref,company:company||'Employer unavailable',title:f('jobtitle')||'Role unavailable',
+        applied,source:'LinkedIn',portal:'Submitted',outcome:'Not assessed',
+        url:'https://www.linkedin.com/jobs/view/'+id,resumeName:f('resumename'),
+        responseText:f('questionandanswers'),evidence:'LinkedIn · Job Applications export'}
     }else if(kind==='h'){
       const title=f('title','jobtitle','role'),ref=f('applicationid','submissionid','recordid','localid')
       const recordId=f('recordid','localid')

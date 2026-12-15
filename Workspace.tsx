@@ -66,6 +66,7 @@ export default function Workspace({data,careerAccess,actor,preview,busy,error,sa
     if(careerAccess){
       const tab=tabs.find(t=>'#'+t.toLowerCase()===hash)
       if(tab)return tab
+      if(hash==='#archive')return 'Archive'
       if(hash==='#outreach'||hash==='#messages')return 'Network'
     }
     if(!planAccess)return 'Today'
@@ -171,7 +172,7 @@ export default function Workspace({data,careerAccess,actor,preview,busy,error,sa
           </svg>Ascend
         </div>
         <nav className={s.nav} aria-label="Workspace">
-          {tabs.map(tab=><button key={tab} disabled={lockedUI} aria-current={view===tab||view==='Pipeline'&&tab==='Applications'?'page':undefined} onClick={()=>go(tab)}>{tab}
+          {tabs.map(tab=><button key={tab} disabled={lockedUI} aria-current={view===tab||['Pipeline','Archive'].includes(view)&&tab==='Applications'?'page':undefined} onClick={()=>go(tab)}>{tab}
             {tab==='Review' && counts.review>0 && <span>{counts.review}</span>}
           </button>)}
         </nav>
@@ -185,7 +186,7 @@ export default function Workspace({data,careerAccess,actor,preview,busy,error,sa
     </header>
     <main className={s.frame}>
       {preview && <div className={s.preview}>Local preview · Fictional data only. Changes stay in this browser.</div>}
-      {careerAccess&&['Applications','Network','Insights'].includes(view)?
+      {careerAccess&&['Applications','Network','Insights','Archive'].includes(view)?
         <CareerHub key={view} {...{hub,day,open,go,view,focus,toHub,counts,data}} />:
         (view==='Planner'||view==='Activity') && planAccess ? <>
         {error && !modal && <div className={s.error} role="alert">{error}</div>}
@@ -199,6 +200,7 @@ export default function Workspace({data,careerAccess,actor,preview,busy,error,sa
         </div>
         <div className={s.actions}>
           {view==='Pipeline'&&careerAccess&&<button className={s.btn} onClick={()=>go('Applications')}>All applications</button>}
+          {view==='Review'&&careerAccess&&<button className={s.btn} disabled={lockedUI} onClick={()=>go('Archive')}>Submitted archive</button>}
           {view==='Today'&&<button className={s.btn} onClick={()=>go('Review')} disabled={lockedUI}>Daily applications <Icon name="arrow"/></button>}
           <button className={s.btn} onClick={()=>setModal('import')} disabled={lockedUI}><Icon name="upload"/>Import</button>
           <button className={s.primary} onClick={()=>open()} disabled={lockedUI}><Icon name="plus"/>Add role</button>
@@ -432,6 +434,7 @@ function Role({revision,data,actor,busy,error,save,close,done,original,initialTa
   const [dirty,setDirty]=useState(!!revision)
   const [date,chooseDate]=useState(()=>today())
   const [confirmed,confirmSubmit]=useState(false)
+  const [reported,setReported]=useState('')
   const [copied,copyLabel]=useState('')
   const submitted=original && isSubmitted(original)
   const locked=Boolean(original?.submittedAt)
@@ -516,7 +519,7 @@ function Role({revision,data,actor,busy,error,save,close,done,original,initialTa
         if(found.kind==='possible'){match(found.reason||'A similar role is already in your pipeline.');return}
       }
       const draft=action==='submit'?{...job,appliedOn:date}:job
-      const next=saveJob(data,draft,actor,action)
+      const next=saveJob(data,draft,actor,action,reported)
       if(await save(next)){
         if(action==='submit')done('Submission recorded','Pipeline')
         else if(action==='approve')done('Approved · Ready to apply','Today')
@@ -639,6 +642,8 @@ function Role({revision,data,actor,busy,error,save,close,done,original,initialTa
       {v.approvedAt&&<p>Approved by {v.approvedBy} · {stamp(v.approvedAt)}</p>}
       {v.dispatch?.state==='confirmed'&&<p>Receipt confirmed · {new URL(v.dispatch.url).hostname} · {v.dispatch.email} · Résumé{v.dispatch.letter?' and letter':''}</p>}
       {v.submittedAt&&<p>Recorded by {v.submittedBy} · {stamp(v.submittedAt)}</p>}
+      {v.submittedAt&&v.responses?.map((p,i)=><div key={i}><b>{p.question}</b><p className={s.pre}>{p.answer}</p></div>)}
+      {v.submittedAt&&v.reportedResponses&&<div><b>Answers you recorded</b><p className={s.pre}>{v.reportedResponses}</p></div>}
       {v.reqId&& <p>Requisition {v.reqId}</p>}
       <Posting url={v.url}/>
       <Trace trace={v.tailoring}/>
@@ -651,6 +656,8 @@ function Role({revision,data,actor,busy,error,save,close,done,original,initialTa
       <Posting url={job.url}/>
       <button className={s.link} style={{display:'flex',margin:'16px 0'}} onClick={()=>move('Materials')}>View approved materials <Icon name="arrow"/></button>
       <label>Application date<input type="date" value={date} max={today()} onChange={e=>chooseDate(e.target.value)}/></label>
+      <label>Questions and answers you submitted · optional<textarea rows={4} maxLength={30000} placeholder="Paste a copy from the employer’s form" value={reported} onChange={e=>setReported(e.target.value)}/></label>
+      <p>This copy stays with the locked version in the shared workspace. Leave out sensitive identifiers.</p>
       <label className={s.confirm}><input type="checkbox" checked={confirmed} onChange={e=>confirmSubmit(e.target.checked)}/>I submitted this approved version externally.</label>
       <p>Recording locks the submitted version and date. This action sends nothing to the employer.</p>
     </>}

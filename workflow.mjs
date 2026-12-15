@@ -117,7 +117,7 @@ function validateJob(j) {
     if (typeof v!=='string'||v.includes('\0')||v.length>100000) throw Error('Check '+k+' for invalid text or excessive length.')
   }
 }
-export function saveJob(data,draft,actor,action='save') {
+export function saveJob(data,draft,actor,action='save',reportedResponses='') {
   if (!actor || !['save','approve','submit'].includes(action)) throw Error('Sign in again before making this change.')
   const old=draft.id && data.jobs.find(j=>j.id===draft.id)
   if (draft.id && !old) throw Error('Refresh and reopen this opportunity.')
@@ -148,7 +148,9 @@ export function saveJob(data,draft,actor,action='save') {
     job.submittedAt=at
     job.submittedBy=actor
     job.status='Applied'
-    job.versions[job.versions.length-1]={...last,submittedAt:at,submittedBy:actor,appliedOn:job.appliedOn}
+    if(typeof reportedResponses!=='string'||reportedResponses.length>30000||reportedResponses.includes('\0'))throw Error('Check the length and content of the submitted answers.')
+    job.versions[job.versions.length-1]={...last,submittedAt:at,submittedBy:actor,appliedOn:job.appliedOn,
+      ...(reportedResponses.trim()?{reportedResponses}:{})}
   } else {
     if (!['Saved','Preparing','Closed','Approved'].includes(job.status)) throw Error('Approve your materials before recording a submission.')
     job.appliedOn=''

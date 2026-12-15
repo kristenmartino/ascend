@@ -116,3 +116,21 @@ test('private store validates owner, pagination, compare-and-set and owner-free 
   localRecords(storage,[{key:'p:a',data:{}}])
   assert.throws(()=>localRecords(storage,[{key:'p:a',data:{}}]),/changed/)
 })
+test('archive joins private evidence by exact ID, preserves repeats and skips drafts',async()=>{
+  const {archiveRows,findSubmissions}=await import('./archive.mjs')
+  const csv='Application Date,Company Name,Job Title,Job Url,Resume Name,Question And Answers\n"7/15/24, 9:04 PM",Example,BI,http://www.linkedin.com/jobs/view/33,test.pdf,"Why?:SQL: Reports | Where?:New York"'
+  const imported=previewRecords(csv,'h').rows
+  assert.equal(imported[0].data.applied,'2024-07-15')
+  assert.equal(previewRecords(csv,'h',imported).duplicates,1)
+  const base={company:'Example',title:'BI',applied:'2024-07-15',source:'RocketJob',portal:'Submitted'}
+  const records=[...imported,{key:'h:1',data:{...base,recordId:'a'}},{key:'h:2',data:{...base,recordId:'b'}},
+    {key:'h:3',data:{...base,portal:'Not submitted'}},{key:'n:submission:a:a',data:{responseText:'One response'}}]
+  const jobs=[{...base,id:'a',status:'Applied',appliedOn:base.applied,answers:'Draft note'}]
+  const rows=archiveRows(joinCareer(records,jobs,{},'2026-12-15'))
+  assert.equal(rows.length,3)
+  assert.equal(findSubmissions(rows,'','With answers').length,2)
+  assert.equal(findSubmissions(rows,'sql: reports','','LinkedIn')[0].recorded,'Why?:SQL: Reports | Where?:New York')
+  assert.equal(findSubmissions(rows,'one response')[0].key,'a:a')
+  assert.equal(findSubmissions(rows,'Draft note').length,0)
+  assert.equal(findSubmissions(rows,'','Unavailable').length,1)
+})

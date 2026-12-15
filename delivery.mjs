@@ -129,7 +129,13 @@ export function finish(data,run,outcome){
   if(state==='confirmed'){
     const submission={submittedAt:at,submittedBy:run.by,appliedOn:today()}
     const versions=[...job.versions]
-    versions[versions.length-1]={...versions.at(-1),...submission,dispatch}
+    // Only the verified form driver can supply these pairs. Do not consult
+    // mutable saved answers or classify an unconfirmed attempt as submitted.
+    const pairs=items=>Array.isArray(items)&&items.every(p=>typeof p?.question==='string'&&typeof p.answer==='string')
+      ?items.map(({question,answer})=>({question,answer})):undefined
+    const responses=pairs(outcome.responses),contact=pairs(outcome.contact)
+    versions[versions.length-1]={...versions.at(-1),...submission,dispatch,
+      ...(responses?.length===(run.answerCount??0)?{responses}:{}),...(contact?{contact}:{})}
     next={...next,...submission,status:'Applied',versions}
   }
   return {...data,jobs:data.jobs.map(j=>j===job?next:j)}
