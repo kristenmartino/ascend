@@ -1,3 +1,4 @@
+import {closeBrowser} from './delivery-budget.mjs'
 import {createHash} from 'node:crypto'
 import {validateMap,validCheck,normalizeLabel} from './assist.mjs'
 import {makePdf,filename} from './application-pdf.mjs'
@@ -107,13 +108,14 @@ export async function handleForm(page,meta,docs,guard,network){
   }
   await guard()
   if(!validCheck(check))return {reason:'changed'}
+  network.budget=guard.budget
   network.allowed=true
   const result=await page.evaluate(inspectPublicForm,meta,{shape:JSON.stringify(info.shape),values}).catch(()=>null)
   if(result?.reason)return result
   // The transport admits exactly one native POST. A timeout, an unrelated
   // page, or a success string without an accepted request is never a receipt.
   const letter=check.keys.includes('coverLetter')
-  for(let i=0;i<20;i++){
+  for(let i=0;i<20&&guard.budget?.canObserve()!==false;i++){
     await new Promise(resolve=>setTimeout(resolve,450))
     if(network.accepted&&page.url()===meta.url&&await page.evaluate(()=>{
       if(document.querySelector('form input[type=file],form input[type=email]'))return false
@@ -137,7 +139,7 @@ export async function restrictForm(page,url){
     const main=req.isNavigationRequest()&&req.frame()===page.mainFrame()&&link.href===url
     const style=req.method()==='GET'&&req.resourceType()==='stylesheet'&&link.origin===new URL(url).origin&&!link.username&&!link.password
     let allow=style||main&&req.method()==='GET'
-    if(main&&req.method()==='POST'&&network.allowed&&!network.sent){
+    if(main&&req.method()==='POST'&&network.allowed&&!network.sent&&network.budget?.canSend()!==false){
       network.sent=true
       sentRequest=req
       allow=true
@@ -162,5 +164,5 @@ export async function visitForm(launch,target,job,docs=null,guard=null){
     if(!res?.ok()||page.url()!==target.url)return {reason:'unavailable'}
     return await handleForm(page,{url:target.url,title:job.title,assist:target.assist},docs,guard,network)
   }catch{return {reason:network?.allowed?'uncertain':'unavailable'}}
-  finally{await browser?.close().catch(()=>{})}
+  finally{await closeBrowser(browser)}
 }

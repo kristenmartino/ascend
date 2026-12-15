@@ -1,3 +1,4 @@
+import {requestBudget} from './delivery-budget.mjs'
 import {today} from './workflow.mjs'
 import {reserve,finish,reasons} from './delivery.mjs'
 import {append,journal} from './attempt-journal.mjs'
@@ -82,7 +83,8 @@ export async function reconcile(store,input,actor,now=Date.now()){
   return projectDecision(store,snapshot,saved)
 }
 
-export async function deliver(store,input,actor,send){
+export async function deliver(store,input,actor,send,budget=requestBudget()){
+  if(!budget.canSend())return hold
   const row=await store.read()
   if(!row||!Number.isInteger(input.revision)||row.revision!==input.revision)return hold
   let reserved
@@ -103,16 +105,18 @@ export async function deliver(store,input,actor,send){
     snapshot.retryOf=previous.run_id
     snapshot.decisionId=previous.event_id
   }else if(input.retryRunId||previous&&(previous.kind!=='result'||['confirmed','uncertain'].includes(previous.payload.outcome.reason)))return hold
-  if(!await store.write(row.revision,reserved.data))return hold
+  if(!budget.canSend()||!await store.write(row.revision,reserved.data))return hold
   const start=await append(store.log,previous,run,'start',snapshot)
   const guard=async()=>{
+    if(!budget.canSend())throw Error('Request deadline reached')
     const current=await store.read()
     const job=current?.data.jobs.find(j=>j.id===input.id)
     if(!matches(job,snapshot)||(await store.log.head(run.url))?.event_id!==start.event_id||
-       Date.now()-Date.parse(run.at)>70000)throw Error('Application changed')
+       !budget.canSend())throw Error('Application changed')
   }
+  guard.budget=budget
   let outcome
-  try{outcome=await send({target,docs},guard)}
+  try{outcome=budget.canSend()?await send({target,docs},guard):{reason:'unavailable'}}
   catch{outcome={reason:'uncertain'}}
   const reason=Object.hasOwn(reasons,outcome?.reason)&&outcome.reason!=='running'?outcome.reason:'uncertain'
   const pairs=items=>Array.isArray(items)?items.map(({question,answer})=>({question,answer})):undefined
@@ -120,16 +124,16 @@ export async function deliver(store,input,actor,send){
   const event=await append(store.log,start,run,'result',{at:new Date().toISOString(),outcome:result})
   return project(store,snapshot,event)
 }
-export function workspaceStore(base,key,auth,request=fetch,secret=null){
+export function workspaceStore(base,key,auth,request=fetch,secret=null,budget=requestBudget()){
   const headers={apikey:key,Authorization:auth}
   async function call(path,options={}){
     const res=await request(base+path,{...options,headers:{...headers,...options.headers},
-      cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8000)})
+      cache:'no-store',redirect:'error',signal:AbortSignal.timeout(budget.timeout(8000))})
     if(!res.ok)throw Error('Workspace access failed')
     return res.json()
   }
   return {
-    log:journal(base,secret,request),
+    log:journal(base,secret,request,()=>budget.timeout(4000)),
     async account(){
       const user=await call('/auth/v1/user')
       if(!user.id||!user.email)throw Error('Sign in again.')

@@ -1,3 +1,4 @@
+import {closeBrowser} from './delivery-budget.mjs'
 import {screenPage,fillScreen,questionControls,checkDropdowns} from './employer-questions.mjs'
 import {visitForm} from './form-browser.mjs'
 import {makePdf,filename} from './application-pdf.mjs'
@@ -145,7 +146,7 @@ export async function drive(page,meta,docs,beforeSubmit,guard=async()=>{}){
   await beforeSubmit()
   const click=await inspect(values,true)
   if(click.reason)return click
-  for(let n=0;n<22;n++){
+  for(let n=0;n<22&&guard.budget?.canObserve()!==false;n++){
     await wait(500)
     if(accepted&&new URL(page.url()).origin===new URL(meta.url).origin&&await page.evaluate(receiptOnPage,meta.provider).catch(()=>false))
       return {reason:'confirmed',letter:filled.letter,contact:click.contact,
@@ -187,7 +188,7 @@ async function runDirect(target,job,docs,guard){
       const ok=u.protocol==='https:'&&!u.port&&!u.username&&!u.password&&(u.hostname===host||boardAsset||
         (req.method()==='GET'&&staticHosts.includes(u.hostname)&&['script','stylesheet','font'].includes(req.resourceType()))||
         ['challenges.cloudflare.com','www.google.com','www.gstatic.com','hcaptcha.com','newassets.hcaptcha.com','js.hcaptcha.com','api.hcaptcha.com','www.recaptcha.net'].includes(u.hostname))
-      const allowed=ok&&(docs||['GET','HEAD','OPTIONS'].includes(req.method()))
+      const allowed=ok&&(['GET','HEAD','OPTIONS'].includes(req.method())||docs&&guard?.budget?.canSend()!==false)
       void (allowed?req.continue():req.abort()).catch(()=>{})
     })
     const response=await page.goto(target.url,{waitUntil:'domcontentloaded',timeout:14000})
@@ -207,9 +208,9 @@ async function runDirect(target,job,docs,guard){
       return report
     }
     return await drive(page,{...target,title:docs.title,withLetter:!!docs.coverLetter},docs,async()=>{
-      if(!target.screen)await guard()
+      await guard()
       attempted=true
     },guard)
   }catch{return {reason:attempted?'uncertain':'unavailable'}}
-  finally{await browser?.close().catch(()=>{})}
+  finally{await closeBrowser(browser)}
 }
