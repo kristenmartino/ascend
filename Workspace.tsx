@@ -4,6 +4,7 @@ import {
   saveJob, isSubmitted, safeUrl, matchJob
 } from './workflow.mjs'
 import s from './Workspace.module.css'
+import Tailor,{Trace} from './TailorPanel'
 
 const paths = {
   plus: 'M12 5v14M5 12h14',
@@ -45,6 +46,7 @@ const filters = {q:'', stage:'', source:'', track:'', sort:'Priority'}
 const tabNames = ['Today','Pipeline','Review']
 
 export default function Workspace({data,actor,preview,busy,error,save,refresh,lock}:any) {
+  const [profile,setProfile]=useState<any>(null)
   const [page, pageTo] = useState(0)
   const [view, setView] = useState('Today')
   const [filter, update] = useState(filters)
@@ -231,7 +233,7 @@ export default function Workspace({data,actor,preview,busy,error,save,refresh,lo
     </main>
     {modal==='settings' && <Settings {...props} preview={preview}/>}
     {modal==='import' && <Import {...props}/>}
-    {modal==='role' && <Role {...props} original={role} initialTab={view==='Review'?'Materials':'Role'}/>}
+    {modal==='role' && <Role {...props} profile={profile} setProfile={setProfile} original={role} initialTab={view==='Review'?'Materials':'Role'}/>}
   </div>
 }
 
@@ -357,7 +359,7 @@ function Posting({url}) {
   return href?<a className={s.link} href={href} target="_blank" rel="noopener noreferrer">Open posting <Icon name="out" size={15}/></a>:null
 }
 
-function Role({data,actor,busy,error,save,close,done,original,initialTab}:any) {
+function Role({data,actor,busy,error,save,close,done,original,initialTab,profile,setProfile}:any) {
   const [job,edit]=useState<any>(()=>({
     ...blankJob(),...original,
     ratings:{...blankJob().ratings,...original?.ratings},
@@ -377,7 +379,8 @@ function Role({data,actor,busy,error,save,close,done,original,initialTab}:any) {
   const revised=approved&&['title','company','url','reqId',...Object.keys(materials)].some(k=>job[k]!== (original[k]??''))
   const canSubmit=approved&&!revised
   const fit=scoreJob(job,data.weights)
-  const tabs=['Role','Materials','Fit',...(versions.length?['Versions']:[]),...(canSubmit?['Submission']:[])]
+  const allowTailor=!submitted && job.status!=='Closed'
+  const tabs=['Role',...(allowTailor?['Tailor']:[]),'Materials','Fit',...(versions.length?['Versions']:[]),...(canSubmit?['Submission']:[])]
   const [newMatch,match]=useState('')
   const top=useRef<HTMLDivElement>(null)
   useEffect(()=>{
@@ -385,7 +388,7 @@ function Role({data,actor,busy,error,save,close,done,original,initialTab}:any) {
   },[section])
   function move(tab) {select(tab);report('');copyLabel('');confirmSubmit(false)}
   function patch(values) {
-    edit(current=>({...current,...values}))
+    edit(current=>({...current,...values,...(!values.tailoring&&current.tailoring&&Object.keys(values).some(k=>['resume','coverLetter','title','company','description'].includes(k))?{tailoring:{...current.tailoring,edited:true}}:{})}))
     setDirty(true);report('');copyLabel('');match('')
   }
   function cancel() { if(!dirty || window.confirm('Discard your unsaved changes?'))close() }
@@ -421,7 +424,7 @@ function Role({data,actor,busy,error,save,close,done,original,initialTab}:any) {
   const statusOptions=submitted ? ['Applied','Interview','Offer','Closed'] : original?.status==='Approved' ? ['Approved','Closed'] : ['Saved','Preparing','Closed']
   const canApprove=!submitted && job.status!=='Closed' && !canSubmit
   const footer=<>
-    {section==='Submission' ?
+    {section==='Tailor' ? <button className={s.btn} onClick={()=>move('Materials')}>Back to materials</button> : section==='Submission' ?
       <button className={s.primary} disabled={busy||!confirmed||!date} onClick={()=>commit('submit')}>Record submission</button> :
       <>
         <button className={section==='Materials'&&canApprove||canSubmit?s.btn:s.primary} disabled={busy} onClick={()=>commit()}>{newMatch?'Save anyway':'Save'}</button>
@@ -457,9 +460,16 @@ function Role({data,actor,busy,error,save,close,done,original,initialTab}:any) {
       <div className={s.pair}>{field('source','Source')}{field('reqId','Requisition ID',0,locked)}</div>
       <div className={s.pair}>{field('location','Location')}{field('pay','Compensation')}</div>
       {field('description','Job description',5)}
-      {!submitted && <button className={s.link} onClick={()=>move('Materials')}>Review materials <Icon name="arrow"/></button>}
+      {!submitted&&<div className={s.inline}>
+        <button className={s.link} onClick={()=>move('Materials')}>Review materials <Icon name="arrow"/></button>
+        {allowTailor&&<button className={s.primary} onClick={()=>move('Tailor')}>Tailor application</button>}
+      </div>}
     </>}
+    {allowTailor&&section==='Tailor'&&<Tailor job={job} profile={profile} setProfile={setProfile}
+      useDraft={delta=>{patch(delta);move('Materials')}}/>}
     {section==='Materials'&& <>
+      {allowTailor&&<div className={s.inline}><h3>Application materials</h3><button className={s.link} onClick={()=>move('Tailor')}>Tailor application <Icon name="arrow"/></button></div>}
+      <Trace trace={job.tailoring}/>
       {submitted ? <p className={s.notice}>{hasText(job)?'Submitted materials are locked.':'There are no materials attached to this historical record.'}</p> :
         <p className={s.notice}>{canSubmit?'Approved by '+(last?.approvedBy||'a reviewer')+'. Edits require fresh approval.':'Add a résumé, cover letter or answers to approve a version. Approval does not send an application.'}</p>}
       {['strengths','gaps','positioning','description'].some(k=>job[k])&&
@@ -489,6 +499,7 @@ function Role({data,actor,busy,error,save,close,done,original,initialTab}:any) {
       {v.submittedAt&&<p>Recorded by {v.submittedBy} · {stamp(v.submittedAt)}</p>}
       {v.reqId&& <p>Requisition {v.reqId}</p>}
       <Posting url={v.url}/>
+      <Trace trace={v.tailoring}/>
       {Object.entries(materials).map(([k,label])=>v[k]&&<div key={k}><b>{label}</b><p className={s.pre}>{v[k]}</p></div>)}
     </details>)}
     {section==='Submission' && canSubmit && <>

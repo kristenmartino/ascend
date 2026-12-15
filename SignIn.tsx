@@ -20,6 +20,6 @@ export default function SignIn({login,busy,error,configured}:any){
         <button className={s.primary} disabled={busy} type="submit">{busy?'Signing in…':'Sign in'}</button></>
         :<p>Private workspace sign-in is unavailable. Check the workspace configuration.</p>}
       {error&&<div className={s.error} role="alert">{error}</div>}
-    </form>
+    <a className={s.sampleLink} target="_blank" rel="noopener noreferrer" href="/sample">Try tailoring with a sample role</a></form>
   </main>
 }

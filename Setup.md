@@ -1,6 +1,6 @@
 # Ascend
 
-Use Node 22 or later and run npm install, npm test, then npm run dev. The predev and prebuild hooks create the Next.js Pages Router entry if absent. The app uses a single shared Supabase pilot workspace. No schema migration is needed when upgrading the original tracker.
+Use Node 22 or later and run npm ci, npm test, then npm run dev. The predev and prebuild hooks create the Next.js Pages Router entry if absent. The app uses a single shared Supabase pilot workspace. No schema migration is needed when upgrading the original tracker.
 
 ## Shared workspace
 
@@ -25,3 +25,15 @@ Only new roles are preselected. Review holds and possible matches manually. Exac
 With neither configuration variable set in development, localhost and 127.0.0.1 use browser-local preview data. Use fictional entries. No automatic migration connects local and shared data. The production build does not use this fallback.
 
 Test sign-in with two authorized accounts and check denial with an unlisted account before first use. Exercise a conflicting write, refresh, import the same batch twice, adjust weights, edit approved text and record an external submission using a test workspace.
+
+## Tailoring
+
+To test without an account, open `/sample`. The two fictional jobs use the same preview as the private workspace. The sample has no access to workspace data and cannot save a draft.
+
+Open an unsubmitted role, choose Tailor and select your private Ascend-Profile.json on this device. The app keeps the parsed profile in the current tab until you disconnect, refresh or sign out. Each member who wants to generate drafts needs a local copy. Members can review saved materials without a profile.
+
+Confirm the role family, add an optional area of emphasis and check the suggested examples. Evidence match ranks your approved examples against the role and assembles an editable résumé and letter locally. On-device AI is available in supported browsers. If a model download is needed, the app displays a warning before generation. The model receives job details, your emphasis and up to six selected examples with their scope limits. It writes the summary and letter. The app preserves the experience bullets. If generation fails or the output fails validation, the app labels the preview as an evidence match.
+
+Check the contact line, the job description, the scope of every claim and any review notes. The checks cannot guarantee factual accuracy. Choose the sections you want and click Use selected draft. Edit in Materials, then Save to share the draft with the workspace. A saved version includes the selected text, profile version, evidence IDs, writing method and review notes. Changed text requires fresh approval. No tailoring action submits an application.
+
+To rebuild a profile from local career records, run `node pack-profile.mjs /path/to/records ../Ascend-Profile.json`. Optionally append a local file containing the approved phone number for the contact line. Review the contact header and all evidence before use. The tool requires a new output path outside the repository. Keep the source records and generated profile outside the app directory, version control and hosting settings. Run `npm test` and `npm run build` before deployment.

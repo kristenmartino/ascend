@@ -268,3 +268,26 @@
   .meter i{transition:width .3s ease-out}
   @keyframes up{from{transform:translateY(5px);opacity:.3}to{transform:translateY(0);opacity:1}}
 }
+.tailorHead{border:1px solid #d5e4dc;border-radius:12px;padding:16px 18px;margin-bottom:18px;background:linear-gradient(105deg,#eef7f0,#f8faf6);color:var(--pine)}
+.tailorHead .eyebrow,.proposal .eyebrow{margin-bottom:7px}
+.tailor .tailorHead label,.tailor .tailorHead p{margin:8px 0 0}
+.tailorHead span{display:block;font-size:13px}
+.scroll .example,.scroll .pick{display:flex;align-items:flex-start;gap:10px}
+.scroll .example{font-weight:400;line-height:1.5;margin:16px 0}
+.scroll .example small,.trace small{display:block;margin:4px 0;overflow-wrap:anywhere}
+.tailor input[type=checkbox]{flex:none;margin:3px 0 0;width:16px;height:16px}
+.generate{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.tailor .generate+p{font-size:13px;color:var(--pine)}
+.tailor .draftText{padding:16px;border:1px solid var(--line);border-radius:10px;line-height:1.62;font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto;margin:0 0 20px;background:#fbfbf9}
+.proposal{border-top:1px solid var(--line);padding:21px 0 10px;scroll-margin-top:12px}
+.proposal .pick{margin:12px 0}
+.scroll .trace{font-size:13px}
+.scroll .trace p{margin:10px 0}
+.scroll .tailor p,.scroll .tailor details{margin-bottom:12px}
+.tailor details>summary{margin-bottom:8px}
+.tailor .example span{min-width:0}
+.sampler{max-width:720px;padding:28px 16px 60px;margin:0 auto}
+.sampler h1{margin:16px 0 22px}
+.sampler .scroll{padding:clamp(14px,4vw,24px);background:white;border:1px solid var(--line);border-radius:14px}
+.sampler .inline{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.signin .sampleLink{display:block;text-align:center;margin-top:18px;color:var(--pine);font-size:13px}

@@ -150,7 +150,7 @@ export function saveJob(data,draft,actor,action='save') {
     job.appliedOn=''
     delete job.submittedAt
     delete job.submittedBy
-    const fresh = () => ({...material(job),number:job.versions.length+1,at,by:actor})
+    const fresh = () => ({...material(job),...(job.tailoring?{tailoring:job.tailoring}:{}),number:job.versions.length+1,at,by:actor})
     if (changed && (hasContent||last)) job.versions.push(fresh())
     if (action==='approve') {
       if (!hasContent) throw Error('Add a résumé, cover letter or application answers to review.')
