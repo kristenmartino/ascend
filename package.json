@@ -5,7 +5,7 @@
     "dev": "next dev --webpack",
     "build": "next build --webpack",
     "start": "next start",
-    "test": "node --test ranking.test.mjs workflow.test.mjs tailor.test.mjs posting.test.mjs delivery.test.mjs",
+    "test": "node --test ranking.test.mjs workflow.test.mjs tailor.test.mjs posting.test.mjs delivery.test.mjs planner.test.mjs",
     "predev": "node prepare.mjs",
     "prebuild": "node prepare.mjs"
   },

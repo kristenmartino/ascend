@@ -1,3 +1,4 @@
+import Planner from './Planner'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   stages, today, weekCount, scoreJob, blankJob, previewImport, importSelected,
@@ -48,10 +49,19 @@ const pageSize = 20
 const filters = {q:'', stage:'', source:'', track:'', sort:'Priority'}
 const tabNames = ['Today','Pipeline','Review']
 
-export default function Workspace({data,actor,preview,busy,error,save,refresh,lock,readPosting,applyNow}:any) {
+export default function Workspace({data,actor,preview,busy,error,save,refresh,lock,readPosting,applyNow,planAccess}:any) {
+  const tabs = planAccess ? ['Today','Planner','Pipeline','Review'] : tabNames
   const [profile,setProfile]=useState<any>(null)
   const [page, pageTo] = useState(0)
   const [view, setView] = useState('Today')
+  const [plannerDirty, setPlannerDirty] = useState(false)
+  const leavePlanner = () => !plannerDirty || window.confirm('Discard unsaved planner edits?')
+  useEffect(()=>{
+    if(!plannerDirty)return
+    const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue=true}
+    window.addEventListener('beforeunload',warn)
+    return ()=>window.removeEventListener('beforeunload',warn)
+  },[plannerDirty])
   const [filter, update] = useState(filters)
   const [modal, setModal] = useState('')
   const [role, setRole] = useState<any>(null)
@@ -60,6 +70,7 @@ export default function Workspace({data,actor,preview,busy,error,save,refresh,lo
   const {jobs, goal, weights} = data
   const change = (patch) => { update(f=>({...f,...patch})); pageTo(0) }
   function go(next, patch={}) {
+    if(view==='Planner' && next!==view && !leavePlanner())return
     setView(next)
     update({...filters, sort: next === 'Pipeline' ? 'Latest' : 'Priority', ...patch})
     pageTo(0)
@@ -129,20 +140,24 @@ export default function Workspace({data,actor,preview,busy,error,save,refresh,lo
           </svg>Ascend
         </div>
         <nav className={s.nav} aria-label="Workspace">
-          {tabNames.map(tab=><button key={tab} aria-current={view===tab?'page':undefined} onClick={()=>go(tab)}>{tab}
+          {tabs.map(tab=><button key={tab} aria-current={view===tab?'page':undefined} onClick={()=>go(tab)}>{tab}
             {tab==='Review' && counts.review>0 && <span>{counts.review}</span>}
           </button>)}
         </nav>
         <div className={s.user}>
           <span className={s.actor} title={actor}>{preview?'Local preview':actor}</span>
-          <button className={s.icon} disabled={busy} aria-label="Refresh workspace" title="Refresh workspace" onClick={()=>refresh()}><Icon name="refresh"/></button>
+          <button className={s.icon} disabled={busy} aria-label="Refresh workspace" title="Refresh workspace" onClick={()=>{if(leavePlanner())refresh()}}><Icon name="refresh"/></button>
           <button className={s.icon} disabled={busy} aria-label="Workspace settings" title="Goal & fit weights" onClick={()=>setModal('settings')}><Icon name="sliders"/></button>
-          {!preview && <button className={s.icon} disabled={busy} aria-label="Lock workspace" title="Lock workspace" onClick={()=>lock()}><Icon name="lock"/></button>}
+          {!preview && <button className={s.icon} disabled={busy} aria-label="Lock workspace" title="Lock workspace" onClick={()=>{if(leavePlanner())lock()}}><Icon name="lock"/></button>}
         </div>
       </div>
     </header>
     <main className={s.frame}>
       {preview && <div className={s.preview}>Local preview · Fictional data only. Changes stay in this browser.</div>}
+      {view==='Planner' && planAccess ? <>
+        {error && !modal && <div className={s.error} role="alert">{error}</div>}
+        <Planner onDirty={setPlannerDirty} data={data} access={planAccess} openJob={open} preview={preview}/>
+      </> : <>
       <div className={s.heading}>
         <div>
           <div className={s.eyebrow}>{view==='Today'?dayText(day,true):view==='Review'?'Drafts and decisions':'All opportunities'}</div>
@@ -232,6 +247,7 @@ export default function Workspace({data,actor,preview,busy,error,save,refresh,lo
               <button className={s.btn} onClick={()=>setModal('import')}>Import shortlist <Icon name="arrow"/></button>}
         </div>}
       </section>
+      </>}
       <div role="status" className={(message||busy)&&!modal?s.toast:''}>{!modal&&(busy?'Updating workspace…':message)}</div>
     </main>
     {modal==='settings' && <Settings {...props} preview={preview}/>}
