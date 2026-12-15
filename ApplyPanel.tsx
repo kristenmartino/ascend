@@ -88,7 +88,7 @@ export default function ApplyPanel({readPosting,job,profile,data,busy,dirty,appl
     </div>}
     <div className={s.downloads}>
       {!route&&!screen&&!target&&/^https?:\/\//i.test(job.url)&&<a className={s.link} target="_blank" rel="noopener noreferrer" href={job.url}>Open posting</a>}
-      <button className={s.link} disabled={busy} onClick={()=>move('Submission')}>Already applied? Record submission</button>
+      <button className={s.link} disabled={busy} onClick={()=>move('Submission')}>Already applied? Mark as Applied</button>
     </div>
   </section>
 }
