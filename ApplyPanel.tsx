@@ -1,3 +1,4 @@
+import {today} from './workflow.mjs'
 import {SavedAnswers} from './SavedAnswers'
 import {Questions} from './Questions'
 import {needsScreen,recoverable} from './screening.mjs'
@@ -17,11 +18,13 @@ export default function ApplyPanel({readPosting,job,profile,data,busy,dirty,appl
   const route=direct?null:browserPath(job)
   const check=forms.report(job)
   const screen=needsScreen(direct)
-  const row=(route||screen)&&reviewRow(data,job,email,check)
+  const row=(route||screen)&&reviewRow(data,job,email,check,true)
   const target=screen?(row?.input?row.target:null):direct||(row?.input?row.target:null)
   const [error,warn]=useState('')
   const [sending,wait]=useState(false)
-  const [checked,confirm]=useState(false)
+  const [decision,choose]=useState('unresolved')
+  const [date,setDate]=useState(today())
+  const retry=run?.state==='undelivered'
   const running=useRef(false)
   let docs,problem=''
   try{docs=packet(job,email)}catch(e){problem=e.message}
@@ -42,14 +45,15 @@ export default function ApplyPanel({readPosting,job,profile,data,busy,dirty,appl
     if(forms.reading||running.current||!applyNow||!docs||busy||dirty||locked||!target)return
     running.current=true;wait(true);warn('')
     try{
-      const reason=await applyNow(row?.input||{id:job.id,version:docs.version,email:docs.email,destination:target.url,intent:'apply-now'})
+      const input=row?.input||{id:job.id,version:docs.version,email:docs.email,destination:target.url,intent:'apply-now'}
+      const reason=await applyNow(retry?{...input,retryRunId:run.id,decisionId:run.decisionId}:input)
       if(reason)done(reasons[reason]||reasons.uncertain,reason==='confirmed'?'Pipeline':'Today')
     }finally{running.current=false;wait(false)}
   }
-  async function unlock(){
-    if(!locked||!oldEnough||!checked||busy)return
-    const next={...job,dispatch:{...run,state:'cleared',clearedAt:new Date().toISOString(),clearedBy:actor}}
-    if(await save({...data,jobs:data.jobs.map(j=>j.id===job.id?next:j)}))done('Check recorded. You can review this application again.','Today')
+  async function resolve(){
+    if(!locked||!oldEnough||!applyNow||busy||dirty)return
+    const result=await applyNow({intent:'resolve-attempt',id:job.id,runId:run.id,version:run.version,decision,appliedOn:date})
+    if(result)done(reasons[result]||'Decision recorded. No new application was sent.',['received','confirmed'].includes(result)?'Pipeline':'Today')
   }
   return <section className={s.sendPanel} aria-label="Application delivery">
     <div className={s.eyebrow}>Approved · Version {job.versions.at(-1)?.number}</div>
@@ -59,10 +63,18 @@ export default function ApplyPanel({readPosting,job,profile,data,busy,dirty,appl
       const result=await applyNow({intent:'sync-receipt',id:job.id,runId:run.id})
       if(result)done(reasons[result]||reasons.uncertain,result==='confirmed'?'Pipeline':'Today')
     }}>Sync receipt</button>}
-    {locked&&oldEnough&&<>
-      <label className={s.confirm}><input type="checkbox" disabled={busy} checked={checked} onChange={e=>confirm(e.target.checked)}/>I verified that this application was not received.</label>
-      <button className={s.btn} disabled={!checked||busy} onClick={unlock}>Clear submission hold</button>
+    {locked&&oldEnough&&applyNow&&<>
+      <p>Attempt {run.id} · Version {run.version} · {new Date(run.at).toLocaleString()}</p>
+      <label>Delivery outcome<select value={decision} onChange={e=>choose(e.target.value)}>
+        <option value="unresolved">Unresolved — keep on hold</option>
+        <option value="received">I verified receipt of this version in the portal or with the employer</option>
+        <option value="undelivered">The employer or portal verified non-delivery</option>
+      </select></label>
+      {decision==='received'&&<label>Application date<input type="date" max={today()} value={date} onChange={e=>setDate(e.target.value)}/></label>}
+      <p>A missing email is inconclusive. Recording this decision sends nothing.</p>
+      <button className={s.btn} disabled={busy||dirty} onClick={resolve}>Record delivery decision</button>
     </>}
+    {retry&&<p>Non-delivery verified for attempt {run.id}. Review version {job.versions.at(-1)?.number} before authorizing a new send.</p>}
     {target?<p>Destination · <a className={s.link} href={target.url} target="_blank" rel="noopener noreferrer">{new URL(target.url).hostname}</a></p>:
       (route||screen)&&!locked?<p>{row?.issue||route?.text}</p>:<p>Use the approved files to finish on the employer site.</p>}
     {screen&&!locked&&(!run||run.state!=='manual'||recoverable(job))&&<>
@@ -87,12 +99,12 @@ export default function ApplyPanel({readPosting,job,profile,data,busy,dirty,appl
       <b>Submit this application</b>
       <p>Apply now authorizes one submission to {job.company}. Ascend opens a browser on its server and sends your contact details, any confirmed answers and résumé{target.letter?' and approved letter':target.provider==='greenhouse'&&job.coverLetter?' plus the approved letter if the form accepts it':''}. It remembers this email for future applications.</p>
       <p>Extra required questions or personal verification can require a manual finish.</p>
-      {applyNow?<button className={s.primary} onClick={start} disabled={!!forms.reading||busy||dirty||!docs||!validEmail(email)||sending}>{sending?'Applying…':'Apply now'}</button>:<p>Sign in to the shared workspace to apply.</p>}
+      {applyNow?<button className={s.primary} onClick={start} disabled={!!forms.reading||busy||dirty||!docs||!validEmail(email)||sending}>{sending?'Applying…':retry?'Authorize one new send':'Apply now'}</button>:<p>Sign in to the shared workspace to apply.</p>}
       {sending&&<p role="status">Waiting for the employer’s confirmation. Keep this window open.</p>}
     </div>}
     <div className={s.downloads}>
       {!route&&!screen&&!target&&/^https?:\/\//i.test(job.url)&&<a className={s.link} target="_blank" rel="noopener noreferrer" href={job.url}>Open posting</a>}
-      <button className={s.link} disabled={busy} onClick={()=>move('Submission')}>Already applied? Record submission</button>
+      {!locked&&<button className={s.link} disabled={busy} onClick={()=>move('Submission')}>Already applied? Record submission</button>}
     </div>
   </section>
 }

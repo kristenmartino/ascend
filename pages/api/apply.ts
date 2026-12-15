@@ -15,12 +15,12 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse){
   const auth=req.headers.authorization
   if(!base||!key||!auth||!/^Bearer [A-Za-z0-9_.-]+$/.test(auth))return res.status(401).end()
   if(req.headers['sec-fetch-site']==='cross-site'||!req.headers['content-type']?.startsWith('application/json')||
-     !['apply-now','sync-receipt'].includes(req.body?.intent)||typeof req.body.id!=='string')return res.status(400).end()
+     !['apply-now','sync-receipt','resolve-attempt'].includes(req.body?.intent)||typeof req.body.id!=='string')return res.status(400).end()
   const store=workspaceStore(base,key,auth,fetch,process.env.SUPABASE_SERVICE_ROLE_KEY)
   let actor
   try{actor=await store.account()}catch{return res.status(401).end()}
   try{
-    const result=req.body.intent==='sync-receipt'?await reconcile(store,req.body):await deliver(store,req.body,actor,submitApplication)
+    const result=req.body.intent!=='apply-now'?await reconcile(store,req.body,actor):await deliver(store,req.body,actor,submitApplication)
     return res.status(result.status).json(result)
   }catch{
     return res.status(503).end()

@@ -1,7 +1,7 @@
 import {memoryLog} from './mock-journal.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {saveJob,workspace,blankJob,weekCount,isSubmitted} from './workflow.mjs'
+import {saveJob,workspace,blankJob,weekCount,isSubmitted,today} from './workflow.mjs'
 import {packet,reserve,destination,finish,lockedRun} from './delivery.mjs'
 import {deliver,reconcile} from './application-service.mjs'
 import {makePdf} from './application-pdf.mjs'
@@ -203,4 +203,83 @@ test('missing journal prevents dispatch and interrupted receipt cannot be suppli
     assert.equal(weekCount(row.data.jobs),0)
     assert.ok(lockedRun(row.data.jobs[0]))
   }
+})
+
+test('hold survives cleared UI, edited and recreated roles, and a stale second tab',async()=>{
+  const store=memory()
+  let sends=0
+  const send=async(_,guard)=>{await guard();sends++;return {reason:'uncertain'}}
+  await deliver(store,input,actor,send)
+  const original=await store.read(),run=original.data.jobs[0].dispatch
+  const cleared={...job,dispatch:{...run,state:'cleared'}}
+  const edited=saveJob({...data,jobs:[cleared]},{...cleared,resume:role.resume+' edited'},actor,'approve')
+  for(const replacement of [cleared,edited.jobs[0],{...job,id:'recreated'}]){
+    await store.write((await store.read()).revision,{...data,jobs:[replacement]})
+    const attempt={...input,id:replacement.id,version:replacement.versions.at(-1).number,revision:(await store.read()).revision}
+    assert.ok([409,422].includes((await deliver(store,attempt,actor,send)).status))
+  }
+  assert.equal(sends,1)
+  assert.equal(store.log.events[0].run_id,run.id)
+  assert.equal(store.log.events[0].payload.version.resume,role.resume)
+})
+
+test('verified non-delivery requires a separate single-use decision with the current version',async()=>{
+  const {reviewRow,candidates}=await import('./daily.mjs')
+  const store=memory()
+  let sends=0
+  const send=async(_,guard)=>{await guard();sends++;return {reason:sends===1?'uncertain':'confirmed'}}
+  await deliver(store,input,actor,send)
+  const held=await store.read(),runId=held.data.jobs[0].dispatch.id
+  const decide={id:job.id,runId,intent:'resolve-attempt',version:1,revision:held.revision,decision:'undelivered'}
+  const now=Date.now()+130000
+  assert.equal((await reconcile(store,decide,actor)).status,409)
+  assert.equal((await reconcile(store,{...decide,decision:'unresolved'},actor,now)).reason,'unresolved')
+  assert.equal((await reconcile(store,decide,actor,now)).status,409)
+  assert.equal((await reconcile(store,{...decide,revision:(await store.read()).revision},actor,now)).reason,'undelivered')
+  const latest=await store.read(),j=latest.data.jobs[0]
+  assert.equal(reviewRow(latest.data,j,input.email).input,null)
+  assert.equal(candidates(latest.data).length,0)
+  const next={...input,revision:latest.revision}
+  assert.equal((await deliver(store,next,actor,send)).status,409)
+  const retry={...next,retryRunId:runId,decisionId:j.dispatch.decisionId}
+  assert.equal((await deliver(store,{...retry,version:2},actor,send)).status,422)
+  assert.equal(sends,1)
+  const results=await Promise.all([deliver(store,retry,actor,send),deliver(store,retry,actor,send)])
+  assert.deepEqual(results.map(x=>x.status).sort(),[200,409])
+  assert.equal(sends,2)
+  assert.equal(weekCount((await store.read()).data.jobs),1)
+  assert.deepEqual(store.log.events.map(e=>e.kind),['start','result','decision','decision','start','result'])
+  assert.equal(store.log.events[4].payload.retryOf,runId)
+})
+
+test('verified manual receipt credits once without fabricating a server confirmation',async()=>{
+  const store=memory()
+  await deliver(store,input,actor,async()=>({reason:'uncertain'}))
+  const held=await store.read(),j=held.data.jobs[0]
+  const request={id:j.id,runId:j.dispatch.id,intent:'resolve-attempt',version:1,revision:held.revision,
+    decision:'received',appliedOn:today()}
+  const now=Date.now()+130000
+  for(let n=0;n<2;n++)assert.equal((await reconcile(store,request,actor,now)).reason,'received')
+  const saved=(await store.read()).data
+  assert.equal(weekCount(saved.jobs),1)
+  assert.equal(saved.jobs[0].dispatch.state,'recorded')
+  assert.equal(saved.jobs[0].versions[0].responses,undefined)
+  assert.equal(store.log.events.length,3)
+})
+
+test('delayed durable confirmation wins over a stale non-delivery choice',async()=>{
+  const store=memory(),write=store.write
+  let sends=0
+  await deliver(store,input,actor,async(_,guard)=>{
+    await guard();sends++
+    store.write=async()=>false
+    return {reason:'confirmed',responses:[],contact:[{question:'Email',answer:input.email}]}
+  })
+  store.write=write
+  const row=await store.read(),runId=row.data.jobs[0].dispatch.id
+  const stale={id:job.id,version:1,revision:row.revision,runId,intent:'resolve-attempt',decision:'undelivered'}
+  assert.equal((await reconcile(store,stale,actor,Date.now()+130000)).reason,'confirmed')
+  assert.equal(weekCount((await store.read()).data.jobs),1)
+  assert.equal(store.log.events.length,2)
+  assert.equal(sends,1)
 })
