@@ -31,9 +31,25 @@ const eligible=check=>check?.screen&&!check.reason&&!check.liveTitle&&Array.isAr
 export function savedAnswer(job,q,index){
   const id=answerId(job,q),key=commonAnswer(q,job)
   let entry=index.get(id)
-  if(!entry&&(key==='sponsorNowUS'||key==='sponsorFutureUS')){
+  if(['sponsorNowUS','sponsorFutureUS','sponsorGeneralUS'].includes(key)){
     const both=index.get('common:sponsorUS')
-    if(both?.value==='No')entry=both
+    // Older versions filed untimed questions under now or future. Do not
+    // promote their answers into time-specific facts or rewrite the book.
+    const period=k=>{
+      const fact=index.get('common:'+k)
+      if(fact?.label&&commonAnswer({...q,label:fact.label},job)==='sponsorGeneralUS')return
+      return fact
+    }
+    if(key==='sponsorGeneralUS'){
+      const now=period('sponsorNowUS'),future=period('sponsorFutureUS')
+      const values=new Set([entry,both,now,future].filter(Boolean).map(f=>f.value))
+      if(values.size>1)return
+      if(!entry&&both?.value==='No')entry=both
+      if(!entry&&now?.value==='No'&&future?.value==='No')entry=now
+    }else{
+      entry=period(key)
+      if(!entry&&both?.value==='No')entry=both
+    }
   }
   if(!entry||!workKeys.has(key))return entry
   const value=optionFor(key,entry.value,q)
