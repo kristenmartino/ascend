@@ -175,7 +175,7 @@ export function saveJob(data,draft,actor,action='save') {
 }
 
 // Accept regular CSV (including quoted multiline job descriptions) and TSV.
-function readTable(text) {
+export function readTable(text) {
   const sep=text.split(/\r?\n/,1)[0].includes('\t')?'\t':','
   const lines=[]
   let row=[],field='',quoted=false

@@ -1,3 +1,4 @@
+import {records,localRecords} from './career-store.mjs'
 import {sendInOrder} from './daily.mjs'
 import {localDay,remoteDay,localPeriod,remotePeriod} from './planner-store.mjs'
 import Head from 'next/head'
@@ -173,6 +174,15 @@ export default function Home() {
     })
   }
 
+  async function careerAccess(changes?:any[]){
+    if(snapshot?.preview&&isLocal())return localRecords(localStorage,changes)
+    const auth=await activeSession()
+    if(session.current!==auth)throw Error('Sign in again.')
+    const result=await records({base,key},auth,changes)
+    if(session.current!==auth)throw Error('Sign in again.')
+    return result
+  }
+
   async function planAccess(date:string,change?:any) {
     if(snapshot?.preview && isLocal())return localDay(localStorage,date,change)
     const auth=await activeSession()
@@ -234,7 +244,7 @@ export default function Home() {
     </Head>
     <style jsx global>{`body{margin:0}`}</style>
     {snapshot ? <Workspace key={refreshId} data={snapshot.data} actor={snapshot.actor} preview={snapshot.preview}
-      studyLinks={studyLinks} planHistory={planHistory} owner={session.current?.user.id||"preview"}
+      careerAccess={careerAccess} studyLinks={studyLinks} planHistory={planHistory} owner={session.current?.user.id||"preview"}
       planAccess={process.env.NEXT_PUBLIC_ASCEND_PLANNER==='0'?undefined:planAccess}
       checkForm={snapshot.preview?undefined:checkForm}
       applySelected={snapshot.preview?undefined:applySelected}

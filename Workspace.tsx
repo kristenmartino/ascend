@@ -1,3 +1,4 @@
+import CareerHub,{useCareer,Coach} from './CareerHub'
 import DailyQueue,{SingleDelivery} from './DailyQueue'
 import Planner from './Planner'
 import {TodayGuide} from './PlanGuide'
@@ -51,14 +52,20 @@ const pageSize = 20
 const filters = {q:'', stage:'', source:'', track:'', sort:'Priority'}
 const tabNames = ['Today','Pipeline','Review']
 
-export default function Workspace({data,actor,preview,busy,error,save,refresh,lock,readPosting,applyNow,planAccess,studyLinks,planHistory,owner,applySelected,checkForm}:any) {
-  const tabs = planAccess ? ['Today','Planner','Activity','Pipeline','Review'] : tabNames
+export default function Workspace({data,careerAccess,actor,preview,busy,error,save,refresh,lock,readPosting,applyNow,planAccess,studyLinks,planHistory,owner,applySelected,checkForm}:any) {
+  const tabs = careerAccess ? ['Today',...(planAccess?['Planner','Activity']:[]),'Applications','Network','Insights','Review'] : planAccess ? ['Today','Planner','Activity','Pipeline','Review'] : tabNames
   const [preparing,prepare]=useState(false)
   const lockedUI=busy||preparing
   const [profile,setProfile]=useState<any>(null)
   const [page, pageTo] = useState(0)
   const [view, setView] = useState(()=>{
-    const hash=planAccess&&typeof window!=='undefined'?window.location.hash:''
+    const hash=typeof window!=='undefined'?window.location.hash:''
+    if(careerAccess){
+      const tab=tabs.find(t=>'#'+t.toLowerCase()===hash)
+      if(tab)return tab
+      if(hash==='#outreach'||hash==='#messages')return 'Network'
+    }
+    if(!planAccess)return 'Today'
     return hash==='#activity'?'Activity':hash==='#planner'?'Planner':'Today'
   })
   const [plannerDirty, setPlannerDirty] = useState(false)
@@ -75,15 +82,20 @@ export default function Workspace({data,actor,preview,busy,error,save,refresh,lo
   const [message, notify] = useState('')
   const [day, setDay] = useState(()=>today())
   const {jobs, goal, weights} = data
+  const hub=useCareer(careerAccess,owner,data,day,planAccess)
+  const [focus,focusOn]=useState<any>(null)
+  const toHub=(next,entry=null)=>{if(go(next))focusOn(entry)}
   const change = (patch) => { update(f=>({...f,...patch})); pageTo(0) }
   function go(next, patch={}) {
-    if(lockedUI)return
+    if(lockedUI||hub.saving)return false
     if(['Planner','Activity'].includes(view)&&next!==view&&!leavePlanner())return
-    if(['Planner','Activity'].includes(next)||['#activity','#planner'].includes(window.location.hash))
-      window.history.replaceState(null,'',window.location.pathname+window.location.search+(next==='Activity'?'#activity':next==='Planner'?'#planner':''))
+    if(careerAccess||['Planner','Activity'].includes(next)||['#activity','#planner'].includes(window.location.hash))
+      window.history.replaceState(null,'',window.location.pathname+window.location.search+(next==='Today'?'':'#'+next.toLowerCase()))
     setView(next)
+    focusOn(null)
     update({...filters, sort: next === 'Pipeline' ? 'Latest' : 'Priority', ...patch})
     pageTo(0)
+    return true
   }
   function open(job: any = null) { if(lockedUI)return; setRole(job); setModal('role') }
   function done(text, target?) { setModal(''); notify(text); if(target) go(target) }
@@ -150,13 +162,13 @@ export default function Workspace({data,actor,preview,busy,error,save,refresh,lo
           </svg>Ascend
         </div>
         <nav className={s.nav} aria-label="Workspace">
-          {tabs.map(tab=><button key={tab} disabled={lockedUI} aria-current={view===tab?'page':undefined} onClick={()=>go(tab)}>{tab}
+          {tabs.map(tab=><button key={tab} disabled={lockedUI} aria-current={view===tab||view==='Pipeline'&&tab==='Applications'?'page':undefined} onClick={()=>go(tab)}>{tab}
             {tab==='Review' && counts.review>0 && <span>{counts.review}</span>}
           </button>)}
         </nav>
         <div className={s.user}>
           <span className={s.actor} title={actor}>{preview?'Local preview':actor}</span>
-          <button className={s.icon} disabled={lockedUI} aria-label="Refresh workspace" title="Refresh workspace" onClick={()=>{if(leavePlanner())refresh()}}><Icon name="refresh"/></button>
+          <button className={s.icon} disabled={lockedUI||!!hub.saving} aria-label="Refresh workspace" title="Refresh workspace" onClick={()=>{if(leavePlanner())refresh()}}><Icon name="refresh"/></button>
           <button className={s.icon} disabled={lockedUI} aria-label="Workspace settings" title="Goal & fit weights" onClick={()=>setModal('settings')}><Icon name="sliders"/></button>
           {!preview && <button className={s.icon} disabled={lockedUI} aria-label="Lock workspace" title="Lock workspace" onClick={()=>{if(leavePlanner())lock()}}><Icon name="lock"/></button>}
         </div>
@@ -164,7 +176,9 @@ export default function Workspace({data,actor,preview,busy,error,save,refresh,lo
     </header>
     <main className={s.frame}>
       {preview && <div className={s.preview}>Local preview · Fictional data only. Changes stay in this browser.</div>}
-      {(view==='Planner'||view==='Activity') && planAccess ? <>
+      {careerAccess&&['Applications','Network','Insights'].includes(view)?
+        <CareerHub key={view} {...{hub,day,open,go,view,focus,toHub,counts,data}} />:
+        (view==='Planner'||view==='Activity') && planAccess ? <>
         {error && !modal && <div className={s.error} role="alert">{error}</div>}
         <Planner activity={view==='Activity'} showActivity={(show:boolean)=>go(show?'Activity':'Planner')}
           history={planHistory} studyLinks={studyLinks} owner={owner} onDirty={setPlannerDirty} data={data} access={planAccess} openJob={open} preview={preview}/>
@@ -175,6 +189,7 @@ export default function Workspace({data,actor,preview,busy,error,save,refresh,lo
           <h1>{title}</h1>
         </div>
         <div className={s.actions}>
+          {view==='Pipeline'&&careerAccess&&<button className={s.btn} onClick={()=>go('Applications')}>All applications</button>}
           {view==='Today'&&<button className={s.btn} onClick={()=>go('Review')} disabled={lockedUI}>Daily applications <Icon name="arrow"/></button>}
           <button className={s.btn} onClick={()=>setModal('import')} disabled={lockedUI}><Icon name="upload"/>Import</button>
           <button className={s.primary} onClick={()=>open()} disabled={lockedUI}><Icon name="plus"/>Add role</button>
@@ -194,6 +209,7 @@ export default function Workspace({data,actor,preview,busy,error,save,refresh,lo
         </div>
       </section>}
       {view==='Today'&&planAccess&&<TodayGuide data={data} day={day} history={planHistory} disabled={lockedUI} go={()=>go('Planner')}/>}
+      {view==='Today'&&careerAccess&&<Coach {...{hub,day,toHub}}/>}
       {view==='Review' && <DailyQueue key={day} {...{data,actor,profile,setProfile,day,save,open,readPosting,applySelected,checkForm,busy,prepare}}/>}
       {(view!=='Review'||counts.review>0)&&<section ref={shell} inert={view==='Review'&&lockedUI} tabIndex={-1} className={s.list} aria-label="Opportunities">
         <div className={s.listTop}>
@@ -245,7 +261,7 @@ export default function Workspace({data,actor,preview,busy,error,save,refresh,lo
           })}
           <div className={s.pages}>
             <span>{number(start+1)}–{number(Math.min(list.length,start+pageSize))} of {number(list.length)}</span>
-            {view==='Today' && <button className={s.link} onClick={()=>go('Pipeline')}>View pipeline <Icon name="arrow"/></button>}
+            {view==='Today' && <button className={s.link} onClick={()=>go(careerAccess?'Applications':'Pipeline')}>View pipeline <Icon name="arrow"/></button>}
             {list.length>pageSize && <div className={s.actions}>
               <button className={s.btn} aria-label="Previous page" disabled={!start} onClick={()=>turn(-1)}><Icon name="left"/></button>
               <button className={s.btn} aria-label="Next page" disabled={start+pageSize>=list.length} onClick={()=>turn(1)}><Icon name="right"/></button>
@@ -256,7 +272,7 @@ export default function Workspace({data,actor,preview,busy,error,save,refresh,lo
           <h3>{filtered?'No matching roles':view==='Review'?'No drafts to review':jobs.length?'Your queue is clear':'Start with an opportunity'}</h3>
           <p>{filtered?'Try a different search or clear your filters.':view==='Review'?'Save a role as Preparing or add materials to start a review.':'Add a role or import a shortlist to start preparing applications.'}</p>
           {filtered ? <button className={s.btn} onClick={()=>go(view)}>Clear filters</button> :
-            view==='Review'||jobs.length ? <button className={s.link} onClick={()=>go('Pipeline')}>View pipeline ({number(jobs.length)}) <Icon name="arrow"/></button> :
+            view==='Review'||jobs.length ? <button className={s.link} onClick={()=>go(careerAccess?'Applications':'Pipeline')}>View pipeline ({number(jobs.length)}) <Icon name="arrow"/></button> :
               <button className={s.btn} onClick={()=>setModal('import')}>Import shortlist <Icon name="arrow"/></button>}
         </div>}
       </section>}
