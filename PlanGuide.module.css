@@ -1,0 +1,63 @@
+.today,.guide{background:white;border:1px solid #c5d9ce;border-radius:14px;min-width:0;margin:0 0 16px;overflow-wrap:anywhere;line-height:1.45}
+.today,.top,.options,.flex,.check,.sub,.actions,.compact{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.today,.top,.options,.actions,.compact{justify-content:space-between}
+.today{margin:16px 0 28px;padding:17px 22px;background:#e9f4ec;border-color:#c8dfd1}
+.next{flex:1 1 260px;min-width:0}
+.next strong{font-weight:650;font-size:18px;letter-spacing:-.025em}
+.label{font-size:12px;font-weight:680;letter-spacing:.065em;text-transform:uppercase;color:var(--accent);margin-bottom:5px}
+.sub{font-size:14px;margin-top:6px;line-height:1.5;gap:4px 12px;color:var(--muted)}
+.sub span+span{padding-left:12px;border-left:1px solid #b1ccc1}
+.today button.primary,.guide button.primary,.guide button.outline{border-radius:8px;background:var(--pine);padding:10px 15px;color:white;min-height:42px;font-size:14px;font-weight:630}
+.today button.primary:hover:enabled,.guide button.primary:hover:enabled{background:#0b372f}
+.today button.text,.guide button.text{background:transparent;display:inline-flex;align-items:center;min-height:34px;font-weight:620;font-size:14px;color:var(--accent);text-align:left}
+.today button.text:hover,.guide button.text:hover{text-decoration:underline;text-underline-offset:3px}
+.top{background:var(--pine);border-radius:14px;margin:-1px;color:white;padding:19px 21px}
+.top:has(+.detail){border-radius:14px 14px 0 0}
+.top .label{color:#bfe7d3}
+.top .sub{color:#f3f9f5}
+.top .sub span+span{border-color:#558278}
+.guide .top h2{color:white;font-size:21px}
+.guide button.outline{background:transparent;border:1px solid #9ac2b9;min-height:40px}
+.guide button.outline:hover{background:#2c675b}
+.detail{padding:7px 21px 16px}
+.flex{gap:8px 20px}
+.options{gap:6px 12px;margin:3px 0}
+.check{cursor:pointer;flex-wrap:nowrap;gap:7px;min-height:34px}
+.guide .check input[type=checkbox]{width:17px;height:17px;flex:none}
+.notes{display:grid;gap:3px;color:var(--muted);font-size:14px;padding:0 0 12px}
+.notes span+span{color:var(--amber)}
+.proposals{max-height:325px;overflow:auto;overscroll-behavior:contain;padding-right:8px;scrollbar-color:#acbeb6 transparent}
+.row{display:grid;grid-template-columns:86px minmax(0,1fr) auto;gap:12px;align-items:center;padding:11px 0;border-top:1px solid #e3ebe6}
+.when{color:var(--pine);font-weight:640}
+.what b{font-size:15px}
+.guide small{display:block;font-weight:450;font-size:13px;line-height:1.45;margin-top:3px;color:var(--muted)}
+.fold{padding:12px 0 0;border-top:1px solid var(--line);margin:5px 0}
+.fold summary{cursor:pointer;font-weight:600;color:var(--accent)}
+.compact{padding:5px 0;gap:0 12px}
+.compact span{flex:1 1 180px}
+.actions{border-top:1px solid var(--line);margin-top:13px;padding-top:14px}
+.guide .actions p,.guide .settings p{font-size:14px;color:var(--muted);line-height:1.45}
+.actions p{flex:1 1 210px}
+.settings{background:#f2f6f3;padding:16px;border-radius:12px;margin-bottom:14px;display:grid;gap:10px}
+.fields{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.fields label,.settings label:not(.check){display:grid;gap:4px;align-content:end;font-size:14px;min-width:0;font-weight:570}
+.settings .flex>label{flex:1 1 260px}
+.guide .settings label select{appearance:none;max-width:100%;text-overflow:ellipsis;padding-right:32px;background:white url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5 8l5 5 5-5' stroke='%23104c40' stroke-width='2' fill='none'/%3E%3C/svg%3E") no-repeat right 9px center/18px}
+@media(max-width:780px){
+ .fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .guide .settings :is(input,select){font-size:16px}
+ .top,.today{padding:16px}
+ .detail{padding:8px 14px 15px}
+ .sub{gap:3px 8px}
+ .sub span+span{padding:0;border:0}
+ .sub span{display:block;width:100%}
+ .today{margin-bottom:20px}
+ .row{grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;padding:10px 0}
+ .row .when{display:flex;align-items:baseline;gap:8px;font-size:14px}
+ .what{grid-row:2;grid-column:1/-1}
+ .guide .row button.text{min-height:32px;padding:0 5px}
+ .settings{padding:12px}
+ .guide .top h2{font-size:19px}
+ .actions button{width:100%}
+ .proposals{max-height:360px;overscroll-behavior:auto}
+}

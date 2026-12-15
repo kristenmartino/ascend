@@ -156,8 +156,9 @@ export default function PlanPanel(props:any) {
     {error && <div ref={alert} className={s.error} role="alert">{error}</div>}
     {notice && !error && <div className={s.notice} role="status">{notice}</div>}
     {props.syncWarning && <p className={s.error} role="status">{props.syncWarning}</p>}
+    {props.guide}
     {props.tools}
-    {day && <div className={s.calendar}>
+    {(day||!past) && <div className={s.calendar}>
       <div>
         <strong>{calendar?'3 calendars checked · '+checked:'No calendar snapshot'}</strong>
         <p>{calendar?(stale?'Check again before relying on these times. ':'')+'Personal Gmail, work Gmail and Outlook. Times are a snapshot.':'Open time reflects only the blocks you add here.'}</p>
@@ -192,7 +193,7 @@ export default function PlanPanel(props:any) {
     {day && <a className={s.jump} href="#planner-agenda">Jump to agenda ↓</a>}
     {!day ? <div className={s.empty}>
       <div>
-        <h2>{past?'No plan for this date':weekend?'Plan an optional weekend day':'Start a day plan'}</h2>
+        <h2>{past?'No plan for this date':weekend?'Plan an optional weekend day':'Start with a blank plan'}</h2>
         {!past && <p>Start with dog care and breakfast. Keep lunch and a 5:45 PM wrap-up protected. Add fixed times or a calendar update, then draft work around them.</p>}
       </div>
       {!past && <div className={s.create}>
