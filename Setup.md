@@ -32,7 +32,15 @@ Expand Review materials to check the match, wording, claims and contact details.
 
 In Review, use Check questions on one job or check the stopped applications together. The public check sends no application materials or applicant details. It can reopen an earlier stop for questions or a changed posting. Confirmed and uncertain submissions remain excluded. Compare a changed title with the original posting before editing the role. The check does not change an approval or send an application.
 
-Open Review questions, choose or type answers and confirm them for each job. Remember for similar questions and Use matching answers are optional. Pay and written examples stay specific to each job. Responses stay in the current view and disappear when you leave. A recheck of the same form preserves answers for review and clears confirmation. Recheck after one hour. For consent, identity checks and unsupported controls, open the employer form and use the approved PDFs from Apply.
+Open Review questions to choose or type answers. Save all answers stores the valid filled fields, including suggestions, in the existing shared Supabase pipeline. Both members have access. You can also save across checked applications. Resolve conflicting responses before saving them together. Blank fields never delete a record. Use Saved answers to search or forget a record. Reuse in this view only keeps a temporary answer until you leave Review.
+
+On the next check, matching fields fill automatically before new suggestions are generated. Only marked common facts can carry over between jobs. Pay, motivation and other written responses stay with that exact posting and question. Confirm the answers separately for every form. A recheck clears confirmation. Recheck after one hour. For consent, identity checks and unsupported controls, open the employer form and use the approved PDFs from Apply.
+
+### Ask AI in Review
+
+Open Ask AI beside a question, résumé, cover letter or saved application text. Ask a question or request a revision and follow up in the same panel. Review the proposed wording and edit it before using it. A résumé edit changes just the selected line. Review in Materials opens a pending edit. Save it to create a new version, which needs approval again. Changing a screening answer clears that form’s confirmation. Saving answers never sends an application.
+
+A compatible browser runs the model on the device. The first request can require a model download. When unavailable, use the matching examples and manual editor. The assistant receives a posting excerpt, the current passage, up to four relevant examples and recent turns for this field. Chats stay in memory and are discarded when the panel closes. Pay and eligibility prompts are explanation-only. Personal and blocked fields stay on the employer site.
 
 ### Answer drafts
 
@@ -40,7 +48,7 @@ Use Answer profile in Review to load a career profile before or after checking t
 
 An available on-device language model can rank relevant examples. Otherwise Ascend matches the question to existing evidence locally. The model can select an example, never submit an application. Suggestions appear with their sources. Check the wording, especially skill levels. Work eligibility, sponsorship, salary and consent are left for you. A recheck preserves edits only when the job and question set still match. Suggestions already shown stay visible after disconnecting a profile until you leave Review.
 
-Only a separate Apply action sends confirmed answers along with the selected documents. The server checks the saved version, posting, destination, required fields and choices again before filling. The shared delivery record keeps a form fingerprint and answer count. It does not store these additional responses.
+Only a separate Apply action sends confirmed answers along with the selected documents. The server checks the saved version, posting, destination, required fields and choices again before filling. The shared delivery record keeps a form fingerprint and answer count. Only the separate save controls add answers to the workspace answer book.
 
 ## Browser applications
 

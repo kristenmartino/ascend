@@ -1,6 +1,7 @@
 import {draftAnswers} from './answer-drafts.mjs'
 import {reusableKey,reuseAnswers,screenTime} from './screening.mjs'
-import {useState,useRef,useEffect} from 'react'
+import {answerIndex,restoreAnswers,withAnswers} from './answer-memory.mjs'
+import {useState,useRef,useEffect,useMemo} from 'react'
 import {planForm,fieldNames,handoff,validCheck,assistedFillTask} from './assist.mjs'
 import s from './Workspace.module.css'
 import q from './DailyQueue.module.css'
@@ -40,7 +41,31 @@ export function FormAssist({job,route,check,inspect,disabled,running,eligible=fa
         {!approved&&!ok&&!copyState&&<p className={q.hint}>{job.status==='Approved'?'Open Apply for browser filling instructions.':'For help filling this form, choose Edit → Approve only, then open Apply.'}</p>}
   </div>
 }
-export function useFormChecks(data,checkForm,profile:any=null){
+export function useFormChecks(data,checkForm,profile:any=null,save=null){
+  const saved=useMemo(()=>answerIndex(data),[data.answerBook])
+  useEffect(()=>{
+    if(!saved.size)return
+    setReports(previous=>{
+      const next={...previous}
+      for(const job of data.jobs){
+        const id=key(job)
+        if(next[id]?.screen)next[id]=restoreAnswers(job,next[id],saved)
+      }
+      return next
+    })
+  },[saved])
+  async function persist(plan){
+    if(!save||!plan.changes.size)return false
+    const ok=await save(withAnswers(data,plan))
+    if(ok)rememberInTab({})
+    return ok
+  }
+  async function forget(id){
+    if(!save||!saved.has(id))return false
+    const ok=await save({...data,answerBook:data.answerBook.filter(item=>item.id!==id)})
+    if(ok)rememberInTab({})
+    return ok
+  }
   const [bank,rememberInTab]=useState<any>({})
   const [reports,setReports]=useState<any>({})
   const [reading,setReading]=useState('')
@@ -78,8 +103,9 @@ export function useFormChecks(data,checkForm,profile:any=null){
             const previous=reports[key(job)]
             const same=previous?.digest===info.digest
             value={...info,confirmed:false,answers:same?previous.answers:info.questions.map(()=>''),
-              origins:same?previous.origins:{},edited:same?previous.edited:{}}
+              origins:same?previous.origins:{},edited:same?previous.edited:{},restored:same?previous.restored:{}}
             if(!info.liveTitle&&!info.reason){
+              value=restoreAnswers(job,value,saved)
               value=await draftAnswers(job,value,source,(window as any).LanguageModel,signal).catch(()=>value)
             }
           }else if(onlyDrafts)continue
@@ -105,5 +131,5 @@ export function useFormChecks(data,checkForm,profile:any=null){
       update(job,{...next,origins,confirmed:false})
     }
   }
-  return {report,reading,inspect:checkForm?inspect:null,cancel:()=>active.current?.abort(),bank,remember,update,reuse}
+  return {report,reading,profile,saved,persist,forget,inspect:checkForm?inspect:null,cancel:()=>active.current?.abort(),bank,remember,update,reuse}
 }

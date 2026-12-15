@@ -1,3 +1,4 @@
+import {SavedAnswers} from './SavedAnswers'
 import {Questions} from './Questions'
 import {needsScreen,recoverable} from './screening.mjs'
 import {FormAssist,useFormChecks} from './FormAssist'
@@ -12,7 +13,7 @@ export default function ApplyPanel({job,profile,data,busy,dirty,applyNow,checkFo
   const locked=lockedRun(job)
   const direct=destination(job)
   const [email,change]=useState(()=>(locked&&run?.email)||data.applicationEmail||emailIn(profile?.contact)||emailIn(job.resume))
-  const forms=useFormChecks(data,checkForm,profile)
+  const forms=useFormChecks(data,checkForm,profile,save)
   const route=direct?null:browserPath(job)
   const check=forms.report(job)
   const screen=needsScreen(direct)
@@ -62,6 +63,7 @@ export default function ApplyPanel({job,profile,data,busy,dirty,applyNow,checkFo
       (route||screen)&&!locked?<p>{row?.issue||route?.text}</p>:<p>Use the approved files to finish on the employer site.</p>}
     {screen&&!locked&&(!run||run.state!=='manual'||recoverable(job))&&<>
       {target&&<p>{row.issue}</p>}
+      <SavedAnswers forms={forms} disabled={!!forms.reading||dirty||busy||sending}/>
       <Questions {...{row,forms}} disabled={!!forms.reading||dirty||busy||sending} inspect={()=>forms.inspect?.([job])}/>
     </>}
     {route&&!locked&&<FormAssist {...{job,route,check}} approved={!!docs} disabled={!!forms.reading||dirty||busy||sending}

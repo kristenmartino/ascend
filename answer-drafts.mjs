@@ -17,9 +17,9 @@ function contact(label,kind,source){
     if(link)return 'https://'+link[0]
   }
 }
-function relevant(job,profile,label,motivation){
+export function relevant(job,profile,label,motivation){
   const lines=(job.resume||'').split('\n').filter(s=>/^\s*[•-]\s+/.test(s))
-  const options=profile?profile.items.map(item=>({id:item.id,org:profile.jobs.find(j=>j.id===item.job)?.name||'',text:item.text})):
+  const options=profile?profile.items.map(item=>({id:item.id,limits:item.limits,org:profile.jobs.find(j=>j.id===item.job)?.name||'',text:item.text})):
     lines.map((s,i)=>({id:'Résumé '+(i+1),text:s.replace(/^\s*[•-]\s+/,''),org:''}))
   const query=words(motivation?job.title+' '+(job.description||'').slice(0,600):label)
   const anchor=words(job.title)
@@ -63,7 +63,7 @@ export async function draftAnswers(job,report,profile=null,model=null,signal=nul
   const url=publicPosting(job.url)?.url
   for(const [i,q] of report.questions.entries()){
     signal?.throwIfAborted()
-    if(q.personal||q.blocked||isPrivate(q.label)||report.edited?.[i]||(answers[i]&&!origins[i]))continue
+    if(q.personal||q.blocked||isPrivate(q.label)||report.restored?.[i]||report.edited?.[i]||(answers[i]&&!origins[i]))continue
     const label=norm(q.label)
     let value=contact(label,q.kind,source),origin=p?'Profile contact details':'Résumé contact details'
     const competence=q.kind==='combo'&&q.choices?.length&&/^(which (?:area )?best (?:reflects|describes) (?:your|how customer insight)|how would you describe your hands-on experience)/.test(label)
