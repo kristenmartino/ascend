@@ -13,7 +13,8 @@ const makeJob=i=>({id:'job'+i,company:'Example '+i,title:'BI Developer',sourceSc
 const raw=workspace({jobs:[1,2,3].map(makeJob)})
 const ids=raw.jobs.map(j=>j.id)
 const prepared=await prepareDay(raw,ids,profile,actor)
-const rows=prepared.jobs.map(j=>reviewRow(prepared,j,email))
+const screened={screen:true,questions:[],at:Date.now(),digest:'b'.repeat(64),answers:[]}
+const rows=prepared.jobs.map(j=>reviewRow(prepared,j,email,screened))
 const snap={actor,data:prepared,revision:10}
 function harness(outcomes=['confirmed','questions','uncertain']){
   let row=structuredClone(snap)
@@ -63,7 +64,7 @@ test('full posting retrieval matches the employer and flags fallback summaries',
   }})
   assert.deepEqual(next.jobs.map(j=>j.descriptionKind),['full','summary','summary'])
   assert.equal(next.dailyBatch.notes.length,2)
-  assert(!reviewRow(next,next.jobs[1],email).input)
+  assert(!reviewRow(next,next.jobs[1],email,screened).input)
   const controller=new AbortController()
   controller.abort()
   await assert.rejects(prepareDay(data,ids,profile,actor,{signal:controller.signal}))
@@ -85,7 +86,7 @@ test('an edited draft, address change or duplicate selection invalidates consent
   assert.throws(()=>checkSelection(prepared,[rows[0],rows[0]]))
   assert.throws(()=>checkSelection(prepared,[{...rows[0],input:{...rows[0].input,email:'other@example.org'}}]))
   for(const patch of [{url:'https://example.org/'},{priorFlag:'Review'},{dispatch:{state:'manual'}},{descriptionKind:'summary'}]){
-    assert(!reviewRow(prepared,{...job,...patch},email).input)
+    assert(!reviewRow(prepared,{...job,...patch},email,screened).input)
   }
 })
 test('only confirmed receipts count, other roles remain available for reconciliation',async()=>{
@@ -117,7 +118,7 @@ test('concurrent updates, network failures and revision races stop later request
 })
 test('a single existing approval is deliverable without generating another version',async()=>{
   const approved=saveJob(prepared,prepared.jobs[0],actor,'approve')
-  const row=reviewRow(approved,approved.jobs[0],email)
+  const row=reviewRow(approved,approved.jobs[0],email,screened)
   const result=reserve(approved,row.input,actor)
   assert.equal(result.data.jobs[0].versions.length,1)
   assert.equal(result.run.version,1)
@@ -126,7 +127,7 @@ test('document checks flag unsupported characters, placeholders and excessive le
   for(const [text,issue] of [['✈',/PDF/],['[insert title]',/placeholder/],['x'.repeat(30001),/Shorten/]]){
     const job=prepared.jobs[0]
     const edited=saveJob(prepared,{...job,resume:job.resume+'\n'+text},actor)
-    const row=reviewRow(edited,edited.jobs[0],email)
+    const row=reviewRow(edited,edited.jobs[0],email,screened)
     assert.match(row.issue,issue)
     assert.equal(row.input,null)
   }

@@ -26,7 +26,15 @@ From Today, choose Daily applications, or open Review. The suggested count divid
 
 Choose the private profile in this tab and click Prepare. Ascend checks supported public links for missing or summarized postings, matches profile evidence and builds a résumé and cover letter per new role. The workspace stores the resulting drafts, sources, review notes and set. The profile file stays in this tab. Preparation runs on request. Existing drafts and approvals stay intact. It does not search for new openings or send applications.
 
-Expand Review materials to check the match, wording, claims and contact details. Save any edits before selecting the revised version. The queue checks the posting, version, destination, possible prior applications, contact header, draft placeholders and PDF character support. Ready means the record passed these checks. Employers can still require additional steps.
+Expand Review materials to check the match, wording, claims and contact details. Save any edits before selecting the revised version. The queue checks the posting, version, destination, possible prior applications, contact header, draft placeholders and PDF character support. For Greenhouse and Lever, Ready also requires a current check of the public application form. A later step or verification can still require the employer site.
+
+### Required questions
+
+In Review, use Check questions on one job or check the stopped applications together. The public check sends no application materials or applicant details. It can reopen an earlier stop for questions or a changed posting. Confirmed and uncertain submissions remain excluded. Compare a changed title with the original posting before editing the role. The check does not change an approval or send an application.
+
+Open Review questions, choose or type answers and confirm them for each job. Remember for similar questions and Use matching answers are optional. Pay and written examples stay specific to each job. Responses stay in the current view and disappear when you leave. A recheck of the same form preserves answers for review and clears confirmation. Recheck after one hour. For consent, identity checks and unsupported controls, open the employer form and use the approved PDFs from Apply.
+
+Only a separate Apply action sends confirmed answers along with the selected documents. The server checks the saved version, posting, destination, required fields and choices again before filling. The shared delivery record keeps a form fingerprint and answer count. It does not store these additional responses.
 
 ## Browser applications
 

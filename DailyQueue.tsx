@@ -1,3 +1,5 @@
+import {Questions} from './Questions'
+import {recoverable} from './screening.mjs'
 import {FormAssist,useFormChecks} from './FormAssist'
 import {browserPath} from './assist.mjs'
 import {useEffect,useMemo,useRef,useState} from 'react'
@@ -28,6 +30,7 @@ export function SingleDelivery({job,data,profile,applyNow,busy,done}:any){
   const email=applicationAddress(data,profile,job)
   const row=useMemo(()=>reviewRow(data,job,email),[data,job,email])
   const active=useRef(false)
+  if(row.screen&&job.status!=='Approved')return <p className={s.notice}>Save changes, then check the live employer questions in Review before applying.</p>
   if(job.status==='Approved'||!row.input)return null
   async function start(){
     if(busy||active.current)return
@@ -48,13 +51,14 @@ export function SingleDelivery({job,data,profile,applyNow,busy,done}:any){
 
 function ReviewItem({row,checked,toggle,disabled,open,note,step,forms,inspect}:any){
   const {job,docs,version}=row
-  const status=receipt(job)
-  const issue=step?.error||reasons[step?.state]||reasons[job.dispatch?.reason]||(!isSubmitted(job)&&row.issue)
+  const status=row.screen&&recoverable(job)?'':receipt(job)
+  const issue=step?.error||reasons[step?.state]||(!isSubmitted(job)&&(status?reasons[job.dispatch?.reason]:row.issue))
+  const screening=!!row.screen&&!!version&&!status
   const reading=forms.reading===job.id
-  const checkable=!!row.route?.scan&&!row.check
+  const checkable=(screening||!!row.route?.scan)&&!row.check
   const pending=row.check?.reason
   const label=reading?'Checking…':step?.state==='running'?'Applying…':status||(row.input?'Ready':
-    !version?'Needs materials':pending==='consent'?'Review consent':pending==='login'?'Sign in':
+    !version?'Needs materials':screening?(row.check?.liveTitle?'Verify job':row.check?.blocked?'Finish on site':pending?'Recheck':row.check?.questions?.length?'Answers needed':!row.check?'Check questions':'Review draft'):pending==='consent'?'Review consent':pending==='login'?'Sign in':
     ['verification','questions','assessment','steps'].includes(pending)?'Your input':
     pending?'On site':row.target?'Review draft':row.route?.label||'On site')
   const caution=!!row.checks.length||!!note
@@ -70,6 +74,7 @@ function ReviewItem({row,checked,toggle,disabled,open,note,step,forms,inspect}:a
       {issue&&<p className={isSubmitted(job)?q.good:q.warn}>{issue}</p>}
       {note&&!isSubmitted(job)&&!row.input&&<p>{note}</p>}
       {row.input&&<div className={q.meta}><Destination row={row}/><span>{row.target.letter?'Résumé + cover letter':row.target.provider==='greenhouse'&&docs.coverLetter?'Résumé + letter if accepted':'Résumé only'}</span></div>}
+      {screening&&<Questions {...{row,forms,disabled}} inspect={()=>inspect([job])}/>}
       {row.route&&!status&&<FormAssist job={job} route={row.route} check={row.check} eligible={!!row.input}
         inspect={forms.inspect?()=>inspect([job]):null} disabled={disabled} running={reading}/>}
       {caution&&!isSubmitted(job)&&row.checks.length>0&&<div className={q.warn}>{row.checks.map((c,i)=><p key={i}>{c}</p>)}</div>}
@@ -119,7 +124,8 @@ export default function DailyQueue({data,actor,profile,setProfile,day,open,save,
   const checked=jobs.map(j=>forms.report(j))
   const reportKey=JSON.stringify(checked)
   const rows=useMemo(()=>jobs.map((j,i)=>reviewRow(data,j,email,checked[i])),[jobs,email,data,reportKey])
-  const scans=rows.filter(r=>r.route?.scan&&r.version&&!receipt(r.job)&&(!r.check||r.check.reason==='expired'))
+  const scans=rows.filter(r=>(r.route?.scan||r.screen)&&r.version&&(!receipt(r.job)||r.screen&&recoverable(r.job))&&(!r.check||r.check.reason==='expired'))
+  const retryChecks=scans.filter(r=>r.screen&&recoverable(r.job))
   const personal=rows.filter(r=>!r.input&&!receipt(r.job)&&!!r.route&&!scans.includes(r)&&!r.target&&r.version)
   async function inspect(jobs){
     if(working||running.current||!forms.inspect)return
@@ -131,6 +137,12 @@ export default function DailyQueue({data,actor,profile,setProfile,day,open,save,
     finally{prepare(false);running.current=false}
   }
   const ready=rows.filter(r=>r.input)
+  useEffect(()=>{
+    select(old=>{
+      const keep=old.filter(sig=>rows.some(r=>r.input&&r.signature===sig))
+      return old.length===keep.length?old:keep
+    })
+  },[rows])
   const chosen=ready.filter(r=>selected.includes(r.signature))
   const finished=jobs.filter(isSubmitted).length
   const notices=new Map((batch?.notes||[]).map(n=>[n.id,n.text]))
@@ -228,8 +240,9 @@ export default function DailyQueue({data,actor,profile,setProfile,day,open,save,
       {forms.inspect&&(scans.length>0||forms.reading)&&<div className={q.scan}>
         {forms.reading?<><p role="status">Checking {jobs.find(j=>j.id===forms.reading)?.company}… No application is being sent.</p>
           <button className={s.btn} onClick={forms.cancel}>Stop checks</button></>:
-          <><p>Inspect public forms without sharing your details. Available on-device AI can match field labels. Review the results before selecting a job.</p>
-          <button className={s.btn} disabled={working} onClick={()=>inspect(scans.map(r=>r.job))}>Check {scans.length} {scans.length===1?'form':'forms'}</button></>}
+          <><p>Check public forms without sending your details. Answer required questions and review the form before applying. Answers stay in this view until you leave.</p>
+          {retryChecks.length>0&&<button className={s.primary} disabled={working} onClick={()=>inspect(retryChecks.map(r=>r.job))}>Check {retryChecks.length} stopped {retryChecks.length===1?'application':'applications'}</button>}
+              {retryChecks.length!==scans.length&&<button className={s.btn} disabled={working} onClick={()=>inspect(scans.map(r=>r.job))}>Check {scans.length} {scans.length===1?'form':'forms'}</button>}</>}
       </div>}
       <div className={q.cards}>{rows.map(row=><ReviewItem key={row.job.id} {...{row,open,forms,inspect}} step={steps[row.job.id]} note={notices.get(row.job.id)}
         disabled={working||!applySelected} checked={!!row.input&&selected.includes(row.signature)}
@@ -242,8 +255,8 @@ export default function DailyQueue({data,actor,profile,setProfile,day,open,save,
             <button className={s.primary} disabled={!chosen.length||working||!validEmail(email)} onClick={send}>
               {chosen.length===1?sendLabel(chosen[0]):'Approve & apply to '+chosen.length}</button>}
         </div>
-        {chosen.length>0&&<div className={q.manifest}>{chosen.map(r=><p key={r.job.id}><b>{r.job.company}</b> · {r.job.title} · v{r.version} · <Destination row={r}/><br/><Copies row={r}/></p>)}</div>}
-        <p>{sending?'Keep this tab open. Each employer is processed once, in order.':'This sends your contact details and files to the selected employers and saves this email for future applications. Keep this tab open. Extra questions or verification may require a manual finish.'}</p></>:<p>Sign in to enable browser delivery.</p>}
+        {chosen.length>0&&<div className={q.manifest}>{chosen.map(r=><p key={r.job.id}><b>{r.job.company}</b> · {r.job.title} · v{r.version} · <Destination row={r}/><br/><Copies row={r}/>{r.check?.questions?.length>0&&<span> · {r.check.questions.length} confirmed answers</span>}</p>)}</div>}
+        <p>{sending?'Keep this tab open. Each employer is processed once, in order.':'This sends your contact details, confirmed answers and files to the selected employers and saves this email for future applications. Keep this tab open. Extra questions or verification may require a manual finish.'}</p></>:<p>Sign in to enable browser delivery.</p>}
       </div>
     </>}
   </section>
