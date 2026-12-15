@@ -1,3 +1,5 @@
+import {SortHeading,SortMenu} from './SortControls'
+import {applications,orderRows,applicationOrder,nextStep} from './table-order.mjs'
 import {useEffect,useMemo,useRef,useState} from 'react'
 import {safeUrl} from './workflow.mjs'
 import {joinCareer,insights,norm,outcomes,reason,nextRefresh,previewRecords,readMessages,refreshPeople,networkLink,planContact} from './career.mjs'
@@ -72,12 +74,14 @@ function Filter({label,value,change,options}:any){
   return <select aria-label={label} value={value||''} onChange={e=>change(e.target.value)}><option value="">{label}</option>
     {options.map(x=><option key={x}>{x}</option>)}</select>
 }
-function Paged({rows,headers,render,empty='No matches. Try a different filter.'}:any){
+function Paged({rows,headers,order,change,onPage,render,empty='No matches. Try a different filter.'}:any){
   const [page,setPage]=useState(0)
   const end=Math.max(0,Math.ceil(rows.length/25)-1),p=Math.min(page,end)
   const box=useRef<HTMLDivElement>(null)
-  function move(n){setPage(n);box.current.scrollTop=0;box.current.scrollIntoView({block:'nearest'})}
-  return <><div ref={box} className={s.scroll}><table><thead><tr>{headers.map(h=><th key={h}>{h}</th>)}</tr></thead>
+  useEffect(()=>{setPage(0);box.current.scrollTop=0},[order])
+  function move(n){setPage(n);onPage?.(rows[n*25]);box.current.scrollTop=0;box.current.scrollIntoView({block:'nearest'})}
+  return <><div ref={box} className={s.scroll}><table><thead><tr>{headers.map(h=>
+    <SortHeading key={h} table plain={h==='Private'} label={h} order={order} change={change}/>)}</tr></thead>
     <tbody>{rows.slice(p*25,p*25+25).map(render)}</tbody></table>{!rows.length&&<p className={s.empty}>{empty}</p>}</div>
     <div className={s.foot}><small>{rows.length?p*25+1+'–'+Math.min(p*25+25,rows.length)+' of '+num(rows.length):'0 results'}</small>
       <div className={s.row}><button className={s.link} disabled={!p} onClick={()=>move(p-1)}>Previous</button>
@@ -210,8 +214,10 @@ function Applications({hub,counts,data,open,go,toHub,focus,day,upload,say}:any){
     (!f.q||norm([x.company,x.title,x.location,x.recordId,x.family,x.note.notes].join(' ')).includes(norm(f.q))))
   const rank=x=>x.due?0:needs(x)?1:x.active?2:x.archived?4:3
   const recent=(a,b)=>(b.applied||'').localeCompare(a.applied||'')
-  rows.sort((a,b)=>f.order==='Company'?a.company.localeCompare(b.company):f.order==='Latest applied'?recent(a,b):
-    f.order==='Oldest applied'?(a.applied||'9999').localeCompare(b.applied||'9999'):rank(a)-rank(b)||recent(a,b))
+  const order=applicationOrder(f.order)
+  const change=order=>patch({order})
+  rows.sort((a,b)=>rank(a)-rank(b)||recent(a,b))
+  const ordered=orderRows(rows,order,applications)
   async function saveView(){
     try{
       const label=name.trim()
@@ -231,7 +237,7 @@ function Applications({hub,counts,data,open,go,toHub,focus,day,upload,say}:any){
       case 'Family':return x.family||'—'
       case 'Location':return x.location||'—'
       case 'Connections':return x.people.length?<button className={s.link} onClick={()=>contact(x)}>{x.people.length} {x.people.length===1?'profile':'profiles'}</button>:'—'
-      case 'Next step':return <button className={s.link} onClick={()=>x.due||x.archived?track(x.key):inspect(x)}>{x.due?'Follow up':x.finish?'Review employer form':needs(x)?'Review approval':x.archived?x.repeat?'Review repeat':'Check outcome':'Open role'}</button>
+      case 'Next step':return <button className={s.link} onClick={()=>x.due||x.archived?track(x.key):inspect(x)}>{nextStep(x)}</button>
     }
   }
   return <>
@@ -249,21 +255,21 @@ function Applications({hub,counts,data,open,go,toHub,focus,day,upload,say}:any){
         {[['stage','All stages','label'],['source','All sources','source'],['family','Role family','family']].map(([k,label,prop])=>
           <Filter key={k} label={label} value={f[k]} change={v=>patch({[k]:v})} options={unique(all.map(x=>x[prop]))}/>)}
         <Filter label="Applied month" value={f.month} change={month=>patch({month})} options={unique(all.map(x=>x.applied?.slice(0,7))).reverse()}/>
-        <Filter label="Priority" value={f.order} change={order=>patch({order})} options={['Latest applied','Oldest applied','Company']}/>
+        <SortMenu label="Sort applications" fields={['Company','Role',...f.cols]} defaults={[['','Priority']]} {...{order,change}}/>
         <button className={s.link} onClick={()=>show(true)}>Views & columns</button>
         <button className={s.link} onClick={()=>set(defaultView)}>Reset</button></div>
       {f.referrals&&<button className={s.btn} onClick={()=>patch({referrals:false})}>Referred only ×</button>}
       {f.excludeDuplicates&&<button className={s.btn} onClick={()=>patch({excludeDuplicates:false})}>Excluding duplicates ×</button>}
       {f.company&&<button className={s.btn} onClick={()=>patch({company:''})}>{f.company} ×</button>}
-      <Paged key={JSON.stringify(f)} rows={rows} headers={['Company / Role',...f.cols,'Private']} render={x=>
+      <Paged key={JSON.stringify({...f,order:undefined})} rows={ordered} {...{order,change}} headers={['Company / Role',...f.cols,'Private']} render={x=>
         <tr key={x.key}><td><button className={s.link} onClick={()=>inspect(x)}>{x.company}</button><small>{x.title}</small></td>
           {f.cols.map(k=><td key={k}>{field(x,k)}</td>)}<td><button className={s.btn} onClick={()=>track(x.key)}>Track</button></td></tr>}/>
     </section>
     <small>Matches use employer names. Review possible duplicates before excluding them in Track. Open a live role for materials and submission.</small>
     {id&&<Track {...{hub,day,finish}} close={()=>track('')} x={hub.byRole.get(id)}/>}
     {options&&<Modal title="Views & columns" close={()=>show(false)} busy={hub.saving}>
-      {views.length>0&&<div className={s.row}>{views.map(v=><button className={s.btn} key={v.name} onClick={()=>{set(v.f);show(false)}}>{v.name}</button>)}</div>}
-      <div className={s.fields}>{columns.map(k=><label key={k}><input type="checkbox" checked={f.cols.includes(k)} onChange={e=>patch({cols:e.target.checked?[...f.cols,k]:f.cols.filter(c=>c!==k)})}/> {k}</label>)}</div>
+      {views.length>0&&<div className={s.row}>{views.map(v=><button className={s.btn} key={v.name} onClick={()=>{const order=applicationOrder(v.f.order);set({...v.f,order:['Company','Role',...v.f.cols].includes(order.slice(1))?order:''});show(false)}}>{v.name}</button>)}</div>}
+      <div className={s.fields}>{columns.map(k=><label key={k}><input type="checkbox" checked={f.cols.includes(k)} onChange={e=>patch({cols:e.target.checked?[...f.cols,k]:f.cols.filter(c=>c!==k),order:!e.target.checked&&order.slice(1)===k?'':order})}/> {k}</label>)}</div>
       <label>Save these filters and columns<input placeholder="View name" maxLength={60} value={name} onChange={e=>rename(e.target.value)}/></label>
       <p>Reusing a name replaces that view. Your 20 most recent views are kept.</p>
       {error&&<p role="alert">{error}</p>}

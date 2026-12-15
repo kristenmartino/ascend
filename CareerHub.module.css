@@ -34,7 +34,7 @@
 .hub .bar .link{font-size:13px;padding:6px 2px}
 .hub .scroll{overflow:auto;max-height:72vh;scrollbar-color:#bfcec7 transparent}
 .hub table{width:100%;border-collapse:separate;border-spacing:0;font-size:13px;text-align:left}
-.hub th{background:#f2f5f2;position:sticky;top:0;padding:11px 10px;white-space:nowrap;z-index:1}
+.hub th{background:#f2f5f2;position:sticky;top:0;padding:3px 10px;white-space:nowrap;z-index:1}
 .hub td{vertical-align:middle;border-bottom:1px solid #e1e8e3;padding:14px 10px;min-width:78px;max-width:265px}
 .hub td:first-child{min-width:178px;width:27%}
 .hub td .btn{font-size:12px;min-height:32px;padding:6px 10px}
