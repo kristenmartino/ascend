@@ -134,3 +134,104 @@ test('archive joins private evidence by exact ID, preserves repeats and skips dr
   assert.equal(findSubmissions(rows,'Draft note').length,0)
   assert.equal(findSubmissions(rows,'','Unavailable').length,1)
 })
+
+test('one submitted pair keeps both private trails whichever side arrived first',async()=>{
+  const {archiveRows,findSubmissions}=await import('./archive.mjs')
+  const {orderRows,applications}=await import('./table-order.mjs')
+  const job={company:'Example',title:'Analyst',id:'R1',source:'RocketJob',appliedOn:'2026-05-03',status:'Applied',
+    versions:[{number:1,submittedAt:'2026-05-03',reportedResponses:'Manually submitted',resume:'Saved résumé'}]}
+  const history={key:'h:old',data:{company:'Example',title:'Analyst',recordId:'R1',source:' rocketjob ',applied:'2026-05-03',
+    portal:'Submitted',outcome:'Rejected',family:'Data',responseText:'Exported reply',resumeName:'example.pdf'}}
+  const entries=[history,{key:'n:h:old',data:{notes:'Import note',follow:'2026-05-10',reply:'2026-05-05',interview:true}},
+    {key:'n:reported:h:old',data:{text:'Before linkage'}},{key:'n:submission:h:old',data:{letterText:'Prior letter',responseText:'Recovered history'}},
+    {key:'n:submission:a:R1',data:{resumeText:'Tracker résumé',responseText:'Recovered tracker'}},
+    {key:'n:reported:a:R1',data:{text:'After linkage'}},{key:'n:a:R1',data:{notes:'Tracker note'}},
+    {key:'p:1',data:{name:'Alex',company:'Example',logs:[{role:'h:old',type:'Referral made',date:'2026-05-03'}]}}]
+  const original=structuredClone({job,entries})
+  const join=(records,jobs)=>joinCareer(records,jobs,{},'2026-05-15')
+  assert.equal(archiveRows(join(entries,[]))[0].reported,'Before linkage')
+  assert.equal(archiveRows(join([],[job]))[0].reported,'Manually submitted')
+  for(const records of [entries,entries.slice().reverse()]){
+    const hub=join(records,[job]),[x]=hub.roles
+    assert.equal(hub.roles.length,1)
+    assert.equal(hub.byRole.get('h:old'),hub.byRole.get('a:R1'))
+    assert.equal(hub.people[0].roles.length,1)
+    assert.equal(x.job,job)
+    assert.equal(x.label,'Rejected')
+    assert.equal(x.note.notes,'Tracker note')
+    assert.equal(x.historyNote.notes,'Import note')
+    assert.ok(x.referred&&!x.due&&!x.repeat) // rejected applications have no open reminder
+    assert.equal(x.follow,'2026-05-10')
+    const selected=hub.roles.filter(r=>r.family==='Data'&&r.applied.startsWith('2026-05')&&r.source==='RocketJob')
+    const m=insights(selected,hub.people)
+    assert.deepEqual([m.total,m.submitted,m.matched,m.known,m.interviews,m.referred,m.converted,m.archive,m.assessed,m.median],[1,1,1,1,1,1,1,1,1,2])
+    assert.equal(orderRows(selected,'-Applied',applications)[0].key,x.key)
+    const rows=archiveRows(hub)
+    assert.equal(rows.length,1)
+    for(const token of ['before linkage','after linkage','manually submitted','exported reply','prior letter','tracker résumé','example.pdf','recovered tracker','recovered history']){
+      assert.equal(findSubmissions(rows,token,'With answers','RocketJob')[0]?.key,'a:R1',token)
+    }
+    assert.equal(findSubmissions(rows,'Before linkage','Recorded').length,1)
+    assert.equal(findSubmissions(rows,'','Captured').length,0)
+    assert.equal(rows[0].answers,'')
+    assert.equal(rows[0].job,job)
+  }
+  assert.deepEqual({job,entries},original)
+  const other=join([],[job])
+  assert.equal(other.roles[0].history,undefined)
+  assert.equal(findSubmissions(archiveRows(other),'before linkage').length,0)
+})
+
+test('repeat attempts and source collisions stay separate. Conflicting IDs are reviewable',async()=>{
+  const {archiveRows}=await import('./archive.mjs')
+  const {orderRows,applications}=await import('./table-order.mjs')
+  const job={id:'id1',company:'One',title:'Analyst',source:'RocketJob',status:'Applied',appliedOn:'2026-04-10'}
+  const hist=(key,extra={})=>({key:'h:'+key,data:{company:'One',title:'Analyst',recordId:'id1',applied:'2026-04-10',source:'RocketJob',portal:'Submitted',...extra}})
+  const join=(rows,live=job)=>joinCareer(rows,[live],{},'2026-05-15')
+  const regular=join([hist(1),hist(2,{recordId:'id2',applied:'2026-04-12'}),hist(3,{source:'Example',applied:'2026-04-11'})])
+  assert.deepEqual(orderRows(regular.roles,'-Applied',applications).map(x=>x.key),['h:2','h:3','a:id1'])
+  assert.deepEqual(archiveRows(regular).map(x=>x.key),['h:2','h:3','a:id1'])
+  assert.equal(insights(regular.roles,[]).submitted,3)
+  assert.ok(regular.roles.every(r=>r.repeat&&!r.linkConflict))
+  for(const records of [[hist(1),hist(2)],[hist(1,{title:'Manager'})],[hist(1,{applied:'2026-04-13'})]]){
+    const hub=join(records)
+    assert.equal(hub.roles.length,records.length+1)
+    assert.ok(hub.roles.every(r=>r.linkConflict&&r.repeat))
+    assert.equal(archiveRows(hub).length,hub.roles.length)
+  }
+  for(const extra of [{source:'Other'},{recordId:''},{recordId:'ID1'}])assert.equal(join([hist(1,extra)]).roles.length,2)
+  assert.equal(join([hist(1,{source:'Direct'})],{...job,source:''}).roles.length,2)
+  const partial=join([hist(1),hist(2,{recordId:'draft',portal:'Not submitted'})],{...job,status:'Approved',appliedOn:''})
+  assert.equal(partial.roles.length,3)
+  assert.equal(insights(partial.roles,[]).submitted,1)
+  assert.equal(archiveRows(partial).length,1)
+})
+
+test('distinct submission references survive import and replay without stealing an old response',async()=>{
+  const {archiveRows,findSubmissions}=await import('./archive.mjs')
+  const file='Company,Title,Record ID,Submission ID,Applied Date,Status\nExample,Analyst,posting,first,4/2/2026,Submitted\nExample,Analyst,posting,second,5/2/2026,Submitted'
+  const records=previewRecords(file,'h').rows
+  assert.equal(records.length,2)
+  assert.equal(previewRecords(file,'h',records).duplicates,2)
+  records.push({key:'n:reported:h:first',data:{text:'Original submission only'}})
+  const job={id:'posting',status:'Applied',source:'RocketJob',company:'Example',title:'Analyst',appliedOn:'2026-05-02'}
+  const hub=joinCareer(records,[job],{},'2026-05-15')
+  assert.ok(hub.roles.every(x=>x.linkConflict))
+  assert.deepEqual(findSubmissions(archiveRows(hub),'original submission').map(x=>x.key),['h:first'])
+})
+
+test('confirmed fields stay distinct from private copies and linked follow-ups stay actionable',async()=>{
+  const {archiveRows,findSubmissions}=await import('./archive.mjs')
+  const job={id:'J',status:'Applied',source:'Example',company:'Example',title:'Analyst',appliedOn:'2026-05-02',
+    versions:[{submittedAt:'2026-05-02',dispatch:{state:'confirmed'},responses:[{question:'Tool',answer:'SQL'}]}]}
+  const records=[{key:'h:ref',data:{recordId:'J',source:'Example',applied:job.appliedOn,portal:'Submitted',outcome:'Not assessed',responseText:'Recovered copy'}},
+    {key:'n:h:ref',data:{duplicate:true,follow:'2026-05-03'}},{key:'n:reported:h:ref',data:{text:'Manual copy'}}]
+  const hub=joinCareer(records,[job],{},'2026-05-15')
+  assert.ok(hub.roles[0].due)
+  assert.equal(insights(hub.roles,[]).submitted,1)
+  const rows=archiveRows(hub)
+  assert.equal(rows[0].answers,'Tool\nSQL')
+  assert.equal(rows[0].recorded,'Recovered copy')
+  assert.equal(rows[0].reported,'Manual copy')
+  for(const category of ['Captured','Recovered','Recorded'])assert.equal(findSubmissions(rows,'',category).length,1)
+})

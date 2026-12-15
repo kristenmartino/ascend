@@ -108,7 +108,7 @@ export default function Network({hub,ui,day,focus,upload,toHub,say}:any){
   const [chosen,pick]=useState(focus?.person||''),[mode,show]=useState('')
   const {people,targets,roles,meta,next}=hub
   const matched=people.filter(p=>p.target)
-  const pastEmployers=people.filter(p=>p.roles.some(x=>x.archived))
+  const pastEmployers=people.filter(p=>p.roles.some(x=>x.archived||x.history))
   const companies=tab==='Companies',log=tab==='Outreach log'
   const [order,sort]=useState('')
   const change=value=>{sort(value);pick('')}
@@ -128,7 +128,7 @@ export default function Network({hub,ui,day,focus,upload,toHub,say}:any){
     if(mode==='add')switchTab('People')
     if(key)pick(key)
   }
-  const scopes={'Target 200':p=>p.target,'Active roles':p=>p.current.length,'Past applications':p=>p.roles.some(x=>x.archived),
+  const scopes={'Target 200':p=>p.target,'Active roles':p=>p.current.length,'Past applications':p=>p.roles.some(x=>x.archived||x.history),
     'With messages':p=>p.messages?.length,'With email':p=>p.email,'Due now':p=>p.due}
   const filtered=companies?[]:people.filter(p=>(!company||norm(company)===norm(p.company))&&(!strength||p.strength===strength)&&
     (!scope||scopes[scope](p))&&(!log||p.logs.length)&&(tab!=='Follow-ups'||p.follow)&&
