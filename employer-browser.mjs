@@ -1,4 +1,4 @@
-import {screenPage,fillScreen,questionControls} from './employer-questions.mjs'
+import {screenPage,fillScreen,questionControls,checkDropdowns} from './employer-questions.mjs'
 import {visitForm} from './form-browser.mjs'
 import {makePdf,filename} from './application-pdf.mjs'
 import {loadPosting} from './read-posting.mjs'
@@ -60,7 +60,7 @@ export function inspectForm(meta,values=null,verify=false){
   if(!meta.screened&&[...form.elements].some(el=>!known.has(el)&&!el.disabled&&el.type!=='hidden'&&
     (el.required||el.getAttribute('aria-required')==='true'||(visible(el)&&[...(el.labels||[])].some(x=>/\*\s*$/.test(x.innerText))))))return {reason:'questions'}
   if([...form.querySelectorAll('input[type=checkbox]:checked,input[type=radio]:checked')].some(el=>visible(el)&&
-    !(meta.screened&&el.type==='radio'&&meta.radioNames?.includes(el.name))))return {reason:'questions'}
+    !(meta.screened&&['radio','checkbox'].includes(el.type)&&meta.radioNames?.includes(el.name))))return {reason:'questions'}
   if(cover?.required&&!meta.withLetter)return {reason:'questions'}
   const letter=!!(meta.withLetter&&cover&&!cover.disabled)
   if(!values)return {letter}
@@ -118,7 +118,7 @@ export async function drive(page,meta,docs,beforeSubmit,guard=async()=>{}){
     const result=await fillScreen(page,meta,guard)
     if(!result.answers)return result
     answers=result.answers
-    view.radioNames=answers.fields.filter(q=>q.kind==='radio').map(q=>q.key)
+    view.radioNames=answers.fields.filter(q=>q.kind==='radio'||q.kind==='range').map(q=>q.key)
   }
   const filled=await inspect(values,false)
   if(filled.reason||filled.letter!==check.letter)return {reason:filled.reason||'changed'}
@@ -131,6 +131,7 @@ export async function drive(page,meta,docs,beforeSubmit,guard=async()=>{}){
   })
   if(answers){
     await guard()
+    if(!await checkDropdowns(page,answers))return {reason:'questions'}
     const verified=await page.evaluate(questionControls,meta.provider,'verify',answers)
     if(!verified?.ok)return {reason:verified?.reason||'questions'}
   }
@@ -171,7 +172,11 @@ async function runDirect(target,job,docs,guard){
     await page.setRequestInterception(true)
     page.on('request',req=>{
       const u=new URL(req.url())
-      const ok=u.protocol==='https:'&&!u.port&&!u.username&&!u.password&&(u.hostname===host||
+      // Greenhouse fetches a static JSON resource before
+      // hydrating its dropdowns. Restrict this exception to static assets.
+      const boardAsset=target.provider==='greenhouse'&&staticHosts.includes(u.hostname)&&u.hostname.startsWith('job-boards.cdn.')&&
+        req.method()==='GET'&&req.resourceType()==='fetch'&&/\.(?:m?js|css|json)$/i.test(u.pathname)
+      const ok=u.protocol==='https:'&&!u.port&&!u.username&&!u.password&&(u.hostname===host||boardAsset||
         (req.method()==='GET'&&staticHosts.includes(u.hostname)&&['script','stylesheet','font'].includes(req.resourceType()))||
         ['challenges.cloudflare.com','www.google.com','www.gstatic.com','hcaptcha.com','newassets.hcaptcha.com','js.hcaptcha.com','api.hcaptcha.com','www.recaptcha.net'].includes(u.hostname))
       const allowed=ok&&(docs||['GET','HEAD','OPTIONS'].includes(req.method()))
@@ -180,6 +185,9 @@ async function runDirect(target,job,docs,guard){
     const response=await page.goto(target.url,{waitUntil:'domcontentloaded',timeout:14000})
     if(!response?.ok())return {reason:'unavailable'}
     await page.waitForSelector(target.provider==='brooksource'?'#gform_8':'#application-form',{timeout:4500})
+    if(target.provider==='greenhouse'){
+      await page.waitForFunction(()=>document.readyState==='complete',{timeout:4000}).catch(()=>{})
+    }
     await wait(850)
     if(!docs){
       const meta={...target,title:mismatch||job.title,screened:true,withLetter:!!job.hasLetter}

@@ -11,11 +11,14 @@ export function Questions({row,forms,disabled,inspect}:any){
   if(!version||!target)return null
   const questions=check?.questions||[]
   const missing=questions.filter((f,i)=>!accepts(f,check.answers?.[i])).length
+  const drafts=Object.keys(check?.origins||{}).length
   const reused=Object.keys(forms.bank).length
   const change=(i,value)=>{
     const answers=[...check.answers]
     answers[i]=value
-    forms.update(job,{...check,answers,confirmed:false})
+    const origins={...check.origins}
+    delete origins[i]
+    forms.update(job,{...check,answers,origins,edited:{...check.edited,[i]:true},confirmed:false})
     tell('')
   }
   function confirm(){
@@ -34,6 +37,7 @@ export function Questions({row,forms,disabled,inspect}:any){
       <a className={s.link} target="_blank" rel="noopener noreferrer" href={target.url}>Open employer form ↗</a>
     </div>
     {check?.reason&&<p className={q.warn}>{formMessages[check.reason]||'Check the posting on the employer site.'}</p>}
+    {drafts>0&&!check.confirmed&&<div className={q.draftLine}>{drafts} suggested {drafts===1?'answer':'answers'} · Review before confirming</div>}
     {!!questions.length&&<details className={q.questions}>
       <summary>{check.confirmed?'Review confirmed answers':'Review questions'} · {questions.length-missing} of {questions.length} answered</summary>
       <p>Responses stay in this view until you apply or leave Review. Confirming does not send them. Some sites ask more questions after the first page.</p>
@@ -44,11 +48,12 @@ export function Questions({row,forms,disabled,inspect}:any){
         const remember=!!reusableKey(f)&&accepts(f,value)
         return <div className={q.entry} key={f.key+'-'+i}>
           <label><span>{i+1}. {f.label}</span>
-            {f.personal||f.blocked?<small>Complete this step on the employer site.</small>:
+            {f.personal||f.blocked?<small>{f.personal?'Personal choice or acknowledgement. Complete on the employer site.':f.problem||'Complete this step on the employer site.'}</small>:
               f.choices.length?<select {...common}><option value="">Choose an answer</option>{f.choices.map(c=><option key={c} value={c}>{c}</option>)}</select>:
-              f.kind==='textarea'?<textarea {...common} rows={4} maxLength={Math.min(f.limit,2500)}/>:
+              f.kind==='textarea'?<textarea {...common} rows={Math.min(10,Math.max(4,Math.ceil(value.length/72)+1))} maxLength={Math.min(f.limit,2500)}/>:
               <input type="text" {...common} maxLength={Math.min(f.limit,2500)} placeholder={f.kind==='city'?'City, State':''}/>}
           </label>
+          {check.origins?.[i]&&<span className={q.source}>Suggested · {check.origins[i]}</span>}
           {remember&&<button className={s.link} disabled={disabled||forms.bank[reusableKey(f)]===value}
             onClick={()=>forms.remember(f,value)}>{forms.bank[reusableKey(f)]===value?'Available to reuse':'Remember for similar questions'}</button>}
         </div>

@@ -102,3 +102,70 @@ test('recheck, answer and submit on private Greenhouse and Lever fixtures only',
     }
   }finally{await b.close()}
 })
+
+import {draftAnswers} from './answer-drafts.mjs'
+import {sampleProfile} from './sample-data.mjs'
+
+const essay={kind:'textarea',label:'Describe a Power BI reporting project.',choices:[]}
+const custom={company:role.company,url:role.url,match:essay.label,sources:['report'],text:'I built a Power BI report comparing sales with store targets.'}
+const sourceProfile={...sampleProfile,contact:role.resume.split('\n').slice(0,2).join('\n'),screeningDrafts:[custom]}
+const draftCheck=(questions)=>({screen:true,at:Date.now(),digest:'a'.repeat(64),questions,answers:questions.map(()=>'')})
+test('suggestions respect the posting, source, input and approval boundary',async()=>{
+  const input=draftCheck([essay,work,pay,{kind:'city',label:'Location (City)'},{kind:'textarea',label:'Describe your visa requirements.'},{...essay,personal:true}])
+  const draft=await draftAnswers(role,input,sourceProfile)
+  assert.deepEqual(draft.answers,[custom.text,'','','Orlando, FL','',''])
+  assert(!screenStatus(draft).proof)
+  assert.equal(input.answers[0],'')
+  const manual={...draft,answers:['My edit','','','','',''],edited:{0:true,3:true}}
+  const updated=await draftAnswers(role,manual,sourceProfile)
+  assert.equal(updated.answers[0],'My edit')
+  assert.equal(updated.answers[3],'')
+  for(const changed of [{company:'Other'},{url:role.url+'0'},{resume:'ANOTHER PERSON'}])
+    assert.notEqual((await draftAnswers({...role,...changed},input,sourceProfile)).answers[0],custom.text)
+  for(const stop of [{liveTitle:'Different'},{confirmed:true},{reason:'expired'}]){
+    const held={...input,...stop}
+    assert.equal(await draftAnswers(role,held,sourceProfile),held)
+  }
+})
+test('a skills menu requires an exact saved option and no consent or authorization is guessed',async()=>{
+  const skill={label:'Which best describes your reporting experience?',kind:'combo',choices:['Built reports','Viewed reports']}
+  const profile={...sourceProfile,screeningDrafts:[skill,work].map(q=>({...custom,match:q.label,text:q.choices[0]}))}
+  const check=draftCheck([skill,{...skill,choices:['Other']},work,{...skill,blocked:true}])
+  const next=await draftAnswers(role,check,profile)
+  assert.deepEqual(next.answers,['Built reports','','',''])
+  assert.equal(next.confirmed,false)
+})
+test('local model can rank evidence only, without candidate contacts or arbitrary generated claims',async()=>{
+  const label='Describe a SQL or Power BI reporting project.'
+  let seen=''
+  const model={availability:async()=>'available',create:async()=>({prompt:async x=>{seen=x;return 'I won an award'},destroy(){}})}
+  const draft=await draftAnswers(role,draftCheck([{...essay,label}]),sourceProfile,model)
+  assert(seen.includes('Power BI'))
+  assert(!seen.includes('alex@')&&!seen.includes('202.555'))
+  assert(!draft.answers[0].includes('award'))
+  assert.match(draft.answers[0],/SQL|Power BI/)
+  assert(!screenStatus(draft).proof)
+})
+test('hydrated menus require real keyboard events and four year choices form one field',{skip:!process.env.ASCEND_TEST_CHROME},async()=>{
+  const {default:puppeteer}=await import('puppeteer-core')
+  const {fillScreen,checkDropdowns,questionControls}=await import('./employer-questions.mjs')
+  const b=await puppeteer.launch({executablePath:process.env.ASCEND_TEST_CHROME,pipe:true,headless:true,args:process.env.ASCEND_TEST_SINGLE_PROCESS==='1'?['--no-sandbox','--single-process','--disable-gpu','--no-zygote']:['--disable-gpu']})
+  try{
+    const page=await b.newPage()
+    await page.setRequestInterception(true)
+    page.on('request',r=>void r.abort())
+    await page.setContent('<form id="application-form"><div class="select__control"><div class="select__single-value"></div><label>Reporting*<input id="knowledge" role="combobox" aria-required="true" aria-controls="items"></label></div><div id="items" hidden><div role="option">Built reports</div><div role="option">Viewed reports</div></div>'+
+      '<fieldset id="question_129[]"><legend>How many years of experience? *</legend>'+['0-1','1-3','3-5','5+'].map((s,i)=>'<label><input type="checkbox" name="question_129[]" required id="choice'+i+'">'+s+' yrs of experience</label>').join('')+'</fieldset></form>'+
+      '<script>knowledge.onkeydown=e=>{if(e.isTrusted)items.hidden=e.key!=="ArrowDown"};items.onclick=e=>{document.querySelector(".select__single-value").innerText=e.target.innerText;items.hidden=true};</script>')
+    const meta={url:'https://fixture.invalid/job',provider:'greenhouse',title:'Analyst'}
+    const scan=await screenPage(page,meta)
+    assert(!scan.blocked)
+    assert.deepEqual(scan.questions.map(q=>[q.kind,q.choices.length]),[['combo',2],['range',4]])
+    const screen=screenStatus({...scan,answers:['Built reports','1-3 yrs of experience'],confirmed:true}).proof
+    const filled=await fillScreen(page,{...meta,screen},async()=>{})
+    assert(filled.answers)
+    assert(await checkDropdowns(page,filled.answers))
+    assert((await page.evaluate(questionControls,'greenhouse','verify',filled.answers)).ok)
+    assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll('input:checked')].map(e=>e.id)),['choice1'])
+  }finally{await b.close()}
+})

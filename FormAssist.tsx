@@ -1,3 +1,4 @@
+import {draftAnswers} from './answer-drafts.mjs'
 import {reusableKey,reuseAnswers,screenTime} from './screening.mjs'
 import {useState,useRef,useEffect} from 'react'
 import {planForm,fieldNames,handoff,validCheck,assistedFillTask} from './assist.mjs'
@@ -39,7 +40,7 @@ export function FormAssist({job,route,check,inspect,disabled,running,eligible=fa
         {!approved&&!ok&&!copyState&&<p className={q.hint}>{job.status==='Approved'?'Open Apply for browser filling instructions.':'For help filling this form, choose Edit → Approve only, then open Apply.'}</p>}
   </div>
 }
-export function useFormChecks(data,checkForm){
+export function useFormChecks(data,checkForm,profile:any=null){
   const [bank,rememberInTab]=useState<any>({})
   const [reports,setReports]=useState<any>({})
   const [reading,setReading]=useState('')
@@ -61,7 +62,7 @@ export function useFormChecks(data,checkForm){
     if(value?.screen)return Date.now()-value.at>screenTime?{...value,reason:'expired',confirmed:false}:value
     return value&&!value.reason&&!validCheck(value)?{reason:'expired'}:value
   }
-  async function inspect(jobs){
+  async function inspect(jobs,onlyDrafts=false,source=profile){
     if(active.current||!checkForm)return
     const ctrl=new AbortController()
     active.current=ctrl
@@ -72,11 +73,17 @@ export function useFormChecks(data,checkForm){
         let value
         try{
           const signal=AbortSignal.any([ctrl.signal,AbortSignal.timeout(55000)])
-          const info=await checkForm(job.id,job.versions.at(-1).number,signal)
-          if(info.screen){
+          const info=onlyDrafts?report(job):await checkForm(job.id,job.versions.at(-1).number,signal)
+          if(info?.screen){
             const previous=reports[key(job)]
-            value={...info,confirmed:false,answers:previous?.digest===info.digest?previous.answers:info.questions.map(()=>'')}
-          }else value=await planForm(info,(window as any).LanguageModel,signal)
+            const same=previous?.digest===info.digest
+            value={...info,confirmed:false,answers:same?previous.answers:info.questions.map(()=>''),
+              origins:same?previous.origins:{},edited:same?previous.edited:{}}
+            if(!info.liveTitle&&!info.reason){
+              value=await draftAnswers(job,value,source,(window as any).LanguageModel,signal).catch(()=>value)
+            }
+          }else if(onlyDrafts)continue
+          else value=await planForm(info,(window as any).LanguageModel,signal)
         }catch{value={reason:'unavailable'}}
         if(ctrl.signal.aborted)break
         setReports(old=>({...old,[key(job)]:value}))
@@ -91,7 +98,12 @@ export function useFormChecks(data,checkForm){
   }
   function reuse(job){
     const old=report(job)
-    if(old?.screen)update(job,{...reuseAnswers(old,bank).report,confirmed:false})
+    if(old?.screen){
+      const next=reuseAnswers(old,bank).report
+      const origins={...old.origins}
+      next.answers.forEach((v,i)=>{if(v&&!old.answers[i])origins[i]='Reused at your request'})
+      update(job,{...next,origins,confirmed:false})
+    }
   }
   return {report,reading,inspect:checkForm?inspect:null,cancel:()=>active.current?.abort(),bank,remember,update,reuse}
 }
