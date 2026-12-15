@@ -123,7 +123,7 @@ export default function Tailor({job,profile,setProfile,useDraft,sample=false}:an
           {plan.other.filter(i=>!extra.includes(i.id)).map(i=><option key={i.id} value={i.id}>{byId(i.job)} · {i.text.slice(0,85)}…</option>)}
         </select></label>}
       </details>
-      <p>{mode==='match'?'Matches this job to your approved examples on this device and assembles a draft without generative AI.':status==='available'?'Your browser writes the summary and letter on this device. Experience bullets retain their approved wording.':'This will download the browser’s AI model, which can take several GB. Choose Evidence match to skip the download.'}</p>
+      <p>{mode==='match'?'Matches this job to your approved examples on this device and assembles a draft without generative AI.':status==='available'?'On this device, AI prioritizes résumé examples and skills, selects two examples for your letter and writes a proposed first step for the role. Your past work stays in your own wording.':'This will download the browser’s AI model, which can take several GB. Choose Evidence match to skip the download.'}</p>
       <div className={s.generate}>
         <button className={s.primary} disabled={working||count<2} onClick={generate}>{working?'Generating…':result?'Generate again':'Generate application'}</button>
         {working&&<button className={s.btn} onClick={()=>{stop.current?.abort();stop.current=null;update('')}}>Stop</button>}

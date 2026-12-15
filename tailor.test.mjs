@@ -6,9 +6,7 @@ import {workspace,saveJob,blankJob,isSubmitted,weekCount} from './workflow.mjs'
 const [job,second]=sampleJobs
 const plan=planDraft(p,job)
 const input=writingInput(job,plan)
-const result={summary:{text:'Reporting analyst who builds Power BI reports and helps managers investigate sales.',refs:['report']},
- paragraphs:[{text:'I built Power BI reports that helped store managers investigate returns.',refs:['report']},
- {text:'I used SQL to trace discrepancies in sales reports back to warehouse records.',refs:['accuracy']}],review:['Which team reviews the reports?']}
+const result={lead:'report',support:'accuracy',approach:'I would compare weekly returns with warehouse records and review discrepancies with store managers before publishing the dashboard.'}
 test('uses only valid profile objects with linked, unique evidence',()=>{
  assert.equal(checkProfile(p),p)
  for(const x of [null,[],{}, {...p,items:[...p.items,p.items[0]]},{...p,jobs:[p.jobs[0]]}])assert.throws(()=>checkProfile(x))
@@ -31,12 +29,34 @@ test('excludes identity, notes, contacts, application history and prior material
  const prompt=JSON.stringify(writingInput({...job,notes:'PRIVATE',resume:'PRIVATE',answers:'PRIVATE',versions:['PRIVATE'],description:job.description+' mail a@example.com, phone 555.123.1234 or https://example.org'},plan))
  assert(!/PRIVATE|Taylor|example\.org|@|555|example\.com|Example Retail/.test(prompt))
 })
-test('rejects unknown citations, invented numbers, unsupported tools and ungrounded AI text',()=>{
+test('rejects unknown or repeated IDs and disallows new historical claims',()=>{
  assert.deepEqual(validateProse(result,input),result)
- for(const patch of [{refs:['unknown']},{refs:[]},{text:'Grew sales by 75 percent across all store locations.'},{text:'Developed sales reports with Tableau for retail teams.'},{text:'Developed modern optimized solutions for successful outcomes.'}]){
-  assert.throws(()=>validateProse({...result,summary:{...result.summary,...patch}},input))
+ for(const patch of [{lead:'unknown'},{support:'report'},{summary:'Experienced VP of sales'},{paragraphs:[]}]){
+   assert.throws(()=>validateProse({...result,...patch},input))
  }
- assert.throws(()=>validateProse({...result,paragraphs:[]},input))
+ for(const approach of [
+   'Store leadership lacks immediate insights into performance deviations.',
+   'A recent analysis revealed sales numbers falling short of targets.',
+   'I would use Tableau to investigate current returns with the reporting team.',
+   'I would address returns with the reporting team by making a 75% improvement.',
+   'I would optimize modern business outcomes through creative collaboration across the organization.',
+   'I would review weekly returns with store managers before publishing a report [report, accuracy].',
+   'I would compare weekly returns with store managers. I previously led this program.',
+   'I would share my past sales results with the team before launch.',
+   'I would compare the sales reports we had already delivered to stores.'
+ ])assert.throws(()=>validateProse({...result,approach},input),approach)
+})
+test('AI prioritizes existing résumé evidence and only writes a proposed action',()=>{
+ const draft=compose(p,job,plan,{...result,lead:'accuracy',support:'report'},'On-device AI')
+ assert(draft.resume.indexOf(p.items[1].text)<draft.resume.indexOf(p.items[0].text))
+ assert(draft.resume.includes(plan.family.theme))
+ assert(!draft.resume.includes('I would'))
+ assert(draft.coverLetter.includes('I used SQL'))
+ assert(draft.coverLetter.includes('I also built Power BI'))
+ assert(draft.coverLetter.includes(result.approach))
+ assert(!draft.coverLetter.includes('[accuracy]'))
+ assert.throws(()=>compose(p,job,plan,{...result,approach:'I invented a sales result.'},'On-device AI'))
+ assert.deepEqual(draft.trace.letter,[['accuracy'],['report'],[]])
 })
 test('model adapter validates structured writing and releases the session on failure and success',async()=>{
  let released=0
@@ -58,7 +78,7 @@ test('draft records evidence on its own version, preserves answers and clears ea
  assert.equal(j.versions[0].resume,'Original')
  assert.equal(j.versions[0].approvedBy,'a')
  assert.equal(j.versions[1].approvedBy,undefined)
- assert.deepEqual(j.versions[1].tailoring.summary,['report'])
+ assert.deepEqual(j.versions[1].tailoring.letter[0],['report'])
  assert(!isSubmitted(j));assert.equal(weekCount(next.jobs),0)
  assert.throws(()=>saveJob(next,j,'b','submit'))
 })
