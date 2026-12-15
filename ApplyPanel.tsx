@@ -55,6 +55,10 @@ export default function ApplyPanel({readPosting,job,profile,data,busy,dirty,appl
     <div className={s.eyebrow}>Approved · Version {job.versions.at(-1)?.number}</div>
     <h3>{job.company} · {job.title}</h3>
     {run&&!(screen&&recoverable(job))&&['manual','uncertain','running'].includes(run.state)&&<p className={s.caution} role="status">{run.state==='running'&&oldEnough?reasons.uncertain:reasons[run.reason||run.state]}</p>}
+    {locked&&applyNow&&<button className={s.btn} disabled={busy||dirty} onClick={async()=>{
+      const result=await applyNow({intent:'sync-receipt',id:job.id,runId:run.id})
+      if(result)done(reasons[result]||reasons.uncertain,result==='confirmed'?'Pipeline':'Today')
+    }}>Sync receipt</button>}
     {locked&&oldEnough&&<>
       <label className={s.confirm}><input type="checkbox" disabled={busy} checked={checked} onChange={e=>confirm(e.target.checked)}/>I verified that this application was not received.</label>
       <button className={s.btn} disabled={!checked||busy} onClick={unlock}>Clear submission hold</button>

@@ -1,3 +1,4 @@
+import {memoryLog} from './mock-journal.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {browserPath,validateMap,planForm,validCheck,assistedTarget,handoff,assistedFillTask} from './assist.mjs'
@@ -78,7 +79,7 @@ test('checking does not grant approval and cannot bypass the usual version and p
 })
 test('the fallback uses the same reservation, submission outcome and duplicate safeguards',async()=>{
   let snapshot={actor,revision:4,data:structuredClone(data)},calls=0
-  const store={read:async()=>structuredClone(snapshot),write:async(revision,data)=>{
+  const store={log:memoryLog(),read:async()=>structuredClone(snapshot),write:async(revision,data)=>{
     if(snapshot.revision!==revision)return false
     snapshot={actor,revision:revision+1,data}
     return true
