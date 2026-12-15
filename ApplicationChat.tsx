@@ -1,3 +1,4 @@
+import {sections} from './resume-sections.mjs'
 import {useEffect,useRef,useState} from 'react'
 import {chat,documents,matchingProfile,screeningContext,stageChanges} from './application-chat.mjs'
 import {languageOptions,checkProfile} from './tailor.mjs'
@@ -82,10 +83,11 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
         {t.changes.map(x=><p key={x.id}>{x.decision} · {x.after}</p>)}</div></details>)}
       {last&&<div className={c.reply} aria-live="polite"><b>{last.request}</b>{last.feedback}
         <p><small>{last.partial?'Full posting unavailable. Check the original listing.':'Full posting'}{last.sectioned?' · Reviewed in sections using summarized evidence.':''}</small></p>
+        {last.issues?.map(issue=><p key={issue}>{issue}</p>)}
         {!!last.skipped&&<p>{last.skipped} unsupported edits omitted. Ask for another revision.</p>}</div>}
       {last?.changes.length>0&&(stale?<p>Application context changed. Ask again to revise the current draft.</p>:<>
         {last.changes.map((x,i)=><div className={c.history} key={x.id}>
-          <div className={c.bar}><b>{x.field==='resume'?'Résumé':'Cover letter'} · {x.id}</b><small>{x.decision}</small></div>
+          <div className={c.bar}><b>{x.section?sections[x.section].label:'Cover letter'} · {x.id}</b><small>{x.decision}</small></div>
           <p>{x.why}</p><small>Before</small><div className={c.excerpt}>{x.before}</div>
           <label>After<textarea rows={3} value={x.after} maxLength={3500} disabled={working||disabled}
             onChange={e=>update(i,{after:e.target.value,decision:'pending'})}/></label>
