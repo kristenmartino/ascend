@@ -12,7 +12,7 @@ const role={...blankJob(),company:'Example',title:'Analyst',url:'https://job-boa
  coverLetter:'Dear team,\n\nI would be glad to speak with you.\n\nBest,\nAlex Taylor\nbefore@example.org'}
 const data=saveJob(workspace(),role,'Approver','approve'),job=data.jobs[0]
 const actor='signed-in@example.org'
-const input={id:job.id,revision:10,version:1,email:'applicant@example.org',intent:'apply-now',destination:role.url}
+const input={screen:{digest:'a'.repeat(64),at:Date.now(),answers:[]},id:job.id,revision:10,version:1,email:'applicant@example.org',intent:'apply-now',destination:role.url}
 function memory(){
   let row={revision:10,data:structuredClone(data)}
   return {async read(){return structuredClone(row)},async write(rev,data){

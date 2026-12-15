@@ -1,3 +1,4 @@
+import {needsScreen,screenStatus,recoverable} from './screening.mjs'
 import {browserPath,assistedTarget,formMessages,validCheck} from './assist.mjs'
 // The planner and the application queue use the same Eastern workday.
 import {today,weekCount,scoreJob,saveJob,isSubmitted} from './workflow.mjs'
@@ -17,14 +18,14 @@ export function hasDraft(job){
 export function candidates(data,now=Date.now()){
   const prior=new Set(),names=new Set(),seen=new Set()
   for(const j of data.jobs){
-    if(isSubmitted(j)||j.dispatch?.state==='manual'||lockedRun(j)){
+    if(isSubmitted(j)||j.dispatch?.state==='manual'&&!recoverable(j)||lockedRun(j)){
       const url=destination(j)?.url
       if(url)prior.add(url)
     }
   }
   const tier=j=>j.status==='Approved'?0:hasDraft(j)?1:2
   return data.jobs.filter(j=>['Approved','Preparing','Saved'].includes(j.status)&&!isSubmitted(j)&&!lockedRun(j)&&
-    !j.historyDuplicate&&j.dispatch?.state!=='manual'&&j.dispatch?.state!=='confirmed'&&j.company?.trim()&&j.title?.trim()&&
+    !j.historyDuplicate&&(j.dispatch?.state!=='manual'||recoverable(j)&&needsScreen(destination(j)))&&j.dispatch?.state!=='confirmed'&&j.company?.trim()&&j.title?.trim()&&
     !(j.postingInfo?.validThrough&&Date.parse(j.postingInfo.validThrough)<now))
     .map(j=>({job:j,score:scoreJob(j,data.weights).score,target:destination(j)}))
     .sort((a,b)=>tier(a.job)-tier(b.job)||String(a.job.priority||'Z').localeCompare(String(b.job.priority||'Z'),'en',{numeric:true})||
@@ -89,16 +90,20 @@ export function reviewRow(data,job,email,check=null){
   const target=direct||assistedTarget(job,check)
   const version=job.versions?.at(-1)?.number
   const state=job.dispatch?.state
-  const row={job,target,route,check,version,checks:job.tailoring?.checks||[],issue:'',docs:null,input:null,signature:''}
+  const screen=needsScreen(direct)
+  const row={job,target,route,check,version,screen,checks:job.tailoring?.checks||[],issue:'',docs:null,input:null,signature:''}
   if(isSubmitted(job))return {...row,issue:'Already submitted.'}
-  if(lockedRun(job)||state==='manual')return {...row,issue:'Check the previous attempt in Apply.'}
+  if(lockedRun(job)||state==='manual'&&!(screen&&recoverable(job)))return {...row,issue:'Check the previous attempt in Apply.'}
   if(!target){
     const issue=check?.reason?formMessages[check.reason]:check&&!validCheck(check)?formMessages.expired:route?.text
     return {...row,issue:issue||'Finish on the employer site.'}
   }
+  const result=screen?screenStatus(check):null
+  if(screen&&!result.proof)return {...row,issue:result.issue}
   try{
-    const checked=reviewDelivery(data,job,email,version,'preview',check)
-    const input={id:job.id,version,destination:target.url,email,intent:'apply-now',approval:'approve-and-apply',...(target.assist?{assist:target.assist}:{})}
+    const checked=reviewDelivery(data,job,email,version,'preview',screen?{proof:result.proof}:check)
+    const input={id:job.id,version,destination:target.url,email,intent:'apply-now',approval:'approve-and-apply',...(screen?{screen:result.proof}:{}),...(target.assist?{assist:target.assist}:{})}
+    if(new TextEncoder().encode(JSON.stringify(input)).length>3970)return {...row,issue:'Use the employer form for these longer responses.'}
     return {...row,docs:checked.docs,input,signature:JSON.stringify([input,checked.docs,job.answers,job.status,job.description,job.updatedAt])}
   }catch(e){return {...row,issue:e.message}}
 }

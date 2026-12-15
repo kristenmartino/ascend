@@ -1,3 +1,4 @@
+import {screenPage,fillScreen,questionControls} from './employer-questions.mjs'
 import {visitForm} from './form-browser.mjs'
 import {makePdf,filename} from './application-pdf.mjs'
 import {loadPosting} from './read-posting.mjs'
@@ -33,7 +34,7 @@ export function inspectForm(meta,values=null,verify=false){
     if(!document.body.innerText.includes(meta.number)||![...document.querySelectorAll('h3')].some(h=>norm(h.innerText)===norm(meta.title))||form.method!=='post')return {reason:'changed'}
   }else{
     const heading=document.querySelector(lever?'h2':'h1')
-    if(!heading||norm(heading.innerText)!==norm(meta.title))return {reason:'changed'}
+    if(!heading||norm(heading.innerText)!==norm(meta.title))return {reason:'changed',liveTitle:heading?.innerText?.trim().slice(0,300)}
   }
   const text=form.innerText
   if(/already applied|already submitted|application (is )?closed|no longer accepting/i.test(text))return {reason:'changed'}
@@ -56,9 +57,10 @@ export function inspectForm(meta,values=null,verify=false){
     if(!input||!visible(input)||input.disabled||input.readOnly||!['tel','email','text'].includes(input.type)||input.form!==form)return {reason:'changed'}
     known.add(input)
   }
-  if([...form.elements].some(el=>!known.has(el)&&!el.disabled&&el.type!=='hidden'&&
+  if(!meta.screened&&[...form.elements].some(el=>!known.has(el)&&!el.disabled&&el.type!=='hidden'&&
     (el.required||el.getAttribute('aria-required')==='true'||(visible(el)&&[...(el.labels||[])].some(x=>/\*\s*$/.test(x.innerText))))))return {reason:'questions'}
-  if([...form.querySelectorAll('input[type=checkbox]:checked,input[type=radio]:checked')].some(visible))return {reason:'questions'}
+  if([...form.querySelectorAll('input[type=checkbox]:checked,input[type=radio]:checked')].some(el=>visible(el)&&
+    !(meta.screened&&el.type==='radio'&&meta.radioNames?.includes(el.name))))return {reason:'questions'}
   if(cover?.required&&!meta.withLetter)return {reason:'questions'}
   const letter=!!(meta.withLetter&&cover&&!cover.disabled)
   if(!values)return {letter}
@@ -100,14 +102,23 @@ export function receiptOnPage(provider){
   return /thank you for (?:applying|your application|submitting your (?:résumé|resume|application))|application (?:has been |was )?(?:successfully )?(?:received|submitted)|we(?: have|.ve)? received your (?:application|resume|résumé)/i.test(root.innerText)
 }
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
-export async function drive(page,meta,docs,beforeSubmit){
-  const inspect=(values,verify)=>page.evaluate(inspectForm,meta,values,verify)
+export async function drive(page,meta,docs,beforeSubmit,guard=async()=>{}){
+  const {screen,...view}=meta
+  if(screen)view.screened=true
+  const inspect=(values,verify)=>page.evaluate(inspectForm,view,values,verify)
   const check=await inspect()
   if(check.reason)return check
   const values={first:docs.first,last:docs.last,name:docs.first+' '+docs.last,email:docs.email,phone:docs.phone}
   for(const key of check.letter?['resume','coverLetter']:['resume']){
     const bytes=await makePdf(docs,key)
     values[key]={name:filename(docs,key),size:bytes.length,data:Buffer.from(bytes).toString('base64')}
+  }
+  let answers
+  if(screen){
+    const result=await fillScreen(page,meta,guard)
+    if(!result.answers)return result
+    answers=result.answers
+    view.radioNames=answers.fields.filter(q=>q.kind==='radio').map(q=>q.key)
   }
   const filled=await inspect(values,false)
   if(filled.reason||filled.letter!==check.letter)return {reason:filled.reason||'changed'}
@@ -118,6 +129,11 @@ export async function drive(page,meta,docs,beforeSubmit){
     if(r.method()==='POST'&&response.status()>=200&&response.status()<400&&
       new URL(response.url()).origin===new URL(meta.url).origin)accepted=true
   })
+  if(answers){
+    await guard()
+    const verified=await page.evaluate(questionControls,meta.provider,'verify',answers)
+    if(!verified?.ok)return {reason:verified?.reason||'questions'}
+  }
   await beforeSubmit()
   const click=await inspect(values,true)
   if(click.reason)return click
@@ -129,13 +145,23 @@ export async function drive(page,meta,docs,beforeSubmit){
   return {reason:'uncertain',letter:filled.letter}
 }
 
+export async function inspectDirect(target,job){
+  return runDirect(target,job,null,null)
+}
 export async function submitApplication({target,docs},guard){
   if(target.assist)return visitForm(launchBrowser,target,{company:docs.company,title:docs.title,reqId:target.reqId},docs,guard)
+  return runDirect(target,docs,docs,guard)
+}
+async function runDirect(target,job,docs,guard){
   let browser,attempted=false
   try{
+    let mismatch=''
     if(target.provider!=='brooksource'){
       const record=await loadPosting(target.url)
-      if(!fitsJob({...docs,url:target.url},record))return {reason:'changed'}
+      if(!fitsJob({...job,url:target.url},record)){
+        if(docs||!fitsJob({...job,title:record.title,url:target.url},record))return {reason:'changed'}
+        mismatch=record.title
+      }
     }
     browser=await launchBrowser()
     const page=await browser.newPage()
@@ -148,16 +174,26 @@ export async function submitApplication({target,docs},guard){
       const ok=u.protocol==='https:'&&!u.port&&!u.username&&!u.password&&(u.hostname===host||
         (req.method()==='GET'&&staticHosts.includes(u.hostname)&&['script','stylesheet','font'].includes(req.resourceType()))||
         ['challenges.cloudflare.com','www.google.com','www.gstatic.com','hcaptcha.com','newassets.hcaptcha.com','js.hcaptcha.com','api.hcaptcha.com','www.recaptcha.net'].includes(u.hostname))
-      void (ok?req.continue():req.abort()).catch(()=>{})
+      const allowed=ok&&(docs||['GET','HEAD','OPTIONS'].includes(req.method()))
+      void (allowed?req.continue():req.abort()).catch(()=>{})
     })
     const response=await page.goto(target.url,{waitUntil:'domcontentloaded',timeout:14000})
     if(!response?.ok())return {reason:'unavailable'}
     await page.waitForSelector(target.provider==='brooksource'?'#gform_8':'#application-form',{timeout:4500})
     await wait(850)
+    if(!docs){
+      const meta={...target,title:mismatch||job.title,screened:true,withLetter:!!job.hasLetter}
+      const checked=await page.evaluate(inspectForm,meta)
+      if(checked.liveTitle)mismatch=checked.liveTitle
+      if(checked.reason&&!mismatch)return {reason:checked.reason}
+      const report=await screenPage(page,meta)
+      if(mismatch)return {...report,blocked:'Live title differs from the saved role. Verify the posting in Role first.',liveTitle:mismatch}
+      return report
+    }
     return await drive(page,{...target,title:docs.title,withLetter:!!docs.coverLetter},docs,async()=>{
-      await guard()
+      if(!target.screen)await guard()
       attempted=true
-    })
+    },guard)
   }catch{return {reason:attempted?'uncertain':'unavailable'}}
   finally{await browser?.close().catch(()=>{})}
 }

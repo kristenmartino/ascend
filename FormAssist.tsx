@@ -1,3 +1,4 @@
+import {reusableKey,reuseAnswers,screenTime} from './screening.mjs'
 import {useState,useRef,useEffect} from 'react'
 import {planForm,fieldNames,handoff,validCheck,assistedFillTask} from './assist.mjs'
 import s from './Workspace.module.css'
@@ -39,24 +40,25 @@ export function FormAssist({job,route,check,inspect,disabled,running,eligible=fa
   </div>
 }
 export function useFormChecks(data,checkForm){
+  const [bank,rememberInTab]=useState<any>({})
   const [reports,setReports]=useState<any>({})
   const [reading,setReading]=useState('')
   const active=useRef<AbortController|null>(null)
   const [,refresh]=useState(0)
   useEffect(()=>{
-    if(!Object.values(reports).some(valid=>validCheck(valid)))return
+    if(!Object.keys(reports).length)return
     const timer=setInterval(()=>refresh(n=>n+1),15000)
     return ()=>clearInterval(timer)
   },[reports])
   useEffect(()=>{
-    setReports({})
     return ()=>active.current?.abort()
   },[data])
   function key(job){
-    return JSON.stringify([job.id,job.versions?.at(-1)?.number,job.url,job.title,job.company])
+    return JSON.stringify([job.id,job.versions?.at(-1)?.number,job.url,job.title,job.company,job.dispatch?.id,job.updatedAt])
   }
   function report(job){
     const value=reports[key(job)]
+    if(value?.screen)return Date.now()-value.at>screenTime?{...value,reason:'expired',confirmed:false}:value
     return value&&!value.reason&&!validCheck(value)?{reason:'expired'}:value
   }
   async function inspect(jobs){
@@ -71,7 +73,10 @@ export function useFormChecks(data,checkForm){
         try{
           const signal=AbortSignal.any([ctrl.signal,AbortSignal.timeout(55000)])
           const info=await checkForm(job.id,job.versions.at(-1).number,signal)
-          value=await planForm(info,(window as any).LanguageModel,signal)
+          if(info.screen){
+            const previous=reports[key(job)]
+            value={...info,confirmed:false,answers:previous?.digest===info.digest?previous.answers:info.questions.map(()=>'')}
+          }else value=await planForm(info,(window as any).LanguageModel,signal)
         }catch{value={reason:'unavailable'}}
         if(ctrl.signal.aborted)break
         setReports(old=>({...old,[key(job)]:value}))
@@ -79,5 +84,14 @@ export function useFormChecks(data,checkForm){
       }
     }finally{active.current=null;setReading('')}
   }
-  return {report,reading,inspect:checkForm?inspect:null,cancel:()=>active.current?.abort()}
+  function update(job,value){setReports(old=>({...old,[key(job)]:value}))}
+  function remember(field,value){
+    const id=reusableKey(field)
+    if(id)rememberInTab(old=>({...old,[id]:value}))
+  }
+  function reuse(job){
+    const old=report(job)
+    if(old?.screen)update(job,{...reuseAnswers(old,bank).report,confirmed:false})
+  }
+  return {report,reading,inspect:checkForm?inspect:null,cancel:()=>active.current?.abort(),bank,remember,update,reuse}
 }

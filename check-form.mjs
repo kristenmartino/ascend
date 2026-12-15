@@ -1,22 +1,29 @@
+import {needsScreen,recoverable} from './screening.mjs'
 import {browserPath} from './assist.mjs'
 import {workspaceStore} from './application-service.mjs'
 import {destination,lockedRun} from './delivery.mjs'
 import {isSubmitted} from './workflow.mjs'
 import {visitForm} from './form-browser.mjs'
-import {launchBrowser} from './employer-browser.mjs'
+import {launchBrowser,inspectDirect} from './employer-browser.mjs'
 
 // Inspection is a read-only capability. The browser never receives the
 // workspace record, actor, session, saved answers or application documents.
-export async function inspectJob(store,input,visit=visitForm){
+export async function inspectJob(store,input,visit=visitForm,directVisit=inspectDirect){
   if(typeof input?.id!=='string'||!Number.isInteger(input.revision)||!Number.isInteger(input.version)||
     Object.keys(input).some(k=>!['id','version','revision'].includes(k)))return {status:400}
   const row=await store.read()
   const job=row?.data.jobs.find(j=>j.id===input.id)
   if(!job||row.revision!==input.revision||job.versions?.at(-1)?.number!==input.version)return {status:409,reason:'stale'}
   const path=browserPath(job)
-  if(!path?.scan||destination(job)||isSubmitted(job)||lockedRun(job)||job.dispatch?.state==='manual'||
+  const target=destination(job)
+  if(isSubmitted(job)||job.dispatch?.state==='confirmed'||lockedRun(job)||job.dispatch?.state==='manual'&&!recoverable(job)||
     !['Saved','Preparing','Approved'].includes(job.status))return {status:422,reason:'unverified'}
   const {company,title,reqId}=job
+  if(needsScreen(target)){
+    const result=await directVisit(target,{company,title,reqId,hasLetter:!!job.coverLetter})
+    return {status:200,...result}
+  }
+  if(!path?.scan||target||job.dispatch?.state==='manual')return {status:422,reason:'unverified'}
   const report=await visit(launchBrowser,path,{company,title,reqId})
   return {status:200,...report}
 }
