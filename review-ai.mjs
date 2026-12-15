@@ -1,3 +1,4 @@
+import {resumeLines,sectionIssue,guidance,style} from './resume-sections.mjs'
 import {languageOptions} from './tailor.mjs'
 import {accepts,privateStep} from './screening.mjs'
 import {relevant} from './answer-drafts.mjs'
@@ -78,13 +79,13 @@ export function reviewMode(q){
 
 // Keep the résumé header, dates and all unselected text intact.
 export function passages(field,value){
+  if(field==='resume')return resumeLines(value).filter(r=>r.editable&&r.text.length<=3500&&!r.text.match(contact))
   if(!field)return [{start:0,text:value}]
   if(field!=='resume'&&value.length<=3500&&!value.match(contact))return [{start:0,text:value}]
   const parts=[]
   for(const m of value.matchAll(/[^\r\n]+/g)){
     const text=m[0].trim()
-    if(text.length<20||text.length>3500||text.match(contact)||text.toUpperCase()===text||
-      field==='resume'&&(m.index===0||/\|\s*(?:\d{1,2}\/)?\d{4}/.test(text)))continue
+    if(text.length<20||text.length>3500||text.match(contact)||text.toUpperCase()===text)continue
     parts.push({start:m.index+m[0].indexOf(text),text})
   }
   return parts
@@ -92,10 +93,12 @@ export function passages(field,value){
 export function revise(value,part,proposal,q){
   if(!part||value.slice(part.start,part.start+part.text.length)!==part.text)throw Error('The original text has changed. Ask again.')
   const text=proposal.trim()
+  const issue=sectionIssue(part,text)
+  if(issue)throw Error(issue)
   if(!text||text.includes('\0')||(q?reviewMode(q)!=='edit'||!accepts(q,text):text.length>3500))throw Error('Check the length, format or available choices.')
   return value.slice(0,part.start)+text+value.slice(part.start+part.text.length)
 }
-export function reviewInput({job,profile,q,label,text,request,turns}){
+export function reviewInput({job,profile,q,label,text,request,turns,part}){
   const mode=reviewMode(q)
   if(mode==='off')throw Error('Complete this question on the employer site.')
   const name=profile?.contact?.split('\n')[0]?.trim().toLowerCase()
@@ -108,6 +111,7 @@ export function reviewInput({job,profile,q,label,text,request,turns}){
   return {
     source:sourceLabel(job),
     role:clean(job.title,150),company:clean(job.company,120),posting:clean(job.description,Infinity),
+    ...(part?.section?{section:part.section,employer:part.employer,prefix:part.prefix}:{}),
     target:clean(q?.label||label),mode,limit:q?Math.min(q.limit||2500,2500):3500,
     choices,incompleteChoices,evidenceSource:mode!=='edit'?'':same?'Career profile':'Résumé',
     current:mode==='edit'?clean(text,3500):'',evidence,
@@ -187,7 +191,21 @@ async function sections(model,input,signal,progress,session){
 }
 
 export async function askReview(model,input,signal,progress){
-  const session=await model.create({...languageOptions,signal,initialPrompts:[{role:'system',content:instructions}],
+  const result=await generateReview(model,input,signal,progress)
+  if(!input.section||!result.draft)return result
+  const row={section:input.section,text:input.current,prefix:input.prefix}
+  const issue=sectionIssue(row,result.draft)
+  if(!issue)return result
+  progress('Refining the résumé section…')
+  try{
+    const revised=await generateReview(model,{...input,correction:issue+' Retry the requested edit within these constraints.'},signal,progress)
+    if(revised.draft&&!sectionIssue(row,revised.draft))return revised
+  }catch{signal.throwIfAborted()}
+  return {...result,feedback:'Revision withheld. '+issue+' Try a more focused request.',draft:''}
+}
+async function generateReview(model,input,signal,progress){
+  const sectionRules=input.section?' '+style+' '+guidance(input.section):''
+  const session=await model.create({...languageOptions,signal,initialPrompts:[{role:'system',content:instructions+sectionRules}],
     monitor:m=>m.addEventListener('downloadprogress',e=>progress('Downloading model · '+Math.round(e.loaded*100)+'%'))})
   try{
     signal.throwIfAborted()

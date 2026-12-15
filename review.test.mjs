@@ -336,3 +336,65 @@ test('long applications review every section and report summarized context',asyn
   const answer=await chat({job:{...both,description:'start '+'x'.repeat(19000)+' end-marker'},questions:[],turns:[],request:'review',model,progress(){},signal:new AbortController().signal})
   assert(answer.sectioned&&seen.includes('start')&&seen.includes('end-marker'))
 })
+
+import {sectionIssue,resumeLines} from './resume-sections.mjs'
+const cv=[
+  'ALEX TAYLOR','Orlando, FL | alex@example.org','TECHNICAL PRODUCT MANAGER',
+  'Product owner on billing platforms who prioritizes by business value.',
+  'SKILLS','SQL • Roadmap prioritization • APIs',
+  'EXPERIENCE','Independent AI Product Development','Product Lead | 05/2024 – Present',
+  '• Built a tool to help teams prioritize projects.',
+  'Example Billing Inc.','Business Analyst | 06/2021 – 05/2024',
+  '• Defined payment terms for new accounts.',
+  'SELECTED COURSE PROJECTS','• Forecasting — Evaluated forecasting models.',
+  'EDUCATION & CREDENTIALS','Example University | BS Engineering'
+].join('\r\n')
+const tooMuch='Product owner on billing platforms. I reduced the product catalog by 50% and defined requirements. I helped define billing setup, payment terms, invoice preferences, and activation requirements for new customer accounts. Conducted regular discovery conversations to understand pain points and prioritize engineering work.'
+test('implicit summary, employer boundaries, course projects and credentials use distinct rules',()=>{
+  const parts=passages('resume',cv)
+  assert.deepEqual(parts.map(r=>r.section),['summary','skills','project','experience','project','education'])
+  assert.equal(parts[3].employer,'Example Billing Inc.')
+  assert.equal(revise(cv,parts[3],'• Defined billing terms.'),cv.replace(parts[3].text,'• Defined billing terms.'))
+  for(const [n,text] of [[0,tooMuch],[0,'word '.repeat(56)],[0,'One. Two. Three. Four.'],[0,'Product owner.\n• More facts.'],[1,'Led billing work.'],[2,'A new project'],[3,'• I defined terms.'],[4,'• New name — Other work'],[5,'Example University | MS Engineering']])
+    assert(sectionIssue(parts[n],text),text)
+  assert.equal(sectionIssue(parts[5],'Example University — BS Engineering'),'')
+  assert.equal(sectionIssue(parts[1],'APIs • SQL • Roadmap prioritization'),'')
+  assert.equal(resumeLines('PERSON\nProfessional Summary:\nProduct owner in payments.')[2].section,'summary')
+  assert.equal(resumeLines('PERSON\nProjects\n• Built a test.')[2].section,'project')
+})
+test('line editor retries inappropriate summary once, suppresses repeat mistakes and leaves letters alone',async()=>{
+  const part=passages('resume',cv)[0]
+  const input=reviewInput({job:{...both,resume:cv},part,label:'Résumé',text:part.text,request:'Improve',turns:[]})
+  let attempts=0
+  const shorter='Billing product owner experienced in payment migrations.'
+  const model={create:async options=>({destroy(){},prompt:async raw=>{
+    assert.match(options.initialPrompts[0].content,/Professional summary/)
+    assert.equal(JSON.parse(raw).section,'summary')
+    return JSON.stringify({feedback:'Updated',draft:++attempts===2?shorter:tooMuch})
+  }})}
+  const ask=()=>askReview(model,input,new AbortController().signal,()=>{})
+  assert.equal((await ask()).draft,shorter)
+  assert.equal((await ask()).draft,'')
+  assert.equal(attempts,4)
+  assert.equal(revise('Dear team',{start:0,text:'Dear team'},'I work in billing.'),'I work in billing.')
+})
+test('application editor excludes an oversized summary while retaining independent safe changes',async()=>{
+  const role={...both,resume:cv},rows=documents(role)
+  const model={create:async options=>({destroy(){},prompt:async raw=>{
+    assert.match(options.initialPrompts[0].content,/Professional summary/)
+    const {current}=JSON.parse(raw)
+    const id=section=>current.find(r=>r.section===section).id
+    return JSON.stringify({feedback:'Review',changes:[
+      {id:id('summary'),after:tooMuch,why:'scope'},
+      {id:id('experience'),after:'• Defined billing terms.',why:'shorten'},
+      {id:current.at(-1).id,after:'I specialize in billing.',why:'target'}
+    ]})
+  }})}
+  const out=await chat({job:role,questions:[],turns:[],request:'Improve both',model,signal:new AbortController().signal,progress(){}})
+  assert.equal(out.skipped,1)
+  assert.match(out.issues[0],/Professional summary/)
+  const patch=stageChanges(role,rows,out.changes)
+  assert(patch.resume.includes('Product owner on billing platforms')&&patch.resume.includes('• Defined billing terms.'))
+  assert(patch.coverLetter.includes('I specialize in billing.'))
+  assert.throws(()=>stageChanges(role,rows,[{id:rows.find(r=>r.section==='summary').id,after:tooMuch}]))
+})

@@ -1,3 +1,4 @@
+import {resumeLines,sectionIssue,guidance,style} from './resume-sections.mjs'
 import {languageOptions} from './tailor.mjs'
 import {reviewMode,resolvePosting} from './review-ai.mjs'
 
@@ -14,14 +15,13 @@ export function screeningContext(check){
 }
 export function documents(job){
   const rows=[]
-  for(const field of ['resume','coverLetter']){
-    const value=job[field]||''
-    for(const m of value.matchAll(/[^\r\n]+/g)){
-      const text=m[0].trim()
-      if(!text||clean(text)!==text||field==='resume'&&!m.index)continue
-      const editable=field==='coverLetter'||(text.length>=15&&text!==text.toUpperCase()&&!/\|.*\d{4}/.test(text))
-      rows.push({id:(field==='resume'?'R':'L')+(rows.length+1),field,start:m.index+m[0].indexOf(text),text,editable})
-    }
+  for(const row of resumeLines(job.resume||'')){
+    if(row.section==='header'||clean(row.text)!==row.text)continue
+    rows.push({...row,id:'R'+(rows.length+1),field:'resume'})
+  }
+  for(const m of (job.coverLetter||'').matchAll(/[^\r\n]+/g)){
+    const text=m[0].trim()
+    if(text&&clean(text)===text)rows.push({id:'L'+(rows.length+1),field:'coverLetter',start:m.index+m[0].indexOf(text),text,editable:true})
   }
   return rows
 }
@@ -32,6 +32,8 @@ export function stageChanges(job,rows,changes){
     const next=change.after?.trim()
     if(!row?.editable||seen.has(row.id)||!next||next.length>3500||next.includes('\0')||clean(next)!==next||next.includes('[contact removed]')||next===row.text)
       throw Error('Check each selected revision for duplicates, contact details or empty text.')
+    const issue=sectionIssue(row,next)
+    if(issue)throw Error(issue)
     seen.add(row.id)
   }
   for(const row of [...rows].reverse()){
@@ -75,7 +77,7 @@ async function digest(model,context,source,signal,progress){
   for(let i=0;i<parts.length;i++){
     signal.throwIfAborted()
     progress('Reading application in sections · '+(i+1)+' of '+parts.length)
-    const note=await run(model,rules+' Extract relevant facts in under 110 words. Retain source names, limits, numbers, project alternatives, user preferences and current document IDs. No edits.',
+    const note=await run(model,rules+' Extract relevant facts in under 110 words. Retain source names, limits, numbers, project alternatives, user preferences and current document IDs and their résumé section names. No edits.',
       JSON.stringify({...context,source:parts[i]}),signal,null,progress)
     if(!note?.trim())throw Error('A section exceeded the local model’s capacity. Shorten your question and try again.')
     notes.push(note.slice(0,900))
@@ -95,8 +97,10 @@ export async function chat({job,profile,questions,turns,request,model,readPostin
     history:(job.versions||[]).filter(v=>v.resume!==job.resume||v.coverLetter!==job.coverLetter||v.answers!==job.answers)
       .map(v=>[v.number,clean(v.resume),clean(v.coverLetter),clean(v.answers)])
   }
-  const current=rows.map(({id,text,editable})=>({id,text,editable}))
-  const ask=(materials,evidence)=>run(model,instructions,JSON.stringify({...context,current:materials,evidence}),signal,schema,progress)
+  const current=rows.map(({id,text,editable,section,employer})=>({id,text,editable,section,employer}))
+  const kinds=[...new Set(current.filter(r=>r.editable&&r.section).map(r=>r.section))]
+  const guide=kinds.length?' For résumé rows only, follow these section rules. '+style+' '+kinds.map(k=>k+' — '+guidance(k)).join(' '):''
+  const ask=(materials,evidence)=>run(model,instructions+guide,JSON.stringify({...context,current:materials,evidence}),signal,schema,progress)
   progress('Reviewing application…')
   let result=await ask(current,background)
   const sectioned=result===null
@@ -114,12 +118,14 @@ export async function chat({job,profile,questions,turns,request,model,readPostin
   if(result===null)throw Error('This application exceeds the local model’s capacity.')
   const out=JSON.parse(result)
   if(typeof out?.feedback!=='string'||!out.feedback.trim()||!Array.isArray(out.changes))throw Error('Invalid reply')
-  const changes=[]
+  const changes=[],issues=new Set()
   for(const c of out.changes){
     if(typeof c?.after!=='string'||typeof c.why!=='string'||changes.some(x=>x.id===c.id))continue
-    try{stageChanges(job,rows,[c])}catch{continue}
     const row=rows.find(r=>r.id===c.id)
-    changes.push({id:c.id,after:c.after,why:c.why,before:row.text,field:row.field,decision:'pending'})
+    const issue=sectionIssue(row,c.after)
+    if(issue){issues.add(issue);continue}
+    try{stageChanges(job,rows,[c])}catch{continue}
+    changes.push({section:row.section,id:c.id,after:c.after,why:c.why,before:row.text,field:row.field,decision:'pending'})
   }
-  return {request,feedback:out.feedback,changes,sectioned,partial:!!found.reviewUnavailable,skipped:out.changes.length-changes.length}
+  return {request,feedback:out.feedback,issues:[...issues],changes,sectioned,partial:!!found.reviewUnavailable,skipped:out.changes.length-changes.length}
 }

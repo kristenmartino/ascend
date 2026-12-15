@@ -1,3 +1,4 @@
+import {guidance,sectionIssue,sections} from './resume-sections.mjs'
 import {useEffect,useMemo,useRef,useState} from 'react'
 import {lookupKind,directReply,resolvePosting,payPassages,askReview,passages,reviewInput,reviewMode,revise} from './review-ai.mjs'
 import {languageOptions} from './tailor.mjs'
@@ -10,7 +11,7 @@ export default function ReviewAI(props:any){
   const [selection,select]=useState(0)
   const {field,value,q,disabled}=props
   const mode=reviewMode(q)
-  const parts=useMemo(()=>open?passages(field,value):[],[open,field,value])
+  const parts=useMemo<Array<{start:number,text:string,section?:string}>>(()=>open?passages(field,value):[],[open,field,value])
   const index=Math.min(selection,Math.max(0,parts.length-1))
   if(mode==='off')return null
   return <div className={c.tool}>
@@ -21,7 +22,7 @@ export default function ReviewAI(props:any){
     {open&&<div className={c.panel}>
       {parts.length>1&&<label>Line to review
         <select value={index} onChange={e=>select(Number(e.target.value))}>{parts.map((p,i)=>
-          <option value={i} key={p.start}>{i+1}. {p.text.slice(0,88)}{p.text.length>88?'…':''}</option>)}</select>
+          <option value={i} key={p.start}>{i+1}. {p.section?sections[p.section].label+' · ':''}{p.text.slice(0,88)}{p.text.length>88?'…':''}</option>)}</select>
       </label>}
       {field&&parts[index]&&parts[index].text!==value&&<div className={c.excerpt}>{parts[index].text}</div>}
       {parts[index]?<Conversation {...props} key={index+':'+(props.profile?.version||'resume')} part={parts[index]} mode={mode}/>:
@@ -49,7 +50,7 @@ function Conversation({readPosting,job,profile,field,q,label,value,part,mode,onU
   },[])
   const [resolved,setResolved]=useState<any>(null)
   const role=resolved?.original===job?resolved.role:job
-  const base=useMemo(()=>reviewInput({job:role,profile,q,label,text:part.text,request:'',turns}),[role,profile,q,label,part.text,turns])
+  const base=useMemo(()=>reviewInput({job:role,profile,q,label,part,text:part.text,request:'',turns}),[role,profile,q,label,part,turns])
   const input={...base,request:question}
   const lookup=lookupKind(input)
   const payQuestion=/salary|compensation|\bpay\b/i.test(q?.label||'')
@@ -74,7 +75,7 @@ function Conversation({readPosting,job,profile,field,q,label,value,part,mode,onU
       const found=role.reviewHost?role:await resolvePosting(job,readPosting,ctrl.signal,direct==='pay')
       if(ctrl.signal.aborted)return
       setResolved({original:job,role:found})
-      const full=reviewInput({job:found,profile,q,label,text:part.text,request,turns})
+      const full=reviewInput({job:found,profile,q,label,part,text:part.text,request,turns})
       const result=direct?directReply(direct,found):await askReview((window as any).LanguageModel,full,ctrl.signal,update)
       if(ctrl.signal.aborted)return
       if(!direct)setStatus('available')
@@ -92,6 +93,7 @@ function Conversation({readPosting,job,profile,field,q,label,value,part,mode,onU
     <div className={c.bar}><b>{field?label:explain?'Understand this question':'Review this answer'}</b>
       <small>{status==='checking'?'Checking AI…':available?'On-device AI · Chat stays in this tab':'On-device AI unavailable'}</small>
     </div>
+    {part.section&&<small>{guidance(part.section)}</small>}
     {status==='unavailable'&&<p>Open Ascend in a browser with built-in AI, such as a supported desktop version of Chrome. You can still edit and save your answers here.</p>}
     {download&&<p>The first request downloads the browser’s AI model, which can take several GB.</p>}
     {explain&&available&&<p>AI can clarify the question. The decision is yours.</p>}
@@ -112,7 +114,7 @@ function Conversation({readPosting,job,profile,field,q,label,value,part,mode,onU
         <button type="button" className={s.primary} disabled={disabled||working||!next||next===value}
           onClick={()=>{onUse(next);if(!stage)setUsed(true)}}>{stage?'Review in Materials':field?'Use revision':'Use answer'}</button>
       </div>
-      {!next&&<p role="alert">Check the length, format or available choices before using this revision.</p>}
+      {!next&&<p role="alert">{sectionIssue(part,draft)||'Check the length, format or available choices before using this revision.'}</p>}
     </>)}
     {used&&<p role="status">{field?'Revision inserted. Save to keep this edit.':'Answer updated. Save to remember it.'}</p>}
     {!explain&&<small>

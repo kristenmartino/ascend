@@ -51,7 +51,7 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
         availability:async()=>'available',
         create:async()=>({destroy(){},prompt:async body=>{
           const question=JSON.parse(body)
-          return JSON.stringify({feedback:'Check the audience.',draft:question.conversation.length?'I reconciled sales for stores.':'I built weekly sales reports.'})
+          return JSON.stringify({feedback:'Check the audience.',draft:question.section?'• Built weekly sales reports.':question.conversation.length?'I reconciled sales for stores.':'I built weekly sales reports.'})
         }})
       }})
     })
@@ -110,7 +110,7 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
     await click('Review in Materials')
     await p.waitForSelector('dialog[open] textarea[aria-label="Résumé"]')
     const staged=await value('dialog textarea[aria-label="Résumé"]')
-    assert(staged.includes('I built weekly sales reports.'))
+    assert(staged.includes('• Built weekly sales reports.'))
     assert(staged.startsWith('ALEX TAYLOR'))
     assert.equal(snapshot.data.jobs[0].resume,role.resume)
     assert.equal(snapshot.revision,2)
