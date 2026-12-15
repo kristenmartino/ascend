@@ -96,3 +96,65 @@ test('assistant returns a preview only, ignores ineligible proposals and release
   await assert.rejects(()=>run(essay,'invalid'))
   assert.equal(destroyed,4)
 })
+
+const usRole={...job,location:'US remote'}
+const usIndex=answerIndex({answerBook:[
+  {id:'common:workUS',value:'Yes'},
+  {id:'common:workFreeUS',value:'Yes'},
+  {id:'common:sponsorUS',value:'No'}
+]})
+const longNo='No – I am authorized to work in the U.S. and will not require sponsorship at any point in the future.'
+function matchWork(label,role=usRole,choices=['Yes','No'],book=usIndex){
+  const q={...work,label,choices,kind:choices.length?'combo':'text'}
+  const restored=restoreAnswers(role,{...blank,questions:[q],answers:['']},book)
+  assert(!restored.confirmed)
+  assert.equal(collectAnswers([{job:role,check:restored}],book).changes.size,0)
+  return restored.answers[0]
+}
+test('US authorization questions, including employer disclaimers, use a positive answer',()=>{
+  for(const label of [
+    'Are you legally eligible to work in the USA? (Note: sponsorship by Cardata not available)',
+    'Are you eligible to work in the United States?',
+    'Are you legally authorized to work in the country where this job is located without any restrictions?',
+    'Are you legally eligible to work in the country in which you are applying?',
+    'Are you authorized to work in the country for which you applied?',
+    'Are you legally authorized to work in the country where this position is based?',
+    'Are you legally authorized to work in the U.S. without visa sponsorship?',
+    'Are you authorized to work in the United States?',
+    'Can you legally work in the United States without sponsorship now or in the future?',
+    'Can you work in the US without sponsorship?',
+    'Do you have the legal right to work in the U.S.A.?'
+  ])assert.equal(matchWork(label),'Yes',label)
+  assert.equal(matchWork('Are you authorized to work in the United States?',usRole,['YES','NO']),'YES')
+})
+test('US sponsorship matches current, future and combined questions, including text and exact options',()=>{
+  for(const label of [
+    'Will you now, or in the future, require visa sponsorship? (please mark Yes if you are currently working on a student visa or OPT)',
+    'Will you now or at any point in the future require sponsorship for employment Visa status (i.e. H-1B, work permit, etc)',
+    'Do you now or will you at any time in the future require sponsorship?',
+    'Will you require immigration sponsorship at any point in the future to maintain authorization to work in the United States?',
+    'Will you require, now or in the future, sponsorship to work in the United States?',
+    'Will you now or in the future require visa sponsorship for employment authorization?',
+    'Do you currently need sponsorship?', 'Will you need sponsorship in the future?'
+  ])assert.equal(matchWork(label),'No',label)
+  assert.equal(matchWork('Do you now or will you in the future require any form of immigration sponsorship or work authorization support from Example to legally work in the United States (e.g. new visa, transfer, renewal, extension, green card, etc.)?',{...usRole,company:'Example'}),'No')
+  assert.equal(matchWork('Do you require immigration sponsorship to work for Example in the United States?',{...usRole,company:'Example'}),'No')
+  assert.equal(matchWork("In order for you to obtain or to maintain employment eligibility, will you now or in the future require the company's sponsorship for an immigration-related employment benefit (e.g. H-1B, TN, EAD, other work visa, etc.)?",usRole,[]),'No')
+  assert.equal(matchWork('Do you now require, or will you in the future require, employer sponsorship to obtain or maintain authorization to work in the United States? This would include if currently working on visas such as H-1B, F-1/OPT, CPT, TN, O-1, E-3, or similar employment-authorized statuses.',usRole,[]),'No')
+  assert.equal(matchWork('Would you, now or in the future, require immigration sponsorship for work authorization?',usRole,['Yes',longNo]),longNo)
+})
+test('the work defaults do not answer unrelated, mixed, reversed or non-US questions',()=>{
+  for(const label of ['Are you legally authorized to work in Canada?','Can you work in the US and UK?',
+    'Do you require sponsorship for Canada?', 'Do you NOT require sponsorship?', 'Are you a US citizen?',
+    'Are you authorized to work in the USA and willing to relocate?', 'Do you agree to verify work eligibility?',
+    'Will you require sponsorship or did you previously need a visa?', 'Do you have a security clearance?',
+    'Are you authorized to work in the U.S.? Do you need sponsorship?'])assert.equal(matchWork(label),'',label)
+  for(const location of ['Toronto, Canada','Remote','Remote; US Eastern hours','US or Canada','London, UK','New Zealand',''])
+    assert.equal(matchWork('Will you need sponsorship?',{...job,location}),'',location)
+  assert.equal(matchWork('Do you need sponsorship?',{...job,location:'Oakland, CA / remote; Florida eligibility unconfirmed'}),'No')
+  assert.equal(matchWork('Will you require sponsorship?',usRole,['No – I need a visa','Other']),'')
+  assert.equal(matchWork('Do you require sponsorship?',usRole,['Yes','No'],new Map()),'')
+  assert.equal(matchWork('Do you require sponsorship?',usRole,['Yes','No'],new Map([['common:sponsorUS',{value:'Yes'}]])),'')
+  assert.equal(matchWork('Are you authorized to work in the USA without sponsorship?',usRole,['Yes','No'],new Map([['common:workUS',{value:'Yes'}]])),'')
+})
+

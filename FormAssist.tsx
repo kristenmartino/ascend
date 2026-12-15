@@ -125,14 +125,14 @@ export function useFormChecks(data,checkForm,profile:any=null,save=null){
     if(value?.screen&&!value.liveTitle&&!value.reason)recent.current.set(scope(job),value)
     setReports(old=>({...old,[key(job)]:value}))
   }
-  function remember(field,value){
-    const id=reusableKey(field)
+  function remember(field,value,job){
+    const id=reusableKey(field,job)
     if(id)rememberInTab(old=>({...old,[id]:value}))
   }
   function reuse(job){
     const old=report(job)
     if(old?.screen){
-      const next=reuseAnswers(old,bank).report
+      const next=reuseAnswers(old,bank,job).report
       const origins={...old.origins}
       next.answers.forEach((v,i)=>{if(v&&!old.answers[i])origins[i]='Reused at your request'})
       update(job,{...next,origins,confirmed:false})
