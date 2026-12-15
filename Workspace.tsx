@@ -1,3 +1,4 @@
+import {submissionHold,submissionsPaused} from './submission-pause.mjs'
 import ApplicationChat from './ApplicationChat'
 import {SortHeading,SortMenu} from './SortControls'
 import {opportunities,orderRows} from './table-order.mjs'
@@ -134,7 +135,7 @@ export default function Workspace({data,careerAccess,actor,preview,busy,error,sa
       return !needle || [j.company,j.title,j.reqId,j.location].join(' ').toLowerCase().includes(needle)
     }).map(j=>{
       const isDue=due(j,day)
-      const cue=isDue?'Follow up':j.status==='Approved'?(lockedRun(j)?'Check submission':j.dispatch?.state==='manual'?(['questions','changed'].includes(j.dispatch.reason)&&['greenhouse','lever'].includes(destination(j)?.provider)?'Review questions':'Finish manually'):destination(j)?'Apply':'Download & apply'):inReview(j)?'Review materials':j.nextAction||'Prepare draft'
+      const cue=isDue?'Follow up':j.status==='Approved'?(lockedRun(j)?'Check submission':j.dispatch?.state==='manual'?(['questions','changed'].includes(j.dispatch.reason)&&['greenhouse','lever'].includes(destination(j)?.provider)?'Review questions':'Finish manually'):submissionsPaused(data)?'Review application':destination(j)?'Apply':'Download & apply'):inReview(j)?'Review materials':j.nextAction||'Prepare draft'
       return {j,cue,...scoreJob(j,weights)}
     })
     const priority = j => due(j,day) ? 0 : j.status==='Approved' ? 1 : inReview(j) ? 2 : 3
@@ -181,12 +182,16 @@ export default function Workspace({data,careerAccess,actor,preview,busy,error,sa
         <div className={s.user}>
           <span className={s.actor} title={actor}>{preview?'Local preview':actor}</span>
           <button className={s.icon} disabled={lockedUI||!!hub.saving} aria-label="Refresh workspace" title="Refresh workspace" onClick={()=>{if(leavePlanner())refresh()}}><Icon name="refresh"/></button>
-          <button className={s.icon} disabled={lockedUI} aria-label="Workspace settings" title="Goal & fit weights" onClick={()=>setModal('settings')}><Icon name="sliders"/></button>
+          <button className={s.icon} disabled={lockedUI} aria-label="Workspace settings" title="Workspace settings" onClick={()=>setModal('settings')}><Icon name="sliders"/></button>
           {!preview && <button className={s.icon} disabled={lockedUI} aria-label="Lock workspace" title="Lock workspace" onClick={()=>{if(leavePlanner())lock()}}><Icon name="lock"/></button>}
         </div>
       </div>
     </header>
     <main className={s.frame}>
+      {!preview&&submissionsPaused(data)&&<div className={s.pauseBanner} role="status">
+        <span><strong>Automated submissions paused</strong> Both of you can still prepare, review and record applications.</span>
+        <button className={s.link} disabled={lockedUI} onClick={()=>setModal('settings')}>View settings</button>
+      </div>}
       {preview && <div className={s.preview}>Local preview · Fictional data only. Changes stay in this browser.</div>}
       {careerAccess&&['Applications','Network','Insights','Archive'].includes(view)?
         <CareerHub key={view} {...{hub,day,open,go,view,focus,toHub,counts,data}} />:
@@ -331,17 +336,25 @@ function Sliders({values,set,parts=null}:any){
   </div>
 }
 function Settings({data,busy,error,save,close,done,actor,preview}:any) {
+  const [paused,setPaused]=useState(()=>submissionsPaused(data))
   const [goal,target] = useState(data.goal)
   const [email,setEmail]=useState(data.applicationEmail||'')
   const [weights,tune] = useState(data.weights)
   const valid=Number.isInteger(goal.min)&&goal.min>=1&&Number.isInteger(goal.max)&&goal.max>=goal.min
   const weighted=Object.values(weights).some(Boolean)
   async function commit(){
-    if(await save({...data,weights,goal,applicationEmail:email}))done('Workspace settings saved')
+    if(!preview&&submissionsPaused(data)&&!paused&&!window.confirm('Allow both members to submit applications again? Nothing will be sent automatically.'))return
+    const setting=preview?{}:{automatedSubmissionsPaused:submissionHold||paused}
+    if(await save({...data,weights,goal,applicationEmail:email,...setting}))done('Workspace settings saved')
   }
   return <Dialog title="Workspace settings" subtitle="Shared preferences" {...{close,busy,error}}
     footer={<button className={s.primary} disabled={busy||!valid||!weighted||!!email&&!validEmail(email)} onClick={commit}>Save settings</button>}>
     {!preview && <p>Signed in as <strong>{actor}</strong></p>}
+    {!preview&&<>
+      <label className={s.confirm}><input type="checkbox" role="switch" aria-describedby="pause-help"
+        checked={paused} disabled={busy||submissionHold} onChange={e=>setPaused(e.target.checked)}/>Pause automated submissions</label>
+      <p id="pause-help">{submissionHold?'Locked on until we verify receipt tracking and duplicate prevention. ':''}Pausing blocks new individual and batch submissions for both members. A submission already in progress may finish. Resuming never sends anything on its own.</p>
+    </>}
     <label>Application email<input type="email" placeholder="Use the candidate’s profile or résumé" value={email} onChange={e=>setEmail(e.target.value.trim())}/></label>
     <p>Both workspace members use this address for new résumés and applications. Your sign-in stays the same.</p>
     {email&&!validEmail(email)&&<p role="alert">Enter a valid email address.</p>}
@@ -528,7 +541,7 @@ function Role({threads,setThreads,revision,data,actor,busy,error,save,close,done
       if(await save(next)){
         if(action==='recordExternal')done('External application recorded','Pipeline')
         else if(action==='submit')done('Submission recorded','Pipeline')
-        else if(action==='approve')done('Approved · Ready to apply','Today')
+        else if(action==='approve')done(submissionsPaused(data)?'Approved · Automated submissions paused':'Approved · Ready to apply','Today')
         else done(revised?'New draft saved. Approval cleared.':'Role saved', !original?'Today':undefined)
       }
     }catch(e){report(e.message)}
@@ -632,7 +645,7 @@ function Role({threads,setThreads,revision,data,actor,busy,error,save,close,done
         {allowTailor&&<ReviewAI {...{readPosting,job,profile,label}} field={k} value={job[k]||''} disabled={busy||pending} onUse={text=>patch({[k]:text})}/>}
       </div>)}
       {!submitted&&original&&applyNow&&!dirty&&!pending&&<SingleDelivery {...{data,profile,applyNow,done,busy}} job={original}/>}
-      {!submitted&&applyNow&&dirty&&destination(job)&&<p className={s.notice}>Save changes, then reopen the saved version to approve and apply.</p>}
+      {!submitted&&applyNow&&!submissionsPaused(data)&&dirty&&destination(job)&&<p className={s.notice}>Save changes, then reopen the saved version to approve and apply.</p>}
     </>}
     {section==='Fit' && <>
       <div className={s.inline}><h3>{fit.kind==='Unrated'?'Unrated':fit.kind+' score · '+fit.score.toFixed(1)}</h3>

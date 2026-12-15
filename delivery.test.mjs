@@ -14,7 +14,7 @@ const data=saveJob(workspace(),role,'Approver','approve'),job=data.jobs[0]
 const actor='signed-in@example.org'
 const input={screen:{digest:'a'.repeat(64),at:Date.now(),answers:[]},id:job.id,revision:10,version:1,email:'applicant@example.org',intent:'apply-now',destination:role.url}
 function memory(){
-  let row={revision:10,data:structuredClone(data)}
+  let row={revision:10,data:{...structuredClone(data),automatedSubmissionsPaused:false}}
   return {async read(){return structuredClone(row)},async write(rev,data){
     if(rev!==row.revision)return false
     row={revision:rev+1,data:structuredClone(data)}
@@ -139,4 +139,44 @@ test('only a confirmed delivery freezes verified fields and answers with the ver
   const manual=saveJob(data,{...job,appliedOn:'2020-01-01'},actor,'submit','My actual response')
   assert.equal(view(manual)[0].availability,'Recorded')
   assert.equal(view(manual)[0].reported,'My actual response')
+})
+
+test('workspace pause fails closed for both members before any reservation or browser call',async()=>{
+  for(const member of [actor,'collaborator@example.org']){
+    for(const value of [true,undefined,null,0,'false']){
+      const row={revision:10,data:{...data,automatedSubmissionsPaused:value}}
+      let writes=0,calls=0
+      const store={read:async()=>row,write:async()=>{writes++;return true}}
+      const result=await deliver(store,{...input,automatedSubmissionsPaused:false},member,async()=>{calls++})
+      assert.equal(result.status,423)
+      assert.equal(writes,0)
+      assert.equal(calls,0)
+      assert.equal(row.data.jobs[0].dispatch,undefined)
+    }
+  }
+})
+test('a pause before the final guard stops the click, while an existing receipt can still sync',async()=>{
+  for(const afterClick of [false,true]){
+    const store=memory()
+    let clicks=0
+    const pause=async()=>{
+      const row=await store.read()
+      assert(await store.write(row.revision,{...row.data,automatedSubmissionsPaused:true}))
+    }
+    const result=await deliver(store,input,actor,async(_,guard)=>{
+      if(!afterClick)await pause()
+      await guard()
+      clicks++
+      if(afterClick)await pause()
+      return {reason:'confirmed',responses:[]}
+    })
+    const fresh=await store.read(),job=fresh.data.jobs[0]
+    assert.equal(fresh.data.automatedSubmissionsPaused,true)
+    assert.equal(clicks,Number(afterClick))
+    assert.equal(result.status,afterClick?200:423)
+    assert.equal(job.dispatch.state,afterClick?'confirmed':'paused')
+    assert.equal(isSubmitted(job),afterClick)
+    assert.equal(weekCount(fresh.data.jobs),Number(afterClick))
+    if(afterClick)assert.deepEqual(job.versions[0].responses,[])
+  }
 })

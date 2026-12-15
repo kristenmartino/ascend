@@ -1,4 +1,5 @@
 import type {NextApiRequest,NextApiResponse} from 'next'
+import {submissionHold,pauseMessage} from '../../submission-pause.mjs'
 import {deliver,workspaceStore} from '../../application-service.mjs'
 import {submitApplication} from '../../employer-browser.mjs'
 
@@ -16,6 +17,8 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse){
   if(!base||!key||!auth||!/^Bearer [A-Za-z0-9_.-]+$/.test(auth))return res.status(401).end()
   if(req.headers['sec-fetch-site']==='cross-site'||!req.headers['content-type']?.startsWith('application/json')||
      req.body?.intent!=='apply-now'||typeof req.body.id!=='string')return res.status(400).end()
+  // Only new sends are blocked. Keep future receipt recovery separate.
+  if(submissionHold)return res.status(423).json({error:pauseMessage})
   const store=workspaceStore(base,key,auth)
   let actor
   try{actor=await store.account()}catch{return res.status(401).end()}

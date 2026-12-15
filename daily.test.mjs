@@ -18,6 +18,7 @@ const rows=prepared.jobs.map(j=>reviewRow(prepared,j,email,screened))
 const snap={actor,data:prepared,revision:10}
 function harness(outcomes=['confirmed','questions','uncertain'],initial=snap){
   let row=structuredClone(initial)
+  row.data.automatedSubmissionsPaused=false
   const calls=[]
   const store={read:async()=>structuredClone(row),write:async(revision,data)=>{
     if(revision!==row.revision)return false
@@ -190,4 +191,21 @@ test('failed direct checks identify the next step without exposing raw errors',(
     assert.match(row.issue,expected)
     assert.doesNotMatch(row.issue,/private detail/)
   }
+})
+
+test('a workspace pause stops the batch and leaves all remaining selections unsent',async()=>{
+  const {store,calls,send}=harness(['confirmed','confirmed','confirmed'])
+  const step=async(input,revision)=>{
+    const result=await send(input,revision)
+    const row=await store.read()
+    await store.write(row.revision,{...row.data,automatedSubmissionsPaused:true})
+    return result
+  }
+  await assert.rejects(sendInOrder(snap,rows,step,store.read),/workspace changed|paused/i)
+  const current=await store.read()
+  assert.equal(calls.length,1)
+  assert.equal(current.data.jobs[1].dispatch,undefined)
+  const response=await send(rows[1].input,current.revision)
+  assert.equal(response.status,423)
+  assert.equal(calls.length,1)
 })

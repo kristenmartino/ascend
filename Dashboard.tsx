@@ -1,4 +1,5 @@
 import {records,localRecords} from './career-store.mjs'
+import {pauseMessage} from './submission-pause.mjs'
 import {sendInOrder} from './daily.mjs'
 import {localDay,remoteDay,localPeriod,remotePeriod} from './planner-store.mjs'
 import Head from 'next/head'
@@ -146,6 +147,7 @@ export default function Home() {
       })
     }catch{throw Error('Connection interrupted. Refresh and check the application record before trying again.')}
     if(response.status===401)throw Error('Session expired. Sign in and check the latest application status.')
+    if(response.status===423)throw Error(pauseMessage+' Refresh the workspace to see its latest status.')
     if(response.status===422||response.status===200)return {...await response.json(),status:response.status}
     throw Error('Delivery paused. Check your inbox and refresh the workspace before retrying. The application status may have changed.')
   }

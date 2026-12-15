@@ -77,7 +77,7 @@ test('checking does not grant approval and cannot bypass the usual version and p
   assert(!job.dispatch)
 })
 test('the fallback uses the same reservation, submission outcome and duplicate safeguards',async()=>{
-  let snapshot={actor,revision:4,data:structuredClone(data)},calls=0
+  let snapshot={actor,revision:4,data:{...structuredClone(data),automatedSubmissionsPaused:false}},calls=0
   const store={read:async()=>structuredClone(snapshot),write:async(revision,data)=>{
     if(snapshot.revision!==revision)return false
     snapshot={actor,revision:revision+1,data}

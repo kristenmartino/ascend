@@ -110,6 +110,7 @@ export function reserve(data,input,actor){
 
 export const reasons={
   ...formMessages,
+  paused:'Stopped before sending because the workspace was paused.',
   running:'Checking the employer form. Refresh before taking any further action.',
   changed:'The employer, role or application form could not be verified. Check the original posting.',
   questions:'Required fields need attention. If Check questions is available, recheck and confirm your answers. Otherwise complete the form on the employer site.',
@@ -123,7 +124,7 @@ export function finish(data,run,outcome){
   if(job?.dispatch?.state!=='running'||job.versions.at(-1)?.number!==run.version||job.status!=='Approved')throw Error('Refresh to check this application.')
   const at=new Date().toISOString()
   const reason=Object.hasOwn(reasons,outcome.reason)&&outcome.reason!=='running'?outcome.reason:'uncertain'
-  const state=reason==='confirmed'||reason==='uncertain'?reason:'manual'
+  const state=['confirmed','uncertain','paused'].includes(reason)?reason:'manual'
   const dispatch={...run,state,reason,finishedAt:at,letter:!!outcome.letter}
   let next={...job,dispatch,updatedAt:at,updatedBy:run.by}
   if(state==='confirmed'){

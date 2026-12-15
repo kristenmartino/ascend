@@ -48,6 +48,10 @@
 .actor{max-width:min(21vw,240px);text-overflow:ellipsis;white-space:nowrap;overflow:hidden;font-size:13px;margin-right:12px}
 .app .icon{display:inline-grid;place-items:center;flex:none;width:36px;height:36px;border-radius:8px}
 .app .icon:enabled:hover{background:var(--soft);color:var(--pine)}
+.app .pauseBanner{display:flex;align-items:center;gap:6px 18px;flex-wrap:wrap;margin:16px 0 0;padding:10px 16px;border:1px solid #e8d2a3;border-radius:10px;background:#fff6e4;color:#694611;font-size:13px;line-height:1.5}
+.app .pauseBanner strong{display:inline-flex;align-items:center;gap:8px;margin-right:6px}
+.app .pauseBanner strong:before{content:"";height:11px;width:3px;border-inline:3px solid currentColor}
+.app .pauseBanner .link{min-height:26px;margin-left:auto;color:inherit;text-decoration:underline;text-underline-offset:3px}
 .app .preview{margin:18px 0 -12px;color:var(--muted);font-size:12.5px}
 .heading,.listTop,.pages,.inline,.importBar{justify-content:space-between;gap:12px}
 .heading{margin:34px 0 24px;align-items:flex-end}

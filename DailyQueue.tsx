@@ -1,3 +1,4 @@
+import {submissionsPaused,pauseMessage} from './submission-pause.mjs'
 import ApplicationChat from './ApplicationChat'
 import ReviewAI from './ReviewAI'
 import {SavedAnswers,SaveAnswers} from './SavedAnswers'
@@ -34,6 +35,7 @@ export function SingleDelivery({job,data,profile,applyNow,busy,done}:any){
   const email=applicationAddress(data,profile,job)
   const row=useMemo(()=>reviewRow(data,job,email),[data,job,email])
   const active=useRef(false)
+  if(submissionsPaused(data))return null
   if(row.screen&&job.status!=='Approved')return <p className={s.notice}>Save changes, then check the live employer questions in Review before applying.</p>
   if(job.status==='Approved'||!row.input)return null
   async function start(){
@@ -53,7 +55,7 @@ export function SingleDelivery({job,data,profile,applyNow,busy,done}:any){
   </div>
 }
 
-function ReviewItem({threads,setThreads,setProfile,readPosting,row,checked,toggle,disabled,open,note,step,forms,inspect}:any){
+function ReviewItem({threads,setThreads,setProfile,readPosting,row,checked,toggle,paused,disabled,open,note,step,forms,inspect}:any){
   const {job,docs,version}=row
   const status=row.screen&&recoverable(job)?'':receipt(job)
   const issue=step?.error||reasons[step?.state]||(!isSubmitted(job)&&(status?reasons[job.dispatch?.reason]:row.issue))
@@ -61,17 +63,17 @@ function ReviewItem({threads,setThreads,setProfile,readPosting,row,checked,toggl
   const reading=forms.reading===job.id
   const checkable=(screening||!!row.route?.scan)&&!row.check
   const pending=row.check?.reason
-  const label=reading?'Checking…':step?.state==='running'?'Applying…':status||(row.input?'Ready':
+  const label=reading?'Checking…':step?.state==='running'?'Applying…':status||(row.input?(paused?'Paused':'Ready'):
     !version?'Needs materials':screening?(row.check?.liveTitle?'Verify job':row.check?.blocked?'Finish on site':pending?'Recheck':row.check?.questions?.length?(Object.keys(row.check.origins||{}).length?'Review answers':'Answers needed'):!row.check?'Check questions':'Review draft'):pending==='consent'?'Review consent':pending==='login'?'Sign in':
     ['verification','questions','assessment','steps'].includes(pending)?'Your input':
     pending?'On site':row.target?'Review draft':row.route?.label||'On site')
   const caution=!!row.checks.length||!!note
   return <article className={q.item} data-selected={checked}>
     <div className={q.itemHead}>
-      <input type="checkbox" checked={checked} disabled={disabled||!row.input}
+      <input type="checkbox" checked={checked} disabled={paused||disabled||!row.input}
         aria-label={'Select '+job.company+' · '+job.title} onChange={toggle}/>
       <div className={q.name}><b>{job.title}</b><span>{job.company}{version?' · v'+version:''} · {descriptionKind(job)==='full'?'Full posting':'Check posting'}</span></div>
-      <span className={q.pill} data-kind={checkable?'check':''} data-good={!!row.input||isSubmitted(job)}>{label}</span>
+      <span className={q.pill} data-kind={checkable?'check':''} data-good={!paused&&!!row.input||isSubmitted(job)}>{label}</span>
       <button className={s.link} disabled={disabled} onClick={()=>open(job)}>{isSubmitted(job)?'View Application':job.status==='Approved'?'Review Application':'Edit Draft'}</button>
     </div>
     <div className={q.itemBody}>
@@ -102,6 +104,7 @@ function ReviewItem({threads,setThreads,setProfile,readPosting,row,checked,toggl
 }
 
 export default function DailyQueue({threads,setThreads,data,actor,profile,setProfile,day,open,save,readPosting,applySelected,checkForm,busy,prepare}:any){
+  const paused=submissionsPaused(data)
   const pool=useMemo(()=>candidates(data),[data])
   const pace=dailyCount(data,day)
   const batch=data.dailyBatch?.date===day?data.dailyBatch:null
@@ -208,7 +211,7 @@ export default function DailyQueue({threads,setThreads,data,actor,profile,setPro
     finally{report('');cancel.current=null;running.current=false;prepare(false)}
   }
   async function send(){
-    if(working||running.current||!applySelected||!chosen.length)return
+    if(paused||working||running.current||!applySelected||!chosen.length)return
     running.current=true;stop.current=false;setStopping(false)
     setSending(true);warn('');tell('');update({});select([])
     let confirmed=0,attempted=0
@@ -258,7 +261,7 @@ export default function DailyQueue({threads,setThreads,data,actor,profile,setPro
     <SavedAnswers forms={forms} disabled={working}/>
     {!!rows.length&&<>
       <div className={q.line}>
-        <div><h3>{batch?'Review & send':'Saved applications'}</h3><p>{ready.length} ready{scans.length>0?' · '+scans.length+' to check':''}{personal.length>0?' · '+personal.length+' on site':''}{rows.length-ready.length-finished-scans.length-personal.length>0?' · '+(rows.length-ready.length-finished-scans.length-personal.length)+' to review':''} · {finished} submitted</p></div>
+        <div><h3>{batch?(paused?'Review applications':'Review & send'):'Saved applications'}</h3><p>{ready.length} ready{scans.length>0?' · '+scans.length+' to check':''}{personal.length>0?' · '+personal.length+' on site':''}{rows.length-ready.length-finished-scans.length-personal.length>0?' · '+(rows.length-ready.length-finished-scans.length-personal.length)+' to review':''} · {finished} submitted</p></div>
         <label>Application email<input type="email" value={email} maxLength={254} disabled={working} onChange={e=>{select([]);changeAddress(e.target.value.trim())}}/></label>
       </div>
       {forms.inspect&&!edit&&(scans.some(r=>r.screen)||draftable.length>0)&&<div className={q.assistant}>
@@ -277,11 +280,11 @@ export default function DailyQueue({threads,setThreads,data,actor,profile,setPro
               {retryChecks.length!==scans.length&&<button className={s.btn} disabled={working} onClick={()=>inspect(scans.map(r=>r.job))}>Check {scans.length} {scans.length===1?'form':'forms'}</button>}</>}
       </div>}
       {saveable.length>1&&<div className={c.batch}><SaveAnswers batch rows={saveable} forms={forms} disabled={working}/></div>}
-      <div className={q.cards}>{rows.map(row=><ReviewItem key={row.job.id} {...{threads,setThreads,setProfile,readPosting,row,open,forms,inspect}} step={steps[row.job.id]} note={notices.get(row.job.id)}
-        disabled={working||!applySelected} checked={!!row.input&&selected.includes(row.signature)}
+      <div className={q.cards}>{rows.map(row=><ReviewItem key={row.job.id} {...{threads,setThreads,setProfile,readPosting,row,open,forms,inspect,paused}} step={steps[row.job.id]} note={notices.get(row.job.id)}
+        disabled={working||!applySelected} checked={!paused&&!!row.input&&selected.includes(row.signature)}
         toggle={()=>select(v=>v.includes(row.signature)?v.filter(x=>x!==row.signature):[...v,row.signature])}/>)}</div>
       <div className={q.send}>
-        {applySelected?<><div className={q.line}>
+        {paused&&!sending?<p>{pauseMessage} You can still save answers and approve materials.</p>:applySelected?<><div className={q.line}>
           <label><input type="checkbox" checked={!!ready.length&&chosen.length===ready.length} disabled={!ready.length||working}
             onChange={e=>select(e.target.checked?ready.map(r=>r.signature):[])}/> Select all ready ({ready.length})</label>
           {sending?<button className={s.btn} disabled={stopping} onClick={()=>{stop.current=true;setStopping(true)}}>{stopping?'Stopping after this role…':'Stop after this role'}</button>:
