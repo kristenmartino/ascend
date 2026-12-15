@@ -117,8 +117,8 @@ function validateJob(j) {
     if (typeof v!=='string'||v.includes('\0')||v.length>100000) throw Error('Check '+k+' for invalid text or excessive length.')
   }
 }
-export function saveJob(data,draft,actor,action='save',reportedResponses='') {
-  if (!actor || !['save','approve','submit'].includes(action)) throw Error('Sign in again before making this change.')
+export function saveJob(data,draft,actor,action='save',reportedResponses='',externalAppliedBy='') {
+  if (!actor || !['save','approve','submit','recordExternal'].includes(action)) throw Error('Sign in again before making this change.')
   const old=draft.id && data.jobs.find(j=>j.id===draft.id)
   if (draft.id && !old) throw Error('Refresh and reopen this opportunity.')
   if(['running','uncertain'].includes(old?.dispatch?.state)){
@@ -127,20 +127,37 @@ export function saveJob(data,draft,actor,action='save',reportedResponses='') {
   const job={...old,...draft,id:old?.id || newId(),versions:[...(old?.versions||[])]}
   for (const k of ['company','title','reqId','url']) job[k]=clean(job[k])
   validateJob(job)
-  if (!old || ['company','title','url','reqId'].some(k=>clean(old[k])!==job[k])) {
+  if (action==='recordExternal'||!old || ['company','title','url','reqId'].some(k=>clean(old[k])!==job[k])) {
     if (matchJob(job,data.jobs).kind==='duplicate') throw Error('That posting is already in your pipeline.')
   }
+  // Submission provenance is set by the explicit record action, not draft/import fields.
+  delete job.externalSubmission
   const at=new Date().toISOString()
   const last=job.versions[job.versions.length-1]
   const hasContent=[job.resume,job.coverLetter,job.answers].some(s=>clean(s))
   const changed=!sameVersion(last,job)
   if (old && isSubmitted(old)) {
     if (action!=='save'||!['Applied','Interview','Offer','Closed'].includes(job.status)) throw Error('This application was already submitted.')
-    if (old.submittedAt && (!sameVersion(last,job) || old.appliedOn!==job.appliedOn)) throw Error('Submitted materials and date are locked.')
+    if (old.submittedAt && (!sameVersion(old.externalSubmission?old:last,job) || old.appliedOn!==job.appliedOn)) throw Error('Submitted materials and date are locked.')
     job.submittedAt=old.submittedAt
     job.submittedBy=old.submittedBy
+    if(old.externalSubmission)job.externalSubmission=old.externalSubmission
     if (job.appliedOn && (!validDate(job.appliedOn)||job.appliedOn>today())) throw Error('Choose a valid application date through today.')
     if (old.appliedOn && !job.appliedOn) throw Error('Keep the original application date.')
+  } else if (action==='recordExternal') {
+    // Do not certify an existing draft or approval as the one sent.
+    if (old?.dispatch?.state==='confirmed') throw Error('Check the already confirmed application before recording another submission.')
+    if (old ? !sameVersion(old,job) : hasContent) throw Error('Save role or draft changes before recording an external submission.')
+    if (!validDate(job.appliedOn) || job.appliedOn>today()) throw Error('Choose the actual application date through today.')
+    if(typeof externalAppliedBy!=='string'||!externalAppliedBy.trim()||externalAppliedBy.length>200||/[\u0000-\u001f]/.test(externalAppliedBy))
+      throw Error('Enter who actually submitted the application.')
+    if(typeof reportedResponses!=='string'||reportedResponses.length>30000||reportedResponses.includes('\0'))throw Error('Check the length and content of the submitted answers.')
+    if(job.dispatch)job.dispatch={...job.dispatch,state:'recorded'}
+    job.externalSubmission={appliedBy:externalAppliedBy.trim(),recordedBy:actor,recordedAt:at,
+      ...(reportedResponses.trim()?{reportedResponses:reportedResponses.trim()}:{})}
+    job.submittedAt=at
+    job.submittedBy=actor
+    job.status='Applied'
   } else if (action==='submit') {
     if (old?.status!=='Approved'||!last?.approvedBy||last.submittedAt||changed) throw Error('Review and approve the current version before recording a submission.')
     if (!validDate(job.appliedOn) || job.appliedOn>today()) throw Error('Choose the actual application date through today.')

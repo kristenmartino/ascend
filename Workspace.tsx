@@ -437,6 +437,8 @@ function Role({threads,setThreads,revision,data,actor,busy,error,save,close,done
   const [date,chooseDate]=useState(()=>today())
   const [confirmed,confirmSubmit]=useState(false)
   const [reported,setReported]=useState('')
+  const [externalAppliedBy,setExternalAppliedBy]=useState('')
+  const [externalReported,setExternalReported]=useState('')
   const [copied,copyLabel]=useState('')
   const submitted=original && isSubmitted(original)
   const locked=Boolean(original?.submittedAt)
@@ -445,9 +447,10 @@ function Role({threads,setThreads,revision,data,actor,busy,error,save,close,done
   const approved=original?.status==='Approved' && job.status==='Approved'
   const revised=approved&&['title','company','url','reqId',...Object.keys(materials)].some(k=>job[k]!== (original[k]??''))
   const canSubmit=approved&&!revised
+  const canRecordExternal=!submitted&&!lockedRun(original)&&original?.dispatch?.state!=='confirmed'
   const fit=scoreJob(job,data.weights)
   const allowTailor=!submitted && job.status!=='Closed'&&!lockedRun(job)
-  const tabs=['Role',...(allowTailor?['Tailor']:[]),'Materials','Fit',...(versions.length?['Versions']:[]),...(canSubmit?['Apply','Submission']:[])]
+  const tabs=['Role',...(allowTailor?['Tailor']:[]),'Materials','Fit',...(versions.length?['Versions']:[]),...(canSubmit?['Apply','Submission']:[]),...(canRecordExternal?['External submission']:[])]
   const [newMatch,match]=useState('')
   const top=useRef<HTMLDivElement>(null)
   useEffect(()=>{
@@ -520,10 +523,11 @@ function Role({threads,setThreads,revision,data,actor,busy,error,save,close,done
         const found=matchJob(job,data.jobs)
         if(found.kind==='possible'){match(found.reason||'A similar role is already in your pipeline.');return}
       }
-      const draft=action==='submit'?{...job,appliedOn:date}:job
-      const next=saveJob(data,draft,actor,action,reported)
+      const draft=['submit','recordExternal'].includes(action)?{...job,appliedOn:date}:job
+      const next=saveJob(data,draft,actor,action,action==='recordExternal'?externalReported:reported,externalAppliedBy)
       if(await save(next)){
-        if(action==='submit')done('Submission recorded','Pipeline')
+        if(action==='recordExternal')done('External application recorded','Pipeline')
+        else if(action==='submit')done('Submission recorded','Pipeline')
         else if(action==='approve')done('Approved · Ready to apply','Today')
         else done(revised?'New draft saved. Approval cleared.':'Role saved', !original?'Today':undefined)
       }
@@ -564,7 +568,7 @@ function Role({threads,setThreads,revision,data,actor,busy,error,save,close,done
       </>}
     </section>
   const footer=<>
-    {section==='Apply'?<button className={s.btn} disabled={busy} onClick={()=>move('Role')}>Role details</button>:section==='Tailor' ? <>{staged&&<button className={s.btn} disabled={busy||pending} onClick={()=>commit()}>Save role</button>}<button className={s.btn} disabled={busy||pending} onClick={()=>move('Materials')}>Back to materials</button></> : section==='Submission' ?
+    {section==='External submission'?<button className={s.primary} disabled={busy||pending||!confirmed||!date||!externalAppliedBy.trim()} onClick={()=>commit('recordExternal')}>Record external application</button>:section==='Apply'?<button className={s.btn} disabled={busy} onClick={()=>move('Role')}>Role details</button>:section==='Tailor' ? <>{staged&&<button className={s.btn} disabled={busy||pending} onClick={()=>commit()}>Save role</button>}<button className={s.btn} disabled={busy||pending} onClick={()=>move('Materials')}>Back to materials</button></> : section==='Submission' ?
       <button className={s.primary} disabled={busy||pending||!confirmed||!date} onClick={()=>commit('submit')}>Mark as Applied</button> :
       <>
         <button className={section==='Materials'&&canApprove||canSubmit?s.btn:s.primary} disabled={busy||pending} onClick={()=>commit()}>{newMatch?'Save anyway':'Save'}</button>
@@ -596,6 +600,7 @@ function Role({threads,setThreads,revision,data,actor,busy,error,save,close,done
         <label>Follow up on<input type="date" value={job.followUp||''} onChange={e=>patch({followUp:e.target.value})}/></label>
       </div>
       {submitted && <label>Applied on<input type="date" max={today()} readOnly={locked} value={job.appliedOn||''} onChange={e=>patch({appliedOn:e.target.value})}/></label>}
+      {job.externalSubmission&&<p className={s.notice}>Applied externally by <b>{job.externalSubmission.appliedBy}</b> · Recorded by {job.externalSubmission.recordedBy} · {stamp(job.externalSubmission.recordedAt)}. Submitted materials were not verified by Ascend.</p>}
       {field('notes','Notes',3)}
       <div className={s.pair}>{field('source','Source')}{field('reqId','Requisition ID',0,locked)}</div>
       <div className={s.pair}>{field('location','Location')}{field('pay','Compensation')}</div>
@@ -604,6 +609,7 @@ function Role({threads,setThreads,revision,data,actor,busy,error,save,close,done
       {!submitted&&<div className={s.inline}>
         <button className={s.link} disabled={pending} onClick={()=>move('Materials')}>Review materials <Icon name="arrow"/></button>
         {allowTailor&&<button className={s.primary} disabled={pending||busy} onClick={()=>move('Tailor')}>Tailor application</button>}
+        {canRecordExternal&&<button className={s.link} disabled={pending||busy} onClick={()=>move('External submission')}>Already applied externally?</button>}
       </div>}
     </>}
     {['Materials','Tailor'].includes(section)&&posting}
@@ -614,7 +620,7 @@ function Role({threads,setThreads,revision,data,actor,busy,error,save,close,done
       {allowTailor&&job.id&&(job.resume||job.coverLetter)&&<ApplicationChat {...{job,threads,setThreads,profile,setProfile,readPosting}} disabled={busy||pending} onUse={patch}/>}
       {revision&&<p className={s.notice}>Your revision is in the editor. Check it before saving. Cancel to keep the previous version.</p>}
       <Trace trace={job.tailoring}/>
-      {submitted ? <p className={s.notice}>{hasText(job)?'Submitted materials are locked.':'There are no materials attached to this historical record.'}</p> :
+      {submitted ? <p className={s.notice}>{job.externalSubmission?'External application. Any saved drafts below were not verified as submitted.':hasText(job)?'Submitted materials are locked.':'There are no materials attached to this historical record.'}</p> :
         <p className={s.notice}>{canSubmit?'Approved by '+(last?.approvedBy||'a reviewer')+'. Edits require fresh approval.':'Add a résumé, cover letter or answers to approve a version. Approve only saves the decision without sending.'}</p>}
       {['strengths','gaps','positioning','description'].some(k=>job[k])&&
         <details><summary>Role and tailoring notes</summary>
@@ -652,6 +658,17 @@ function Role({threads,setThreads,revision,data,actor,busy,error,save,close,done
       <Trace trace={v.tailoring}/>
       {Object.entries(materials).map(([k,label])=>v[k]&&<div key={k}><b>{label}</b><p className={s.pre}>{v[k]}</p></div>)}
     </details>)}
+    {section==='External submission'&&canRecordExternal&&<>
+      <h3>Record a completed external application</h3>
+      <p>{job.company||'Employer'} · {job.title||'Role'}</p>
+      <Posting url={job.url}/>
+      <p>This records an application already completed outside Ascend. It does not send anything or mark any existing draft as submitted.</p>
+      <label>Application date<input type="date" value={date} max={today()} onChange={e=>{chooseDate(e.target.value);confirmSubmit(false)}}/></label>
+      <label>Applied by<input value={externalAppliedBy} onChange={e=>{setExternalAppliedBy(e.target.value);setDirty(true);confirmSubmit(false)}} maxLength={200} placeholder="Your name or the person who applied"/></label>
+      <label>Questions and answers actually submitted · optional<textarea rows={4} maxLength={30000} value={externalReported} onChange={e=>{setExternalReported(e.target.value);setDirty(true);confirmSubmit(false)}} placeholder="Enter only known submitted answers"/></label>
+      <p>Leave unknown materials and answers blank. Both members can see this record; omit sensitive identifiers.</p>
+      <label className={s.confirm}><input type="checkbox" checked={confirmed} onChange={e=>confirmSubmit(e.target.checked)}/>I confirm the application was already submitted outside Ascend on this date.</label>
+    </>}
     {section==='Apply'&&canSubmit&&<ApplyPanel {...{readPosting,job,profile,data,busy,dirty,applyNow,checkForm,move,done,save,actor}}/>}
     {section==='Submission' && canSubmit && <>
       <h3>{job.company} · {job.title}</h3>

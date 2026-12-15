@@ -149,3 +149,103 @@ test('malformed drafts never silently become empty leads',()=>{
     assert.equal(row.kind,'invalid')
   }
 })
+
+test('external record counts once without claiming a reviewed version was sent',async()=>{
+  const {candidates,reviewRow}=await import('./daily.mjs')
+  const {joinCareer}=await import('./career.mjs')
+  const {archiveRows,findSubmissions}=await import('./archive.mjs')
+  const day=today()
+  const saved=saveJob(workspace(),role(),a)
+  const record=(data,patch={},by='Helper',responses='')=>saveJob(data,{...data.jobs[0],appliedOn:day,...patch},b,'recordExternal',responses,by)
+  const next=record(saved),job=next.jobs[0]
+  assert.equal(job.status,'Applied')
+  assert.equal(job.appliedOn,day)
+  assert.equal(job.submittedBy,b)
+  assert.equal(job.externalSubmission.appliedBy,'Helper')
+  assert.equal(job.externalSubmission.recordedBy,b)
+  assert.equal(job.externalSubmission.recordedAt,job.submittedAt)
+  assert.deepEqual(job.versions,[])
+  assert.equal(weekCount(next.jobs,day),1)
+  assert.equal(candidates(next).length,0)
+  assert.match(reviewRow(next,job,a).issue,/Already submitted/)
+  assert.equal(weekCount(saved.jobs,day),0)
+  assert.throws(()=>record(next),/already submitted/)
+  assert.throws(()=>edit(next,{appliedOn:'2026-01-01'}),/locked/)
+  assert.throws(()=>edit(next,{resume:'Changed'}),/locked/)
+  assert.throws(()=>edit(next,{status:'Saved'}),/already submitted/)
+  const followed=edit(next,{status:'Interview',notes:'Follow up',externalSubmission:{appliedBy:'Forged'}})
+  assert.deepEqual(followed.jobs[0].externalSubmission,job.externalSubmission)
+  assert.equal(followed.jobs[0].status,'Interview')
+  assert.equal(weekCount(followed.jobs,day),1)
+  const rows=archiveRows(joinCareer([],next.jobs,next.weights,day))
+  assert.equal(rows.length,1)
+  assert.equal(rows[0].availability,'Unavailable')
+  assert.equal(rows[0].docs.length,0)
+  assert.match(rows[0].evidence,/Applied by Helper/)
+  assert.equal(rows[0].version,undefined)
+  assert.equal(findSubmissions(rows,'Helper').length,1)
+
+  const approved=edit(edit(saved,{resume:'Unsent draft'}),{},'approve')
+  const outside=record(approved,{},'Candidate','Actually submitted answer')
+  assert.deepEqual(outside.jobs[0].versions,approved.jobs[0].versions)
+  assert(!outside.jobs[0].versions.some(v=>v.submittedAt))
+  const [archive]=archiveRows(joinCareer([],outside.jobs,outside.weights,day))
+  assert.equal(archive.availability,'Recorded')
+  assert.equal(archive.reported,'Actually submitted answer')
+  assert.equal(archive.docs.length,0)
+  assert.equal(archive.version,undefined)
+  assert.equal(findSubmissions([archive],'Unsent draft').length,0)
+  const privateNotes=[{key:'n:reported:a:'+outside.jobs[0].id,data:{text:'Separate private copy'}}]
+  const [withPrivate]=archiveRows(joinCareer(privateNotes,outside.jobs,outside.weights,day))
+  assert.match(withPrivate.reported,/Actually submitted answer/)
+  assert.match(withPrivate.reported,/Separate private copy/)
+  assert.equal(edit(outside,{notes:'New note'}).jobs[0].notes,'New note')
+})
+
+test('external recording validates date, submitter and identity and never bypasses a delivery hold',()=>{
+  const day=today(),saved=saveJob(workspace(),role(),a)
+  const draft={...saved.jobs[0],appliedOn:day}
+  const record=(data,job=draft,by='Candidate',responses='')=>saveJob(data,job,b,'recordExternal',responses,by)
+  for(const bad of ['', '2026-02-30','2999-01-01'])
+    assert.throws(()=>record(saved,{...draft,appliedOn:bad}),/actual application date/)
+  for(const who of ['', '   ', '\nName','x'.repeat(201),null])
+    assert.throws(()=>record(saved,draft,who),/actually submitted/)
+  assert.throws(()=>record(saved,draft,'Candidate','x'.repeat(30001)),/submitted answers/)
+  assert.throws(()=>record(saved,{...draft,resume:'Unreviewed draft'}),/Save role or draft changes/)
+  for(const state of ['running','uncertain','confirmed']){
+    const held={...saved,jobs:[{...saved.jobs[0],dispatch:{state,at:'2020-01-01'}}]}
+    assert.throws(()=>record(held,{...held.jobs[0],appliedOn:day}),/check/i)
+  }
+  const created=record(workspace(),{...role(),appliedOn:day})
+  assert.equal(created.jobs.length,1)
+  assert.equal(created.jobs[0].status,'Applied')
+  assert.throws(()=>record(created,{...role(),appliedOn:day}),/already in your pipeline/)
+  const forged=saveJob(workspace(),{...role(),externalSubmission:{appliedBy:'Forged'}},a)
+  assert.equal(forged.jobs[0].externalSubmission,undefined)
+})
+
+test('linked external submissions keep both private copies and shared attribution without counting twice',async()=>{
+  const {joinCareer,insights}=await import('./career.mjs')
+  const {archiveRows,findSubmissions}=await import('./archive.mjs')
+  const day=today(),result=saveJob(workspace(),{...role(),source:'Example',appliedOn:day},b,'recordExternal','Original response','Helper')
+  const [job]=result.jobs
+  const privateRecords=[
+    {key:'h:prior',data:{source:job.source,recordId:job.id,applied:day,company:job.company,title:job.title,portal:'Submitted',responseText:'Export evidence'}},
+    {key:'n:reported:h:prior',data:{text:'History copy'}},
+    {key:'n:reported:a:'+job.id,data:{text:'Tracker copy'}}
+  ]
+  const hub=joinCareer(privateRecords,result.jobs,result.weights,day)
+  const rows=archiveRows(hub)
+  assert.equal(rows.length,1)
+  assert.equal(insights(hub.roles,[]).submitted,1)
+  assert.equal(weekCount(result.jobs,day),1)
+  assert.equal(rows[0].answers,'')
+  assert.equal(rows[0].historyKey,'h:prior')
+  assert.match(rows[0].evidence,/Applied by Helper/)
+  for(const term of ['Original response','History copy','Tracker copy','Helper',b])
+    assert.equal(findSubmissions(rows,term,'Recorded').length,1,term)
+  assert.equal(findSubmissions(rows,'Export evidence','Recovered').length,1)
+  const [shared]=archiveRows(joinCareer([],result.jobs,result.weights,day))
+  assert.equal(shared.reported,'Original response')
+  assert.equal(shared.recorded,'')
+})

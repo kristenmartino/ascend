@@ -15,17 +15,20 @@ export function archiveRows(hub){
     const job=x.job,h=job?x.history:x
     const keys=x.history?[x.key,h.key]:[x.key]
     const v=job?.versions?.find(v=>v.submittedAt)
+    const external=job?.externalSubmission
     const receipt=v?.dispatch?.state==='confirmed'?v.dispatch:null
     // Both keys can have independent private records, including notes
     // saved before linkage. Keep receipt fields separate from those copies.
     const extras=[...keys.map(k=>hub.get('n:submission:'+k)),h].filter(Boolean)
-    const reported=combine([...keys.map(k=>hub.get('n:reported:'+k)?.text),v?.reportedResponses])
+    const reported=combine([...keys.map(k=>hub.get('n:reported:'+k)?.text),external?.reportedResponses,v?.reportedResponses])
     const recorded=combine(extras.map(e=>e.responseText))
     const answers=lines(receipt&&v.responses)
     const contact=lines(receipt&&v.contact)
     const availability=answers?'Captured':recorded?'Recovered':reported?'Recorded':
       receipt&&(receipt.answerCount===0||v.responses?.length===0)?'No screening questions':'Unavailable'
-    const evidence=receipt?'Employer receipt confirmed':v?'Recorded manually':extras.find(e=>e.evidence)?.evidence||'Application history'
+    const evidence=receipt?'Employer receipt confirmed':external?
+      'External submission · Applied by '+external.appliedBy+' · Recorded by '+external.recordedBy:
+      v?'Recorded manually':extras.find(e=>e.evidence)?.evidence||'Application history'
     const company=v?.company||x.company,title=v?.title||x.title,applied=v?.appliedOn||x.applied
     const ref=v?.reqId||job?.reqId||h?.ref||job?.id
     const url=safeUrl(v?.url||x.url||h?.url)
@@ -45,7 +48,7 @@ export function archiveRows(hub){
     }
     const response=[answers,recorded,reported].filter(Boolean).join('\n')
     const index=fold([company,title,ref,applied,x.source,x.location,x.label,h?.portal,h?.recordId,h?.ref,job?.id,
-      contact,response,receipt?.email,...docs.map(d=>d[1])].join(' '))
+      contact,response,receipt?.email,external?.appliedBy,external?.recordedBy,...docs.map(d=>d[1])].join(' '))
     rows.push({key:x.key,historyKey:x.history?.key,linkConflict:x.linkConflict,job,company,title,source:x.source,applied,ref,url,location:x.location,
       status:x.label,version:v?.number,receipt,availability,evidence,answers,recorded,reported,contact,docs,
       hasAnswers:!!response,response,index})
