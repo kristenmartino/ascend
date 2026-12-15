@@ -401,7 +401,7 @@ test('expired, duplicate, submitted and closed roles stay out. Follow-ups and un
 })
 test('deadline placement avoids late blocks and crossing lunch, summer dates account for Eastern time',()=>{
   const timed=lead('a',{postingInfo:{validThrough:'2026-12-16T15:15:00Z'},effortMinutes:30})
-  const r=suggest({data:workspace({jobs:[timed]})})
+  const r=suggest({data:workspace({jobs:[timed]}),durations:{'role:a':30}})
   assert.ok(!r.changes.some(t=>t.jobId==='a'))
   assert.ok(r.deferred.some(t=>t.jobId==='a'))
   const s=suggest({date:'2027-06-01',data:workspace({jobs:[lead('s',{postingInfo:{validThrough:'2027-06-01T14:30:00Z'},effortMinutes:30})]})})
@@ -561,4 +561,19 @@ test('applying named calendar updates reads only this owner’s reminder rules',
   assert.equal(pending.holdChoice,undefined)
   await assert.rejects(api(change,request('another')),/private reminders/)
   assert.equal(posted,1)
+})
+
+test('AI task defaults, personal settings and one-off edits reflow the plan',()=>{
+  const data=workspace({jobs:[lead('a',{effortMinutes:90}),lead('b',{resume:'Draft'}),
+    lead('c',{status:'Approved'}),lead('d',{status:'Applied',followUp:date})]})
+  const times=r=>Object.fromEntries(r.changes.filter(t=>t.jobId).map(t=>[t.jobId,t.minutes]))
+  assert.deepEqual(times(suggest({data})),{a:10,b:5,c:3,d:5})
+  const plan=suggest({data,goals:{...quiet,review:7},durations:{'role:a':25}})
+  assert.deepEqual(times(plan),{a:25,b:7,c:3,d:5})
+  const saved=saveRecommendation(plan,date,0)
+  assert.equal(saved.items.find(t=>t.jobId==='a').minutes,25)
+  assert.equal(saved.adaptive.goals.draft,10)
+  assert.equal(preferences(null,historyOf([date,saved]).rows,'2026-12-17').review,7)
+  assert.deepEqual(times(suggest({day:saved,data,goals:saved.adaptive.goals,rebuild:true})),{a:10,b:7,c:3,d:5})
+  assert.deepEqual(times(suggest({data,durations:{'role:a':-1},goals:{...quiet,review:0}})),{a:10,b:5,c:3,d:5})
 })

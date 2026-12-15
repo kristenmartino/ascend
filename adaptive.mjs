@@ -1,10 +1,10 @@
-import {calendarSummary,checkDay,clock,createDay,timeline,validDate} from './planner-engine.mjs'
+import {taskTimes,taskMinutes,calendarSummary,checkDay,clock,createDay,timeline,validDate} from './planner-engine.mjs'
 import {byId,spanFor,tracks} from './activity-model.mjs'
 import {candidates,hasDraft} from './daily.mjs'
 import {isSubmitted,today,weekCount} from './workflow.mjs'
 import {lockedRun} from './delivery.mjs'
 
-export const defaults={buffer:60,answer:100,reach:100,course:125,pmp:100,carry:true,track:'interview'}
+export const defaults={...taskTimes,buffer:60,answer:100,reach:100,course:125,pmp:100,carry:true,track:'interview'}
 export const measures=['answer','reach','course','pmp']
 const plus=(date,n)=>spanFor(date,'Day',n)[0]
 const tasks=day=>day?.items?.filter(x=>x.type==='task')||[]
@@ -23,6 +23,7 @@ export function preferences(day,history,date){
   for(const k of ['buffer',...measures]){
     if(Number.isInteger(raw[k])&&raw[k]>=0&&raw[k]<=(k==='buffer'?240:1200))settings[k]=raw[k]
   }
+  for(const k of Object.keys(taskTimes))settings[k]=taskMinutes(raw,k)
   if(typeof raw.carry==='boolean')settings.carry=raw.carry
   if(tracks.some(t=>t.key===raw.track))settings.track=raw.track
   return settings
@@ -75,7 +76,7 @@ function priorWork(rows,date,current){
 }
 const round5=n=>Math.ceil(n/5)*5
 const title=(verb,j)=>(verb+' · '+j.company+' — '+j.title).slice(0,180)
-export function recommend({day,data,date,current,now,history,goals,skip=[],rebuild=false,weekendWork=false,gym=false}){
+export function recommend({day,data,date,current,now,history,goals,durations={},skip=[],rebuild=false,weekendWork=false,gym=false}){
   if(!validDate(date)||date<current||!Number.isInteger(now)||now<0||now>1439)throw Error('Choose a current or future date.')
   const rows=history.rows
   const prefs=preferences({adaptive:{goals}},rows,date)
@@ -142,7 +143,7 @@ export function recommend({day,data,date,current,now,history,goals,skip=[],rebui
     const due=j.followUp&&validDate(j.followUp)&&j.followUp<=date
     const check=manual(j)&&!isSubmitted(j)
     if(!check&&!due)continue
-    urgent.push({jobId:j.id,priority:check?0:1,by:j.followUp||'',minutes:15,
+    urgent.push({jobId:j.id,priority:check?0:1,by:j.followUp||'',minutes:check?prefs.check:prefs.follow,
       title:title(check?'Check prior submission':'Follow up',j),area:check?'other':'reach',
       why:check?'Verify the previous attempt before applying again.':'Follow-up due '+j.followUp+'.'})
   }
@@ -150,8 +151,8 @@ export function recommend({day,data,date,current,now,history,goals,skip=[],rebui
     const due=closing(j,date)
     const soon=due.date&&due.date<=nextDay
     const approved=j.status==='Approved',review=hasDraft(j)
-    const minutes=approved?15:review?20:Math.min(90,Math.max(15,round5(Number(j.effortMinutes)||35)))
-    const verb=approved?'Check approved application':review?'Review application':'Tailor application'
+    const minutes=approved?prefs.check:review?prefs.review:prefs.draft
+    const verb=approved?'Check approved application':review?'Review application':'Prepare and review AI draft'
     const info={jobId:j.id,area:'apply',minutes,title:title(verb,j),deadline:due.end,
       priority:soon?2:active.has(j.id)?3:4,by:due.date||'',
       why:soon?'Posting closes '+due.date+(due.end<1440?' at '+timeLabel(due.end)+' ET':'')+'.':
@@ -174,7 +175,9 @@ export function recommend({day,data,date,current,now,history,goals,skip=[],rebui
   const offer=(task,key=identity(task),move=null)=>{
     if((!move&&(indexes.has(identity(task))||keys.has(key)))||placed.has(key))return false
     placed.add(key)
-    const option={...task,key}
+    const custom=durations[key]
+    if(!move&&Number.isInteger(custom)&&custom>=1&&custom<=540)task={...task,minutes:custom}
+    const option={...task,key,editable:!move}
     if(skipped.has(key)){omitted.push(option);indexes.add(identity(task));return false}
     const gap=gaps.find(g=>g.start+task.minutes<=Math.min(g.end,task.deadline??1440))
     if(!gap||budget<task.minutes||base.items.length>=200&&!move){
@@ -221,8 +224,8 @@ export function recommend({day,data,date,current,now,history,goals,skip=[],rebui
   fillApps(Math.min(target,scheduled+3))
   const course=courseChoice(history,date,prefs.track)
   const activities={
-    answer:['Record and review one STAR answer','stories'],
-    reach:['Research a contact and send a follow-up',undefined],
+    answer:['Practice and refine STAR answers','stories'],
+    reach:['Research contacts and draft outreach',undefined],
     course:course&&['Coursera · '+course.title,course.id],
     pmp:['Critical Path · PMP practice','critical-path']
   }

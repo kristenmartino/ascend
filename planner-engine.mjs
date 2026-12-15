@@ -242,18 +242,24 @@ export function changeDay(existing,cmd,now){
   return checkDay(day)
 }
 
+export const taskTimes={check:3,follow:5,review:5,draft:10}
+export function taskMinutes(raw,key){
+  const value=raw?.[key]
+  return Number.isInteger(value)&&value>=1&&value<=120?value:taskTimes[key]
+}
 export function suggestions(data,date,day){
   const used=new Set(day.items.map(b=>b.jobId))
   return data.jobs.flatMap(j=>{
     if(used.has(j.id)||j.status==='Closed')return []
     const due=j.followUp&&j.followUp<=date
     if(!due&&(isSubmitted(j)||!['Approved','Preparing','Saved'].includes(j.status)))return []
-    const review=j.status==='Preparing'||j.resume||j.coverLetter||j.answers
-    const group=due?0:j.status==='Approved'?1:review?2:3
-    const label=lockedRun(j)?'Check submission':['Follow up','Review approved application','Review materials','Prepare draft'][group]
-    const estimate=Math.round(Number(j.effortMinutes))
+    const review=j.versions?.length||j.resume||j.coverLetter||j.answers
+    const group=due?0:j.status==='Approved'?1:(review||j.status==='Preparing')?2:3
+    const stage=group===2&&!review?3:group
+    const label=lockedRun(j)?'Check submission':['Follow up','Review approved application','Review materials','Prepare draft'][stage]
+    const kind=lockedRun(j)?'check':['follow','check','review','draft'][stage]
     return [{id:j.id,title:(label+' · '+j.company+' — '+j.title).slice(0,180),
-      minutes:group<=1?15:validDuration(estimate)?estimate:group===2?20:35,
+      minutes:taskMinutes(day.adaptive?.goals,kind),
       group,priority:String(j.priority||'Z'),score:scoreJob(j,data.weights).score??-1,due:due?j.followUp:''}]
   }).sort((a,b)=>a.group-b.group||a.due.localeCompare(b.due)||a.priority.localeCompare(b.priority,'en',{numeric:true})||b.score-a.score)
 }
