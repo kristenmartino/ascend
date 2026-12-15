@@ -223,3 +223,125 @@ test('approved roles with pending delivery prompt a status check',()=>{
   pipeline.jobs[0].dispatch={state:'uncertain'}
   assert.match(suggestions(pipeline,date,data)[0].title,/Check submission/)
 })
+
+import {localPeriod,remotePeriod} from './planner-store.mjs'
+import {spanFor,summarize,tracks,games,byId,timeText,speechStats,coaching} from './activity-model.mjs'
+import serveLinks from './activity-links.mjs'
+const log={area:'pmp',resource:'critical-path',title:'PMP',minutes:20}
+const entry=(day,fields={},cmd={})=>changeDay(day,{kind:'log',entry:{...log,...fields},...cmd},615)
+const stats=(day)=>summarize([date],[{plan_date:date,data:day}])
+test('scheduled minutes and checkmarks never auto-credit actual hours',()=>{
+  const day=changeDay(data,{...log,kind:'task',minutes:45},0)
+  const id=get(day,'PMP').id
+  const done=changeDay(day,{kind:'toggle',id},615)
+  assert.equal(stats(done).actual,0)
+  assert.equal(stats(done).planned,45)
+  assert.equal(stats(done).done,1)
+  const saved=entry(day,{taskId:id},{complete:true})
+  assert.equal(stats(saved).done,1)
+  assert.equal(stats(saved).actual,20)
+  assert.equal(stats(saved).planned,45)
+  assert.equal(stats(saved).groups[0].id,'pmp')
+  assert.equal(stats(changeDay(saved,{kind:'toggle',id},620)).actual,20)
+  assert.equal(stats(day).done,0)
+  assert.equal(stats(day).actual,0)
+})
+test('independent sessions allow partial work, corrections and removing a single log',()=>{
+  const first=entry(data)
+  const second=entry(first,{minutes:50})
+  assert.equal(timeText(stats(second).actual),'1h 10m')
+  const revised=entry(second,{minutes:10},{id:first.sessions[0].id})
+  assert.equal(stats(revised).actual,60)
+  assert.equal(stats(revised).sessions,2)
+  const after=changeDay(revised,{kind:'unlog',id:first.sessions[0].id},0)
+  assert.equal(stats(after).actual,50)
+  assert.deepEqual(after.items,data.items)
+  assert.throws(()=>entry(after,{}, {id:'wrong'}))
+  assert.throws(()=>entry(after,{taskId:'wrong'}))
+  assert.throws(()=>entry(after,{minutes:1440}))
+  for(const fields of [{minutes:-2},{minutes:0},{minutes:0.75},{title:' '},{area:'apply'},{resource:'unknown'},{notes:'x'.repeat(3001)},{clip:'http://example.com'},{area:'constructor'}])assert.throws(()=>entry(data,fields))
+})
+test('course milestones are distinct across sessions and removed only with last completion',()=>{
+  const fields={area:'course',resource:'interview-1',finished:true}
+  const day=entry(entry(data,fields),fields)
+  assert.deepEqual(day.finishedCourses,['interview-1'])
+  const next=entry(day,{...fields,finished:false},{id:day.sessions[0].id})
+  assert.deepEqual(next.finishedCourses,['interview-1'])
+  const last=changeDay(next,{kind:'unlog',id:day.sessions[1].id},400)
+  assert.equal(last.finishedCourses,undefined)
+  assert.deepEqual(tracks.map(t=>t.lessons.length),[5,4])
+})
+test('week and month boundaries stay aligned across DST, Sundays, leap days and New Year',()=>{
+  assert.deepEqual(spanFor('2027-01-03','Week'),['2026-12-28','2026-12-29','2026-12-30','2026-12-31','2027-01-01','2027-01-02','2027-01-03'])
+  assert.equal(spanFor('2028-01-31','Month',1).length,29)
+  assert.equal(spanFor('2026-03-08','Week')[0],'2026-03-02')
+  assert.equal(spanFor('2026-12-31','Day',1)[0],'2027-01-01')
+  const rows=[{plan_date:date,data:entry(data)},{plan_date:'2026-12-31',data:entry(data)}]
+  assert.equal(summarize(spanFor(date,'Day'),rows).actual,20)
+  assert.equal(summarize(spanFor(date,'Week'),rows).actual,20)
+  assert.equal(summarize(spanFor(date,'Month'),rows).actual,40)
+})
+test('a pause preserves the study resource without creating unlogged hours',()=>{
+  const merged=fixed(changeDay(data,{kind:'task',...log,minutes:60},0),'Away',620,20,620,true)
+  assert.equal(stats(merged).planned,60)
+  assert.equal(stats(merged).actual,0)
+  assert.equal(merged.items.filter(x=>x.resource==='critical-path').length,2)
+})
+test('private read requests only the selected dates and the owner’s course markers',async()=>{
+  const auth={user:{id:'a'},access_token:'a'},cfg={key:'test',base:'https://test.invalid'}
+  const row={plan_date:date,owner_id:'a',revision:1,data:entry(data)}
+  const ask=async (url,opts)=>{
+    const q=new URL(url).searchParams
+    assert.equal(q.get('owner_id'),'eq.a');assert.equal(opts.credentials,'omit')
+    if(q.has('plan_date')){
+      assert.ok(q.get('plan_date').includes(date))
+      return Response.json([row])
+    }
+    assert.equal(q.get('select'),'owner_id,plan_date,completed:data->finishedCourses')
+    assert.equal(q.get('data->finishedCourses'),'not.is.null')
+    return Response.json([{plan_date:date,owner_id:'a',completed:['speaking-1']}])
+  }
+  const result=await remotePeriod(cfg,auth,spanFor(date,'Week'),ask)
+  assert.equal(result.rows.length,1)
+  assert.deepEqual(result.courses[0].completed,['speaking-1'])
+  for(const invalid of [{...row,owner_id:'b'},{...row,plan_date:'2026-11-18'}]){
+    await assert.rejects(remotePeriod(cfg,auth,[date],async()=>Response.json([invalid])))
+  }
+  await assert.rejects(remotePeriod(cfg,auth,[],ask))
+  assert.throws(()=>localPeriod({},[date,date]))
+})
+test('interview sessions include analysis inputs, never raw media or user-supplied URLs',()=>{
+  const day=entry(data,{area:'answer',resource:'stories',clip:crypto.randomUUID(),media:'bytes',url:'example',question:'How?',answer:'Um I delivered',seconds:2})
+  assert.equal(day.sessions[0].media,undefined)
+  assert.equal(day.sessions[0].url,undefined)
+  assert.equal(day.sessions[0].seconds,2)
+  assert.deepEqual(speechStats(day.sessions[0].answer,2),{words:3,pace:90,fillers:1})
+  assert.match(coaching(day.sessions[0]),/How\?/)
+  assert.ok(!coaching(day.sessions[0]).includes(day.sessions[0].clip))
+})
+test('resource endpoint requires membership and contains every mapped game',async()=>{
+  const original=global.fetch
+  const env=['NEXT_PUBLIC_SUPABASE_URL','NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY']
+  const old=env.map(k=>process.env[k])
+  const res={code:0,body:null,setHeader(){},status(n){this.code=n;return this},end(){},json(b){this.body=b}}
+  try{
+    process.env[env[0]]='https://example.invalid';process.env[env[1]]='test'
+    await serveLinks({method:'GET',headers:{}},res)
+    assert.equal(res.code,401)
+    global.fetch=async()=>Response.json([])
+    const req={method:'GET',headers:{authorization:'Bearer test'}}
+    await serveLinks(req,res)
+    assert.equal(res.code,401)
+    global.fetch=async()=>Response.json([{id:'a'}])
+    await serveLinks(req,res)
+    assert.equal(res.code,200)
+    assert.equal(new Set(games.map(([id])=>res.body[id])).size,13)
+    for(const [id] of games){
+      assert.ok(byId(id))
+      assert.match(res.body[id],/^[a-zA-Z0-9]{22}$/)
+    }
+  }finally{
+    global.fetch=original
+    env.forEach((k,i)=>{if(old[i]===undefined)delete process.env[k];else process.env[k]=old[i]})
+  }
+})

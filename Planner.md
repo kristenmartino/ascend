@@ -27,3 +27,13 @@ Draft from pipeline schedules due follow-ups and job preparation in available ti
 ## Verification
 
 Use npm test and npm run build. Exercise two different memberships, competing tabs, role review, lunch overlap, an all-day hold and a cancellation before extending the planner. Reuse calendarSnapshot, changeDay and draftWork behind an authenticated service for future assistants. Enforce server-side ownership, version checks and narrow tool permissions before allowing unattended writes.
+
+## Activity and study
+
+Open Activity or use /#activity after signing in. Choose a date. Use Plan to add a flexible task with a suggested duration or Log to enter actual minutes. A session can optionally check off today's linked task. Checkmarks alone never add minutes. The week starts Monday in Eastern time. Day, Week and Month compare saved minutes to flexible tasks including those awaiting open time. The date buttons below the bars select the detail day. Prior dates accept session edits without changing the old agenda. A first session on an empty day creates the default private plan.
+
+Practice & study contains Claude games and corresponding GitHub repositories. The two Coursera tracks use manual completion markers on saved sessions. Mark the final session for each course. Editing or removing that marker updates progress. Removing a session does not reopen a completed task. No course, game, calendar or application is marked complete externally.
+
+Record answer captures the microphone after permission, or accepts a file. For a two-sided practice session, attach an existing recording. Clips stay in this browser's IndexedDB on this device, scoped to the account and take. Browser storage can be cleared or evicted. Download a copy before clearing storage or switching devices. Locking Ascend leaves local recordings in the browser. Transcripts, notes and feedback are ordinary private planner fields. Paste a transcript for word count, possible fillers and estimated pace for a timed recording. Copy the coaching prompt, share the material you choose and save feedback with the entry. No media or prompts are sent to an AI provider automatically.
+
+The existing planner_days table needs no migration. Activity history reads the selected period and a projection of only course markers for other dates. The prepare hook creates the member-only /api/study endpoint. Vercel preview builds also provide /activity-sample for synthetic, in-memory UI checks. The sample does not load private links or access the real pipeline.

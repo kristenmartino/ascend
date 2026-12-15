@@ -66,3 +66,41 @@ export async function remoteDay(config,session,date,change,request=fetch){
   if(change&&row.revision!==change.expected+1)throw Error(conflict)
   return row
 }
+
+function period(dates){
+  if(!Array.isArray(dates)||!dates.length||dates.length>31||
+    dates.some((d,i)=>!validDate(d)||i>0&&Date.parse(d)-Date.parse(dates[i-1])!==86400000))
+    throw Error('Select one day, week or month.')
+}
+export function localPeriod(storage,dates){
+  period(dates)
+  const courses=[]
+  for(let i=0;i<storage.length;i++){
+    const key=storage.key(i)
+    if(!key?.startsWith('ascend.preview.planner.v1.'))continue
+    const row=localDay(storage,key.split('.').at(-1))
+    if(row?.data.finishedCourses)courses.push({plan_date:row.plan_date,completed:row.data.finishedCourses})
+  }
+  return {rows:dates.map(d=>localDay(storage,d)).filter(Boolean),courses}
+}
+export async function remotePeriod(config,session,dates,request=fetch){
+  period(dates)
+  const owner=session?.user?.id
+  if(!owner||!session.access_token)throw Error('Sign in again.')
+  const get=async course=>{
+    const query=new URLSearchParams({owner_id:'eq.'+owner,order:'plan_date.desc',
+      select:course?'owner_id,plan_date,completed:data->finishedCourses':'owner_id,plan_date,revision,data'})
+    if(course)query.set('data->finishedCourses','not.is.null')
+    else query.set('plan_date','in.('+dates.join(',')+')')
+    const result=await request(config.base+'/rest/v1/planner_days?'+query,{method:'GET',cache:'no-store',credentials:'omit',
+      headers:{apikey:config.key,Authorization:'Bearer '+session.access_token}})
+    if(!result.ok)throw Error('Activity history unavailable. Reload to try again.')
+    const rows=await result.json()
+    if(!Array.isArray(rows)||new Set(rows.map(r=>r.plan_date)).size!==rows.length||
+       rows.some(r=>r.owner_id!==owner||!validDate(r.plan_date)||(course?!Array.isArray(r.completed):!dates.includes(r.plan_date))))
+      throw Error('Could not verify private activity history.')
+    return course?rows:rows.map(r=>verify(r,r.plan_date))
+  }
+  const [rows,courses]=await Promise.all([get(false),get(true)])
+  return {rows,courses}
+}

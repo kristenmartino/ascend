@@ -1,5 +1,5 @@
 import {sendInOrder} from './daily.mjs'
-import {localDay,remoteDay} from './planner-store.mjs'
+import {localDay,remoteDay,localPeriod,remotePeriod} from './planner-store.mjs'
 import Head from 'next/head'
 import { useEffect, useRef, useState } from 'react'
 import { workspace, validateSave } from './workflow.mjs'
@@ -167,6 +167,21 @@ export default function Home() {
     return remoteDay({base,key},auth,date,change)
   }
 
+  async function studyLinks(){
+    if(snapshot?.preview&&isLocal())return {}
+    const auth=await activeSession()
+    const res=await fetch('/api/study',{headers:{Authorization:'Bearer '+auth.access_token},cache:'no-store',credentials:'omit'})
+    if(!res.ok||session.current!==auth)throw Error('Reload Ascend to reconnect your study links.')
+    return res.json()
+  }
+  async function planHistory(dates:string[]){
+    if(snapshot?.preview&&isLocal())return localPeriod(localStorage,dates)
+    const auth=await activeSession()
+    const history=await remotePeriod({base,key},auth,dates)
+    if(session.current!==auth)throw Error('Sign in again.')
+    return history
+  }
+
   async function sync(next?:any) {
     return run(async()=>{
       if(!snapshot) throw Error('Sign in again.')
@@ -206,6 +221,7 @@ export default function Home() {
     </Head>
     <style jsx global>{`body{margin:0}`}</style>
     {snapshot ? <Workspace key={refreshId} data={snapshot.data} actor={snapshot.actor} preview={snapshot.preview}
+      studyLinks={studyLinks} planHistory={planHistory} owner={session.current?.user.id||"preview"}
       planAccess={process.env.NEXT_PUBLIC_ASCEND_PLANNER==='0'?undefined:planAccess}
       applySelected={snapshot.preview?undefined:applySelected}
       applyNow={snapshot.preview?undefined:applyNow} readPosting={snapshot.preview?undefined:readPosting} busy={busy} error={error} save={sync} refresh={()=>sync()} lock={lock}/>

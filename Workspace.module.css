@@ -305,3 +305,6 @@
 .scroll .sendPanel .posting p{margin:7px 0 12px}
 .scroll .sendPanel input[type=email]{width:100%}
 .scroll .sendPanel .posting .primary{min-width:128px}
+@media(min-width:721px) and (max-width:1120px){.actor{display:none}.header .frame{gap:20px}.nav{gap:14px}}
+@media(max-width:430px){.nav{justify-content:space-between;gap:6px}.nav button{font-size:13px;gap:3px}.nav span{padding:2px 3px}}
+@media(max-width:360px){.nav span{display:none}.nav button{font-size:12px}}
