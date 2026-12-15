@@ -314,7 +314,7 @@ test('whole application includes profile, questions, prior versions and follow-u
     body=raw
     return JSON.stringify({feedback:'Explain results',changes:[{id:'R2',after:'• Reporting',why:'focus'},{id:'Z',after:'no',why:'bad'}]})
   }})}
-  const params={model,job:both,profile,questions,turns:[],request:'compare',signal:new AbortController().signal,progress(){}}
+  const params={model,job:both,profile,questions,turns:[],request:'Revise the summary',signal:new AbortController().signal,progress(){}}
   const reply=await chat(params)
   assert.equal(reply.changes.length,1)
   assert.equal(reply.skipped,1)
@@ -397,4 +397,36 @@ test('application editor excludes an oversized summary while retaining independe
   assert(patch.resume.includes('Product owner on billing platforms')&&patch.resume.includes('• Defined billing terms.'))
   assert(patch.coverLetter.includes('I specialize in billing.'))
   assert.throws(()=>stageChanges(role,rows,[{id:rows.find(r=>r.section==='summary').id,after:tooMuch}]))
+})
+
+import {intent} from './application-chat.mjs'
+const compareProjects='Compare the selected projects with alternatives in my profile. Rank them for this role and explain what to keep, replace or remove. Discuss first.'
+test('project comparison yields named recommendations even when the model returns unrelated edits',async()=>{
+  const role={...both,resume:cv,description:'Own backlog prioritization and collect user feedback.'}
+  const profile={contact:cv,jobs:[],items:[{job:'EMP-INDEPENDENT',text:'Built Beacon to track user feedback and backlog prioritization.',limits:[]}]}
+  const model={create:async()=>({destroy(){},prompt:async raw=>{
+    const payload=JSON.parse(raw)
+    assert(payload.current.some(r=>r.section==='summary'))
+    assert(payload.current.some(r=>r.text.includes('weekly reporting')))
+    return JSON.stringify({feedback:'I will rank them.',changes:[{id:'R2',after:'irrelevant',why:'AI'}]})
+  }})}
+  const out=await chat({job:role,profile,questions:[],turns:[],request:compareProjects,model,signal:new AbortController().signal,progress(){}})
+  assert.equal(intent(compareProjects),'rank')
+  assert.equal(out.skipped,0)
+  assert.deepEqual(out.changes,[])
+  assert.match(out.feedback,/1\. Beacon/)
+  assert.match(out.feedback,/Replace with Beacon/)
+  assert.doesNotMatch(out.feedback,/I will/)
+})
+test('discussion excludes model edits and includes both documents regardless of returned line ID',async()=>{
+  const model={create:async()=>({destroy(){},prompt:async raw=>{
+    const {current}=JSON.parse(raw)
+    assert(current.some(x=>x.section==='experience')&&current.some(x=>x.id.startsWith('L')))
+    return JSON.stringify({feedback:'Check your letter.',changes:[{id:'R2',after:'• A replacement',why:'test'}]})
+  }})}
+  const out=await chat({job:both,questions:[],turns:[],request:'Do not rewrite anything. Discuss first.',model,signal:new AbortController().signal,progress(){}})
+  assert.deepEqual(out.changes,[])
+  assert.equal(out.skipped,0)
+  assert.equal(intent('Revise both documents'),'edit')
+  assert.equal(intent('Which projects are strongest?'),'rank')
 })

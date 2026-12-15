@@ -1,3 +1,4 @@
+import {candidates,comparison,rankSchema} from './project-comparison.mjs'
 import {resumeLines,sectionIssue,guidance,style} from './resume-sections.mjs'
 import {languageOptions} from './tailor.mjs'
 import {reviewMode,resolvePosting} from './review-ai.mjs'
@@ -84,11 +85,31 @@ async function digest(model,context,source,signal,progress){
   }
   return notes.join('\n')
 }
+export function intent(request){
+  const veto=/\b(?:discuss first|discussion only|no (?:edits?|revisions?|changes?)|(?:do not|don['’]t|without|before) (?:make |making |suggesting |proposing )?(?:any )?(?:edit|revis|rewrit|chang|draft)\w*)\b/i.test(request)
+  if(!veto&&/\b(?:revise|rewrite|redraft|reword|improve (?:my|this|the|both)|suggest (?:edits|changes|revisions)|propose (?:specific )?(?:improvements|edits|changes)|edit (?:this|my|the|both)|make (?:these|those|the) changes)\b/i.test(request))return 'edit'
+  if(/\bprojects?\b/i.test(request)&&/\b(?:compar\w*|rank\w*|evaluat\w*|selection|strongest|best|keep|replace|remove)\b/i.test(request))return 'rank'
+  return 'discuss'
+}
+const discussSchema={type:'object',properties:{feedback:string},required:['feedback'],additionalProperties:false}
 export async function chat({job,profile,questions,turns,request,model,readPosting,signal,progress}){
   const found=await resolvePosting(job,readPosting,signal)
   const rows=documents(job)
   const p=matchingProfile(job,profile)?profile:null
   const context={company:job.company,title:job.title,request:clean(request),postingStatus:found.reviewUnavailable?'partial or unavailable':'full'}
+  const mode=intent(request)
+  if(mode==='rank'){
+    progress('Comparing selected projects and alternatives…')
+    const items=candidates(rows,p,found)
+    const posting=clean(found.description)
+    const prompt=rules+' Rank every project ID exactly once, strongest first. For each, quote a short exact requirement from the posting in requirement. In reason, name the project exactly and explain how its evidence supports or falls short of that requirement. Respect limits. Return JSON now. No edits.'
+    let raw=null
+    if(items.length&&posting&&model)try{
+      raw=await run(model,prompt,JSON.stringify({...context,posting,current:rows.map(({section,text})=>({section,text})),questions,previous:turns.at(-1)?.request,projects:items.map(({id,name,text,selected,limits})=>({id,name,text:clean(text),selected,limits}))}),signal,rankSchema,progress)
+    }catch{signal.throwIfAborted()}
+    return {request,feedback:comparison(items,raw,posting,!!p),changes:[],skipped:0,issues:[],partial:!!found.reviewUnavailable,sectioned:false}
+  }
+  const editing=mode==='edit'
   const background={
     posting:clean(found.description),questions,savedAnswers:clean(job.answers),
     conversation:turns.map(t=>[clean(t.request),clean(t.feedback),t.changes.map(c=>[c.before,c.after,c.decision])]),
@@ -100,7 +121,8 @@ export async function chat({job,profile,questions,turns,request,model,readPostin
   const current=rows.map(({id,text,editable,section,employer})=>({id,text,editable,section,employer}))
   const kinds=[...new Set(current.filter(r=>r.editable&&r.section).map(r=>r.section))]
   const guide=kinds.length?' For résumé rows only, follow these section rules. '+style+' '+kinds.map(k=>k+' — '+guidance(k)).join(' '):''
-  const ask=(materials,evidence)=>run(model,instructions+guide,JSON.stringify({...context,current:materials,evidence}),signal,schema,progress)
+  const system=editing?instructions+guide:rules+' Review the entire application. R and L identifiers locate passages within the résumé and cover letter. They do not restrict the review to a single line. Answer now in feedback only. Give concrete evidence from the application and actual posting. Do not describe the input, promise future analysis or draft replacements.'
+  const ask=(materials,evidence)=>run(model,system,JSON.stringify({...context,current:materials,evidence}),signal,editing?schema:discussSchema,progress)
   progress('Reviewing application…')
   let result=await ask(current,background)
   const sectioned=result===null
@@ -117,6 +139,7 @@ export async function chat({job,profile,questions,turns,request,model,readPostin
   }
   if(result===null)throw Error('This application exceeds the local model’s capacity.')
   const out=JSON.parse(result)
+  if(!editing&&out)out.changes=[]
   if(typeof out?.feedback!=='string'||!out.feedback.trim()||!Array.isArray(out.changes))throw Error('Invalid reply')
   const changes=[],issues=new Set()
   for(const c of out.changes){
