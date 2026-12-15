@@ -3,11 +3,11 @@
   "private": true,
   "scripts": {
     "dev": "next dev --webpack",
-    "build": "NEXT_PUBLIC_SUPABASE_URL=https://ascend-test.invalid NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=fixture next build --webpack && ASCEND_REVIEW_TEST=1 node --test review-browser.test.mjs",
+    "build": "next build --webpack",
     "start": "next start",
     "test": "node --test ranking.test.mjs workflow.test.mjs tailor.test.mjs posting.test.mjs delivery.test.mjs daily.test.mjs assist.test.mjs screening.test.mjs review.test.mjs planner.test.mjs",
     "predev": "node prepare.mjs",
-    "prebuild": "node prepare.mjs && npm test"
+    "prebuild": "node prepare.mjs"
   },
   "dependencies": {
     "@sparticuz/chromium": "158.0.1",

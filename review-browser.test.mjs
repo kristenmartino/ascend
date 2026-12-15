@@ -21,7 +21,7 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
   try{
     const p=await browser.newPage()
     p.setDefaultTimeout(6500)
-    p.on('pageerror',e=>{console.log(e.message);errors.push(e.message)})
+    p.on('pageerror',e=>errors.push(e.message))
     await p.setRequestInterception(true)
     p.on('request',async req=>{
       const u=new URL(req.url()),path=u.pathname
@@ -56,7 +56,6 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
       }})
     })
     const click=async name=>{
-      console.log('Testing',name)
       const el=await p.waitForFunction(prefix=>[...document.querySelectorAll('button,summary')].find(e=>
         e.getClientRects().length&&!e.disabled&&e.textContent.trim().startsWith(prefix)),{},name)
       await el.evaluate(e=>e.click())
@@ -86,6 +85,10 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
     assert.equal(await value(answer),before)
     await ask('Emphasize reconciliation')
     await p.waitForFunction(()=>document.querySelector('textarea[aria-label="Suggested revision"]')?.value==='I reconciled sales for stores.')
+    for(const width of [390,1280]){
+      await p.setViewport({width,height:880})
+      assert.equal(await p.evaluate(()=>document.body.scrollWidth),width)
+    }
     await click('Use answer')
     assert.equal(await value(answer),'I reconciled sales for stores.')
     await click('Save all answers')
@@ -95,6 +98,12 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
     await open()
     assert.equal(await value(answer),'I reconciled sales for stores.')
     assert.equal(await p.$eval('article input[type=checkbox]',el=>el.disabled),true)
+    await click('Saved answers (1)')
+    await click('Forget')
+    await click('Confirm removal')
+    await p.waitForFunction(()=>![...document.querySelectorAll('summary')].some(s=>s.textContent.startsWith('Saved answers (')))
+    assert.equal(snapshot.data.answerBook.length,0)
+    assert.equal(await value(answer),'I reconciled sales for stores.')
     await click('Review materials')
     await p.evaluate(()=>[...document.querySelectorAll('article details')].find(e=>e.querySelector('summary')?.textContent.startsWith('Review materials')).querySelector('button').click())
     await ask('Shorten this bullet')
@@ -104,7 +113,7 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
     assert(staged.includes('I built weekly sales reports.'))
     assert(staged.startsWith('ALEX TAYLOR'))
     assert.equal(snapshot.data.jobs[0].resume,role.resume)
-    assert.equal(snapshot.revision,1)
+    assert.equal(snapshot.revision,2)
     assert.deepEqual(errors,[])
   }finally{await browser.close()}
 })

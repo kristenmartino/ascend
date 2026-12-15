@@ -16,6 +16,19 @@ jobs:
         with:
           node-version: 24
       - run: npm ci
-      - run: npm run build
+      - name: Unit and isolated form tests
+        run: |
+          export ASCEND_TEST_CHROME="$(command -v google-chrome)"
+          test -n "$ASCEND_TEST_CHROME"
+          npm test
+          node --test form-browser.test.mjs
         env:
+          ASCEND_TEST_SINGLE_PROCESS: '1'
+      - name: Check the built app against mocked services
+        run: |
+          npm run build
+          ASCEND_REVIEW_TEST=1 node --test review-browser.test.mjs
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: 'https://ascend-test.invalid'
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'fixture'
           NEXT_TELEMETRY_DISABLED: '1'
