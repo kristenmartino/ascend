@@ -1,31 +1,31 @@
-import {isSubmitted,safeUrl} from './workflow.mjs'
+import {submittedRole} from './career.mjs'
+import {safeUrl} from './workflow.mjs'
 import {emailIn} from './delivery.mjs'
 
 const fold=value=>String(value??'').normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim()
 const lines=pairs=>(Array.isArray(pairs)?pairs:[]).map(p=>p.question+'\n'+p.answer).join('\n\n')
-const imported=x=>x.applied&&!/\b(?:pending|identified|draft|not (?:applied|submitted)|prepared)\b/i.test(x.portal||'')
+const combine=values=>[...new Set(values.filter(Boolean))].join('\n\n')
 
 // Use the version marked submitted, never the latest draft, profile or answer book.
 // One private history record may correspond to one tracker ID. Never merge by title.
 export function archiveRows(hub){
-  const history=new Map(hub.archive.filter(x=>x.recordId&&imported(x)).map(x=>[x.source+'|'+x.recordId,x]))
-  const seen=new Set(),rows=[]
+  const rows=[]
   for(const x of hub.roles){
-    const job=x.job
-    if(job?!isSubmitted(job):!imported(x))continue
-    const h=job?history.get(x.source+'|'+job.id):x
-    if(!job&&seen.has(x.key))continue
-    if(h)seen.add(h.key)
+    if(!submittedRole(x))continue
+    const job=x.job,h=job?x.history:x
+    const keys=x.history?[x.key,h.key]:[x.key]
     const v=job?.versions?.find(v=>v.submittedAt)
     const receipt=v?.dispatch?.state==='confirmed'?v.dispatch:null
-    const extra=hub.get('n:submission:'+x.key)||h||{}
-    const reported=hub.get('n:reported:'+x.key)?.text||v?.reportedResponses||''
-    const recorded=extra.responseText||''
+    // Both keys can have independent private records, including notes
+    // saved before linkage. Keep receipt fields separate from those copies.
+    const extras=[...keys.map(k=>hub.get('n:submission:'+k)),h].filter(Boolean)
+    const reported=combine([...keys.map(k=>hub.get('n:reported:'+k)?.text),v?.reportedResponses])
+    const recorded=combine(extras.map(e=>e.responseText))
     const answers=lines(receipt&&v.responses)
     const contact=lines(receipt&&v.contact)
     const availability=answers?'Captured':recorded?'Recovered':reported?'Recorded':
       receipt&&(receipt.answerCount===0||v.responses?.length===0)?'No screening questions':'Unavailable'
-    const evidence=receipt?'Employer receipt confirmed':v?'Recorded manually':extra.evidence||'Application history'
+    const evidence=receipt?'Employer receipt confirmed':v?'Recorded manually':extras.find(e=>e.evidence)?.evidence||'Application history'
     const company=v?.company||x.company,title=v?.title||x.title,applied=v?.appliedOn||x.applied
     const ref=v?.reqId||job?.reqId||h?.ref||job?.id
     const url=safeUrl(v?.url||x.url||h?.url)
@@ -40,13 +40,13 @@ export function archiveRows(hub){
         ['Saved cover letter',v.coverLetter])
       if(v.answers)docs.push(['Saved answer notes · submission unverified',v.answers])
     }
-    if(extra.resumeName)docs.push(['Résumé filename',extra.resumeName])
-    if(extra.resumeText)docs.push(['Recovered résumé',extra.resumeText])
-    if(extra.letterText)docs.push(['Recovered cover letter',extra.letterText])
+    for(const [field,label] of [['resumeName','Résumé filename'],['resumeText','Recovered résumé'],['letterText','Recovered cover letter']]){
+      for(const text of new Set(extras.map(e=>e[field]).filter(Boolean)))docs.push([label,text])
+    }
     const response=[answers,recorded,reported].filter(Boolean).join('\n')
-    const index=fold([company,title,ref,applied,x.source,x.location,x.label,h?.portal,h?.recordId,job?.id,
+    const index=fold([company,title,ref,applied,x.source,x.location,x.label,h?.portal,h?.recordId,h?.ref,job?.id,
       contact,response,receipt?.email,...docs.map(d=>d[1])].join(' '))
-    rows.push({key:x.key,job,company,title,source:x.source,applied,ref,url,location:x.location,
+    rows.push({key:x.key,historyKey:x.history?.key,linkConflict:x.linkConflict,job,company,title,source:x.source,applied,ref,url,location:x.location,
       status:x.label,version:v?.number,receipt,availability,evidence,answers,recorded,reported,contact,docs,
       hasAnswers:!!response,response,index})
   }
@@ -54,6 +54,9 @@ export function archiveRows(hub){
 }
 export function findSubmissions(rows,query,filter='',source=''){
   const words=fold(query).split(' ').filter(Boolean)
-  return rows.filter(x=>(!source||x.source===source)&&(!filter||(filter==='With answers'?x.hasAnswers:x.availability===filter))&&
-    words.every(w=>x.index.includes(w)))
+  // A linked row can contain all three kinds of evidence. Search each
+  // category even if the primary badge shows a different one.
+  const matches=x=>!filter||x.availability===filter||filter==='With answers'&&x.hasAnswers||
+    filter==='Recovered'&&x.recorded||filter==='Recorded'&&x.reported
+  return rows.filter(x=>(!source||x.source===source)&&matches(x)&&words.every(w=>x.index.includes(w)))
 }

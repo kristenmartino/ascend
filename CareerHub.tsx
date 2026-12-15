@@ -2,7 +2,7 @@ import {SortHeading,SortMenu} from './SortControls'
 import {applications,orderRows,applicationOrder,nextStep} from './table-order.mjs'
 import {useEffect,useMemo,useRef,useState} from 'react'
 import {safeUrl} from './workflow.mjs'
-import {joinCareer,insights,norm,outcomes,reason,nextRefresh,previewRecords,readMessages,refreshPeople,networkLink,planContact} from './career.mjs'
+import {joinCareer,insights,submittedRole,norm,outcomes,reason,nextRefresh,previewRecords,readMessages,refreshPeople,networkLink,planContact} from './career.mjs'
 import Network from './Network'
 import SubmittedArchive from './SubmittedArchive'
 import s from './CareerHub.module.css'
@@ -171,12 +171,16 @@ function Importer({hub,kind,day,close,finish}:any){
 }
 
 function Track({hub,x,day,close,finish}:any){
-  const [note,edit]=useState({...x.note,follow:x.follow})
+  const [initial]=useState({...x.note,follow:x.follow})
+  const [note,edit]=useState(initial)
   const [error,warn]=useState('')
   async function save(){
     try{
       if(note.reply&&(note.reply>day||note.reply<x.applied))throw Error('Use a reply date between submission and today.')
-      await hub.save([hub.patch('n:'+x.key,note)])
+      // Write only edits to the selected private record. Do not copy
+      // inherited history fields or the shared follow-up into the note.
+      const changes=Object.fromEntries(Object.entries(note).filter(([k,v])=>v!==initial[k]))
+      await hub.save([hub.patch('n:'+x.key,changes)])
       finish('Saved private tracking details.')
     }catch(e){warn(err(e))}
   }
@@ -184,6 +188,15 @@ function Track({hub,x,day,close,finish}:any){
     <div><h3>{x.title}</h3><p>{[x.source,x.applied&&dateLabel(x.applied),x.location,x.family].filter(Boolean).join(' · ')}</p></div>
     <div className={s.inset}><b>{x.status}</b><p>{[x.portal,x.highest,x.recordId].filter(Boolean).join(' · ')}</p>
       {safeUrl(x.url)&&<a href={safeUrl(x.url)} target="_blank" rel="noopener noreferrer">View posting ↗</a>}</div>
+    {x.linkConflict&&<p className={s.warn}>Another submission shares this source and ID. Compare the records before marking a duplicate.</p>}
+    {x.history&&<details className={s.inset}><summary>Linked history · original details</summary>
+      <p>{[x.history.outcome,x.historyNote.result,x.historyNote.interview&&'Interview completed',x.historyNote.referred&&'Referral made',
+        x.historyNote.duplicate&&'Marked duplicate in history'].filter(Boolean).join(' · ')}</p>
+      {x.historyNote.follow&&<p>Follow-up {dateLabel(x.historyNote.follow)}</p>}
+      {x.historyNote.reply&&<p>First reply {dateLabel(x.historyNote.reply)}</p>}
+      {x.historyNote.notes&&<p>{x.historyNote.notes}</p>}
+      <small>Edits below apply to your private tracker. The original history stays intact.</small>
+    </details>}
     <div className={s.fields}>
       <label>Private outcome<select value={note.result||''} onChange={e=>edit({...note,result:e.target.value})}><option value="">Use original status</option>{outcomes.map(k=><option key={k}>{k}</option>)}</select></label>
       <label>Follow-up<input type="date" value={note.follow||''} onChange={e=>edit({...note,follow:e.target.value})}/></label>
@@ -212,7 +225,7 @@ function Applications({hub,counts,data,open,go,toHub,focus,day,upload,say}:any){
   const rows=all.filter(x=>(!f.excludeDuplicates||!x.note.duplicate)&&(!f.referrals||x.referred)&&
     (!subset[f.tab]||subset[f.tab](x))&&(!f.stage||f.stage===x.label)&&(!f.source||f.source===x.source)&&
     (!f.family||x.family===f.family)&&(!f.company||norm(f.company)===norm(x.company))&&(!f.month||x.applied?.startsWith(f.month))&&
-    (!f.q||norm([x.company,x.title,x.location,x.recordId,x.family,x.note.notes].join(' ')).includes(norm(f.q))))
+    (!f.q||norm([x.company,x.title,x.location,x.recordId,x.ref,x.job?.id,x.family,x.note.notes,x.historyNote?.notes].join(' ')).includes(norm(f.q))))
   const rank=x=>x.due?0:needs(x)?1:x.active?2:x.archived?4:3
   const recent=(a,b)=>(b.applied||'').localeCompare(a.applied||'')
   const order=applicationOrder(f.order)
@@ -263,7 +276,8 @@ function Applications({hub,counts,data,open,go,toHub,focus,day,upload,say}:any){
       {f.excludeDuplicates&&<button className={s.btn} onClick={()=>patch({excludeDuplicates:false})}>Excluding duplicates ×</button>}
       {f.company&&<button className={s.btn} onClick={()=>patch({company:''})}>{f.company} ×</button>}
       <Paged key={JSON.stringify({...f,order:undefined})} rows={ordered} {...{order,change}} headers={['Company / Role',...f.cols,'Private']} render={x=>
-        <tr key={x.key}><td><button className={s.link} onClick={()=>inspect(x)}>{x.company}</button><small>{x.title}</small></td>
+        <tr key={x.key}><td><button className={s.link} onClick={()=>inspect(x)}>{x.company}</button><small>{x.title}</small>
+          {x.history&&<small>Linked history</small>}{x.linkConflict&&<small className={s.warn}>Review matching ID</small>}</td>
           {f.cols.map(k=><td key={k}>{field(x,k)}</td>)}<td><button className={s.btn} onClick={()=>track(x.key)}>Track</button></td></tr>}/>
     </section>
     <small>Matches use employer names. Review possible duplicates before excluding them in Track. Open a live role for materials and submission.</small>
@@ -283,8 +297,9 @@ function Insights({hub,toHub}:any){
   const [source,select]=useState(''),[family,group]=useState(''),[month,period]=useState(''),[referrals,refer]=useState(false)
   const roles=hub.roles.filter(x=>(!source||x.source===source)&&(!family||family===x.family)&&(!month||x.applied?.startsWith(month))&&(!referrals||x.referred))
   const m=insights(roles,hub.people)
-  const dates=unique(roles.filter(x=>x.applied&&!x.note.duplicate).map(x=>x.applied.slice(0,7)))
-  const bars=dates.map(d=>roles.filter(r=>!r.note.duplicate&&r.applied?.startsWith(d)).length)
+  const dated=roles.filter(x=>!x.note.duplicate&&x.applied&&submittedRole(x))
+  const dates=unique(dated.map(x=>x.applied.slice(0,7)))
+  const bars=dates.map(d=>dated.filter(r=>r.applied.startsWith(d)).length)
   const people=hub.people.filter(p=>p.messages?.length)
   const table=[
     ['Interview rate',m.interviews,m.known,'Confirmed interviews among submissions with a known decision or interview.'],

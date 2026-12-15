@@ -38,7 +38,6 @@ export function previewRecords(raw,kind,current=[]){
   const incoming=inputRows(raw,kind)
   if(!incoming.length||incoming.length>20000)throw Error('Choose a file with 1 to 20,000 records.')
   const keys=new Set(current.map(r=>r.key))
-  const taken=new Set(current.filter(r=>r.key.startsWith('h:')).map(r=>r.data.recordId).filter(Boolean))
   const rows=[]
   let skipped=0,duplicates=0
   for(const rawRow of incoming){
@@ -75,7 +74,6 @@ export function previewRecords(raw,kind,current=[]){
       const recordId=f('recordid','localid')
       if(!company||!title||!ref){skipped++;continue}
       key='h:'+norm(ref)
-      if(recordId&&taken.has(recordId)){duplicates++;continue}
       data={title:title.slice(0,320),company,applied:iso(f('applieddate','appliedon','appliedinlist','applied')),
         recordId,ref,source:'RocketJob',family:f('rolefamily'),location:f('location','listlocation'),
         url:safeUrl(f('postingurl','posting','url')),portal:f('portalstatus','originalportalstatus','status'),
@@ -85,7 +83,6 @@ export function previewRecords(raw,kind,current=[]){
     if(key.length>420||JSON.stringify(data).length>24000){skipped++;continue}
     if(keys.has(key)){duplicates++;continue}
     keys.add(key)
-    if(data.recordId)taken.add(data.recordId)
     rows.push({key,data,rev:0})
   }
   return {total:incoming.length,skipped,duplicates,rows}
@@ -171,6 +168,39 @@ function byOrg(map,co,value){
   if(!map.has(k))map.set(k,[])
   map.get(k).push(value)
 }
+export function submittedRole(x){
+  return x.job?isSubmitted(x.job):!!x.applied&&!/\b(?:pending|identified|draft|not (?:applied|submitted)|prepared)\b/i.test(x.portal||'')
+}
+
+// Join only the private read model. Never patch a shared job or re-key history.
+// A posting title alone is not an application ID. A reused ID, conflicting
+// details or multiple candidates need review instead of a last-write-wins join.
+function linkSubmissions(roles){
+  const groups=new Map(),linked=new Set()
+  for(const x of roles){
+    if(!submittedRole(x))continue
+    const source=norm(x.job?x.job.source:x.source),id=str(x.job?x.job.id:x.recordId)
+    if(!source||!id)continue
+    const key=JSON.stringify([source,id])
+    if(!groups.has(key))groups.set(key,[])
+    groups.get(key).push(x)
+  }
+  for(const matches of groups.values()){
+    if(matches.length<2)continue
+    const live=matches.find(x=>x.job),past=matches.find(x=>!x.job)
+    if(matches.length!==2||!live||!past||['company','title','applied'].some(k=>
+      live[k]&&past[k]&&norm(live[k])!==norm(past[k]))){
+      for(const x of matches)x.linkConflict=true
+      continue
+    }
+    live.history=past
+    for(const k of ['company','title','applied','location','family','url','portal','recordId','ref','highest','outcome','repeat']){
+      if(!live[k]&&past[k])live[k]=past[k]
+    }
+    linked.add(past)
+  }
+  return roles.filter(x=>!linked.has(x))
+}
 export function joinCareer(records,jobs,weights,day){
   const indexed=new Map(records.map(r=>[r.key,r]))
   const get=k=>indexed.get(k)?.data
@@ -183,24 +213,34 @@ export function joinCareer(records,jobs,weights,day){
   }
   const targetSet=new Set(targets.map(t=>norm(t.company)))
   const referred=new Set(people.flatMap(p=>(p.logs||[]).filter(l=>l.type==='Referral made'&&l.role).map(l=>l.role)))
-  const roles=[...jobs.map(job=>({key:'a:'+job.id,title:job.title,company:job.company,job,url:job.url,applied:job.appliedOn,
+  const roles=linkSubmissions([...jobs.map(job=>({key:'a:'+job.id,title:job.title,company:job.company,job,url:job.url,applied:job.appliedOn,
     family:job.family||job.roleFamily||'',source:job.source||'Direct',location:job.location,score:scoreJob(job,weights).score,
     status:job.status,finish:job.status==='Approved'&&job.dispatch?.state==='manual',active:job.status!=='Closed'})),
-    ...archive.map(h=>({...h,archived:true,status:h.outcome==='Not assessed'?'Check outcome':h.outcome,active:false}))]
+    ...archive.map(h=>({...h,archived:true,status:h.outcome==='Not assessed'?'Check outcome':h.outcome,active:false}))])
   const byRole=new Map(),possible=new Map()
   for(const x of roles){
-    x.note=get('n:'+x.key)||{}
-    x.label=x.note.result||x.status
+    const primary=get('n:'+x.key)||{}
+    x.note=primary
+    if(x.history){
+      byRole.set(x.history.key,x)
+      x.historyNote=get('n:'+x.history.key)||{}
+      // Inherit tracking fields until explicitly overridden. Free text stays
+      // on its original record. Excluding the old copy must not hide both.
+      const {notes,duplicate,...inherited}=x.historyNote
+      x.note={...inherited,...primary}
+    }
+    const outcome=x.history&&x.status==='Applied'&&x.outcome!=='Not assessed'?x.outcome:''
+    x.label=x.note.result||outcome||x.status
     x.follow=x.note.follow??x.job?.followUp??''
     x.due=!!x.follow&&x.follow<=day&&!x.note.duplicate&&!['Closed','Rejected'].includes(x.label)
-    x.referred=!!x.note.referred||referred.has(x.key)
+    x.referred=!!x.note.referred||referred.has(x.key)||referred.has(x.history?.key)
     x.people=peopleBy.get(norm(x.company))||[]
     byRole.set(x.key,x)
     byOrg(rolesBy,x.company,x)
     const id=norm(x.company)+'|'+norm(x.title)
     if(possible.has(id)){x.repeat=true;possible.get(id).repeat=true}
     else possible.set(id,x)
-    if(x.note.duplicate)x.repeat=true
+    if(x.note.duplicate||x.linkConflict)x.repeat=true
   }
   for(const p of people){
     p.roles=rolesBy.get(norm(p.company))||[]
@@ -220,7 +260,7 @@ export function reason(p){
   if(p.due)a.push('Follow-up due '+p.follow)
   if(p.current.length)a.push(p.current.length+' active '+(p.current.length===1?'role':'roles'))
   if(p.target)a.push('Target company')
-  const n=p.roles.filter(r=>r.archived).length
+  const n=p.roles.filter(r=>r.archived||r.history).length
   if(n)a.push(n+' past '+(n===1?'application':'applications'))
   return a.join(' · ')||'No matching job yet'
 }
@@ -231,10 +271,10 @@ export function noteDraft(p,role){
 }
 export function insights(roles,people){
   const include=roles.filter(x=>!x.note.duplicate)
-  const archive=include.filter(x=>x.archived)
-  const submitted=include.filter(x=>x.archived?!/pending|identified/i.test(x.portal)&&!!x.applied:isSubmitted(x.job))
-  const assessed=archive.filter(x=>x.note.result?x.note.result!=='Unverified':x.outcome!=='Not assessed')
-  const complete=r=>r.note.interview||['Interview completed','Offer'].includes(r.note.result)||
+  const archive=include.filter(x=>x.archived||x.history)
+  const submitted=include.filter(submittedRole)
+  const assessed=archive.filter(x=>x.note.result?x.note.result!=='Unverified':!!x.outcome&&x.outcome!=='Not assessed')
+  const complete=r=>r.note.interview||['Interview completed','Offer'].includes(r.label)||
     ['Interview','Offer'].includes(r.job?.status)||/hiring manager interview (completed|· no callback)/i.test(r.highest||'')
   const known=submitted.filter(r=>complete(r)||/^(Rejected|Closed|Not moved forward)/.test(r.label))
   const referred=submitted.filter(r=>r.referred)
