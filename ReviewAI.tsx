@@ -17,7 +17,7 @@ export default function ReviewAI(props:any){
   return <div className={c.tool}>
     <button type="button" className={c.ask} aria-expanded={open} disabled={!open&&disabled} onClick={()=>toggle(!open)}>
       <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinejoin="round" aria-hidden="true"><path d="M8 3Q9 10 15 11Q9 12 8 19Q7 12 1 11Q7 10 8 3ZM15 1Q15.5 4.5 19 5Q15.5 5.5 15 9Q14.5 5.5 11 5Q14.5 4.5 15 1Z"/></svg>
-      {open?'Close AI':mode==='explain'?'Ask AI to explain':'Ask AI'}
+      {open?'Close AI':mode==='explain'?'Ask AI to explain':field==='resume'?'Ask AI about one résumé line':'Ask AI'}
     </button>
     {open&&<div className={c.panel}>
       {parts.length>1&&<label>Line to review

@@ -1,11 +1,12 @@
 import {sections} from './resume-sections.mjs'
 import {useEffect,useRef,useState} from 'react'
-import {chat,documents,matchingProfile,screeningContext,stageChanges} from './application-chat.mjs'
+import {chat,intent,documents,matchingProfile,screeningContext,stageChanges} from './application-chat.mjs'
 import {languageOptions,checkProfile} from './tailor.mjs'
 import c from './ReviewTools.module.css'
 import s from './Workspace.module.css'
 
 const starters=[
+  ['Review whole application','Assess my entire application against this posting. Cover the résumé, cover letter and available answers separately. Identify the strongest evidence, gaps and inconsistencies. Discuss first.'],
   ['Evaluate project selection','Compare the selected projects with alternatives in my profile. Rank them for this role and explain what to keep, replace or remove. Discuss first.'],
   ['Find gaps','As the hiring manager, what would keep you from interviewing me? Check the documents and answers for gaps or inconsistencies.'],
   ['Revise both documents','Propose specific improvements to both my résumé and cover letter based on this conversation and the job requirements. Explain each change.']
@@ -21,6 +22,8 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
   const last=turns.at(-1)
   const selected=last?.changes.filter(x=>x.decision==='accepted')||[]
   const connected=matchingProfile(job,profile)
+  const contextRows:Array<{id:string,section?:string}>=open?documents(job):[]
+  const areas=Array.from(new Set<string>(contextRows.filter(r=>r.section&&sections[r.section]).map(r=>sections[r.section].label)))
   const live=check?.questions?JSON.stringify(screeningContext(check)):null
   const questions=live?JSON.parse(live):threads['questions'+key]||[]
   useEffect(()=>{
@@ -46,7 +49,7 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
     try{
       const model=(window as any).LanguageModel
       const available=await model?.availability(languageOptions)
-      if(!available||available==='unavailable')throw Error('Use Chrome with on-device AI enabled. Your drafts are unchanged.')
+      if(intent(request)!=='rank'&&(!available||available==='unavailable'))throw Error('Use Chrome with on-device AI enabled. Your drafts are unchanged.')
       ctrl.signal.throwIfAborted()
       const reply=await chat({job,profile,questions,turns,request,model,readPosting,signal:ctrl.signal,progress:statusTo})
       ctrl.signal.throwIfAborted()
@@ -67,7 +70,11 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
       <div className={c.bar}><b>{job.company} · {job.title}</b>
         {!!turns.length&&<button type="button" disabled={working} className={s.link} onClick={()=>{save([]);report('');write('')}}>Clear chat</button>}</div>
       <small>On-device AI · Chat stays in this workspace until refresh or sign-out. Personal decisions are withheld. Nothing is sent to the employer.</small>
-      <small>Résumé · Cover letter · {questions.length} screening questions{!live&&questions.length?' from last review':''} · {connected?profile.items.length+' profile examples':'Saved materials only'}</small>
+      <details><summary>Whole application · {areas.length} résumé sections · {job.coverLetter?'Cover letter included':'No cover letter'}</summary>
+        <p>{areas.join(' · ')||'No recognized résumé sections'}</p>
+        <p>Ask about the entire application here. Proposed edits are shown one passage at a time so you can choose which to keep. Contact details are excluded.</p>
+      </details>
+      <small>{live||questions.length?questions.length+' screening questions'+(!live?' from last review':''):'Questions not loaded · Check questions in Review'} · {connected?profile.items.length+' profile examples':'Saved materials only'}</small>
       {!connected&&<label>{profile?'Profile name differs from résumé. Choose a matching profile.':'Connect Ascend-Profile.json to compare other projects'}
         <input type="file" accept=".json" disabled={working||disabled} onChange={async e=>{
           const file=e.target.files?.[0];e.target.value=''
@@ -86,8 +93,10 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
         {last.issues?.map(issue=><p key={issue}>{issue}</p>)}
         {!!last.skipped&&<p>{last.skipped} unsupported edits omitted. Ask for another revision.</p>}</div>}
       {last?.changes.length>0&&(stale?<p>Application context changed. Ask again to revise the current draft.</p>:<>
+        <b>Suggested changes ({last.changes.length})</b>
+        <small>Each card shows one proposed change from the application review.</small>
         {last.changes.map((x,i)=><div className={c.history} key={x.id}>
-          <div className={c.bar}><b>{x.section?sections[x.section].label:'Cover letter'} · {x.id}</b><small>{x.decision}</small></div>
+          <div className={c.bar}><b>{x.section?sections[x.section].label:'Cover letter'} · Change {i+1} of {last.changes.length}</b><small>{x.decision}</small></div>
           <p>{x.why}</p><small>Before</small><div className={c.excerpt}>{x.before}</div>
           <label>After<textarea rows={3} value={x.after} maxLength={3500} disabled={working||disabled}
             onChange={e=>update(i,{after:e.target.value,decision:'pending'})}/></label>
@@ -100,6 +109,7 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
       </>)}
       <div className={c.prompts}>{starters.map(([label,text])=><button type="button" key={label} disabled={working||disabled}
         onClick={()=>{write(text);prompt.current?.focus()}}>{label}</button>)}</div>
+      <small>{intent(input)==='edit'?'Edit suggestions · Review before saving':intent(input)==='rank'?'Project comparison · Discussion only':'Discussion only · Ask to rewrite or revise for suggested edits'}</small>
       <div className={c.compose}>
         <textarea ref={prompt} aria-label="Application message" placeholder={last?'Ask a follow-up or refine the edits…':'Ask about the whole application…'}
           rows={3} maxLength={1800} value={input} disabled={working||disabled} onChange={e=>write(e.target.value)}
