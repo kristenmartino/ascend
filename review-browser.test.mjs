@@ -1,0 +1,109 @@
+// Optional post-build smoke test. Use the fictional Supabase URL for the build.
+// Every browser request is intercepted. No real workspace or employer is used.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {readFile} from 'node:fs/promises'
+import {launchBrowser} from './employer-browser.mjs'
+import {workspace,blankJob,saveJob,today} from './workflow.mjs'
+
+test('review, edit, save, reopen, and stage an AI revision without applying',{skip:process.env.ASCEND_REVIEW_TEST!=='1'},async()=>{
+  const origin='https://ascend-test.invalid'
+  const actor='alex@example.org'
+  const role={...blankJob(),company:'Northwind',title:'Analyst',url:'https://job-boards.greenhouse.io/example/jobs/12345',
+    descriptionKind:'full',description:'Reconcile monthly regional sales figures with SQL and report to business leaders. '.repeat(9),
+    resume:'ALEX TAYLOR\nOrlando, FL | 202-555-0100 | alex@example.org\n\nEXPERIENCE\n• Built Power BI dashboards to reconcile weekly sales.\n• Led reporting projects to check duplicate returns and investigate discrepancies across stores.',
+    coverLetter:'Dear hiring team,\n\nI build reports for retail teams and reconcile weekly sales.\n\nBest,\nAlex Taylor'}
+  const data=saveJob(workspace(),role,actor,'approve')
+  data.dailyBatch={ids:[data.jobs[0].id],date:today()}
+  let snapshot={data,revision:0}
+  const errors=[]
+  const browser=await launchBrowser()
+  try{
+    const p=await browser.newPage()
+    p.setDefaultTimeout(6500)
+    p.on('pageerror',e=>errors.push(e.message))
+    await p.setRequestInterception(true)
+    p.on('request',async req=>{
+      const u=new URL(req.url()),path=u.pathname
+      if(u.origin!==origin){errors.push('Unexpected origin');return req.abort()}
+      if(path==='/'||path.startsWith('/_next/static/')){
+        const file=path==='/'?'.next/server/pages/index.html':'.next'+path.slice(6)
+        const contentType=path==='/'?'text/html; charset=utf-8':path.endsWith('.css')?'text/css':'application/javascript'
+        return req.respond({status:200,contentType,body:await readFile(file)})
+      }
+      const json=body=>req.respond({status:200,contentType:'application/json',body:JSON.stringify(body)})
+      if(path==='/auth/v1/token')return json({access_token:'mock',expires_at:2100000000,user:{email:actor,id:'mock'}})
+      if(path==='/rest/v1/pipeline'){
+        if(req.method()==='PATCH'){
+          if(u.searchParams.get('revision')!=='eq.'+snapshot.revision)errors.push('Revision mismatch')
+          snapshot=JSON.parse(req.postData())
+        }
+        return json([snapshot])
+      }
+      if(path==='/api/check-form')return json({screen:true,digest:'a'.repeat(64),at:Date.now(),questions:[
+        {key:'project',label:'Describe a Power BI project',kind:'textarea',choices:[],limit:200}]})
+      if(path==='/api/apply')errors.push('Unexpected attempt to submit')
+      if(path==='/api/study')return json({})
+      return json([])
+    })
+    await p.evaluateOnNewDocument(()=>{
+      Object.defineProperty(window,'LanguageModel',{configurable:true,value:{
+        availability:async()=>'available',
+        create:async()=>({destroy(){},prompt:async body=>{
+          const question=JSON.parse(body)
+          return JSON.stringify({feedback:'Check the audience.',draft:question.conversation.length?'I reconciled sales for stores.':'I built weekly sales reports.'})
+        }})
+      }})
+    })
+    const click=async name=>{
+      const el=await p.waitForFunction(prefix=>[...document.querySelectorAll('button,summary')].find(e=>
+        e.getClientRects().length&&!e.disabled&&e.textContent.trim().startsWith(prefix)),{},name)
+      await el.evaluate(e=>e.click())
+    }
+    const value=selector=>p.$eval(selector,e=>e.value)
+    async function open(){
+      await p.goto(origin,{waitUntil:'networkidle0'})
+      await p.type('input[name=email]',actor)
+      await p.type('input[name=password]','example')
+      await click('Sign in')
+      await click('Daily applications')
+      await click('Check questions')
+      await click('Review questions')
+    }
+    const answer='textarea[aria-label="Describe a Power BI project"]'
+    const ask=async text=>{
+      await p.waitForSelector('textarea[aria-label="Ask AI a question"]',{visible:true})
+      await p.type('textarea[aria-label="Ask AI a question"]',text)
+      await p.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent==='Ask'&&!b.disabled))
+      await p.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='Ask'&&!b.disabled).click())
+    }
+    await open()
+    const before=await value(answer)
+    await click('Ask AI')
+    await ask('Make it shorter')
+    await p.waitForSelector('textarea[aria-label="Suggested revision"]')
+    assert.equal(await value(answer),before)
+    await ask('Emphasize reconciliation')
+    await p.waitForFunction(()=>document.querySelector('textarea[aria-label="Suggested revision"]')?.value==='I reconciled sales for stores.')
+    await click('Use answer')
+    assert.equal(await value(answer),'I reconciled sales for stores.')
+    await click('Save all answers')
+    await click('Saved answers (1)')
+    assert.equal(snapshot.data.answerBook[0].value,'I reconciled sales for stores.')
+    assert(!JSON.stringify(snapshot.data).includes('Emphasize reconciliation'))
+    await open()
+    assert.equal(await value(answer),'I reconciled sales for stores.')
+    assert.equal(await p.$eval('article input[type=checkbox]',el=>el.disabled),true)
+    await click('Review materials')
+    await p.evaluate(()=>[...document.querySelectorAll('article details')].find(e=>e.querySelector('summary')?.textContent.startsWith('Review materials')).querySelector('button').click())
+    await ask('Shorten this bullet')
+    await click('Review in Materials')
+    await p.waitForSelector('dialog[open] textarea[aria-label="Résumé"]')
+    const staged=await value('dialog textarea[aria-label="Résumé"]')
+    assert(staged.includes('I built weekly sales reports.'))
+    assert(staged.startsWith('ALEX TAYLOR'))
+    assert.equal(snapshot.data.jobs[0].resume,role.resume)
+    assert.equal(snapshot.revision,1)
+    assert.deepEqual(errors,[])
+  }finally{await browser.close()}
+})

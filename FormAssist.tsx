@@ -68,6 +68,10 @@ export function useFormChecks(data,checkForm,profile:any=null,save=null){
   }
   const [bank,rememberInTab]=useState<any>({})
   const [reports,setReports]=useState<any>({})
+  // Saving new materials invalidates form proof. A fresh check of this
+  // same form can keep in-progress answers without restoring confirmation.
+  const recent=useRef(new Map<string,any>())
+  const scope=job=>JSON.stringify([job.id,job.url,job.title,job.company,job.reqId])
   const [reading,setReading]=useState('')
   const active=useRef<AbortController|null>(null)
   const [,refresh]=useState(0)
@@ -100,7 +104,7 @@ export function useFormChecks(data,checkForm,profile:any=null,save=null){
           const signal=AbortSignal.any([ctrl.signal,AbortSignal.timeout(55000)])
           const info=onlyDrafts?report(job):await checkForm(job.id,job.versions.at(-1).number,signal)
           if(info?.screen){
-            const previous=reports[key(job)]
+            const previous=reports[key(job)]?.screen?reports[key(job)]:recent.current.get(scope(job))
             const same=previous?.digest===info.digest
             value={...info,confirmed:false,answers:same?previous.answers:info.questions.map(()=>''),
               origins:same?previous.origins:{},edited:same?previous.edited:{},restored:same?previous.restored:{}}
@@ -112,12 +116,15 @@ export function useFormChecks(data,checkForm,profile:any=null,save=null){
           else value=await planForm(info,(window as any).LanguageModel,signal)
         }catch{value={reason:'unavailable'}}
         if(ctrl.signal.aborted)break
-        setReports(old=>({...old,[key(job)]:value}))
+        update(job,value)
         if(value.reason==='stale')break
       }
     }finally{active.current=null;setReading('')}
   }
-  function update(job,value){setReports(old=>({...old,[key(job)]:value}))}
+  function update(job,value){
+    if(value?.screen&&!value.liveTitle&&!value.reason)recent.current.set(scope(job),value)
+    setReports(old=>({...old,[key(job)]:value}))
+  }
   function remember(field,value){
     const id=reusableKey(field)
     if(id)rememberInTab(old=>({...old,[id]:value}))

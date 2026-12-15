@@ -92,11 +92,11 @@ function Conversation({job,profile,field,q,label,value,part,mode,onUse,disabled,
           disabled={disabled||working} onChange={e=>edit(e.target.value)}/></label>
       <div className={c.bar}><small>{draft.length} / {input.limit} characters · Check facts before using</small>
         <button type="button" className={s.primary} disabled={disabled||working||!next||next===value}
-          onClick={()=>{onUse(next);setUsed(true)}}>{stage?'Review in Materials':field?'Use revision':'Use answer'}</button>
+          onClick={()=>{onUse(next);if(!stage)setUsed(true)}}>{stage?'Review in Materials':field?'Use revision':'Use answer'}</button>
       </div>
       {!next&&<p role="alert">Check the length, format or available choices before using this revision.</p>}
     </>)}
-    {used&&<p role="status">{stage?'Review and save the change in Materials.':field?'Revision inserted. Save to keep this edit.':'Answer updated. Save to remember it.'}</p>}
+    {used&&<p role="status">{field?'Revision inserted. Save to keep this edit.':'Answer updated. Save to remember it.'}</p>}
     {!!input.evidence.length&&<details open={!available&&status!=='checking'}><summary>Relevant examples ({input.evidence.length})</summary>
       {input.evidence.map((e,i)=><div key={i} className={c.history}><b>{e.employer||'Résumé'}</b><p>{e.example}</p>{e.limits&&<small>{e.limits}</small>}</div>)}
     </details>}

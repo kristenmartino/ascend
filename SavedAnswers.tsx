@@ -4,15 +4,13 @@ import c from './ReviewTools.module.css'
 import s from './Workspace.module.css'
 
 export function SaveAnswers({rows,forms,disabled,batch=false}:any){
-  const [notice,tell]=useState('')
   const [problem,warn]=useState('')
   const plan=collectAnswers(rows,forms.saved)
   const count=plan.changes.size
   async function persist(){
-    tell('');warn('')
+    warn('')
     try{
-      if(await forms.persist(plan))tell(count===1?'1 answer saved.':count+' answers saved.')
-      else warn('Couldn’t save. Your entries are still here. Check the workspace message.')
+      if(!await forms.persist(plan))warn('Couldn’t save. Your entries are still here. Check the workspace message.')
     }catch(e){warn(e.message)}
   }
   const conflict=plan.conflicts[0]
@@ -22,7 +20,7 @@ export function SaveAnswers({rows,forms,disabled,batch=false}:any){
         {batch?'Save answers across '+rows.length+' applications':'Save all answers'}{count?' ('+count+')':''}
       </button>
       {conflict?<small role="alert">Different responses for “{conflict}”. Resolve them before saving together.</small>:
-        !count&&plan.count>0?<small role="status">{notice||'All filled answers saved.'}</small>:
+        !count&&plan.count>0?<small role="status">All filled answers saved.</small>:
         <small>{batch?'Saves filled answers and suggestions to the shared workspace. Review them first.':'Saves filled answers, including suggestions, to the shared workspace.'}</small>}
     </div>
     {problem&&<p role="alert">{problem}</p>}
