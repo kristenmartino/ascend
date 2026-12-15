@@ -1,0 +1,13 @@
+.group,.item,.group .item button.sort{display:inline-flex;align-items:center}
+.group{flex-wrap:wrap;vertical-align:middle;row-gap:1px}
+.group .item button.sort{
+  gap:4px;min-height:32px;padding:2px 0;white-space:nowrap;color:inherit;
+  background:transparent;font:inherit;letter-spacing:inherit;text-transform:inherit;
+  cursor:pointer;border-radius:4px
+}
+.group .item button.sort:hover,.group .item button.sort[data-active=true]{color:var(--accent)}
+.group .item button.sort:hover{text-decoration:underline;text-underline-offset:3px}
+.group .sort svg{opacity:.65;flex-shrink:0}
+.group .sort[data-active=true] svg,.group .sort:hover svg{opacity:1}
+.group .divider{color:#7c8c82;margin:0 6px}
+@media(max-width:720px){.group .item button.sort{min-height:40px}}

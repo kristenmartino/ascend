@@ -1,3 +1,5 @@
+import {SortMenu} from './SortControls'
+import {contacts,organizations,outreach,orderRows,lastContact} from './table-order.mjs'
 import {useState} from 'react'
 import {safeUrl} from './workflow.mjs'
 import {strengths,channels,events,reason,noteDraft,profileId,networkLink,norm} from './career.mjs'
@@ -108,7 +110,9 @@ export default function Network({hub,ui,day,focus,upload,toHub,say}:any){
   const matched=people.filter(p=>p.target)
   const pastEmployers=people.filter(p=>p.roles.some(x=>x.archived))
   const companies=tab==='Companies',log=tab==='Outreach log'
-  const reset=()=>{employer('');search('');rate('');narrow('');pick('')}
+  const [order,sort]=useState('')
+  const change=value=>{sort(value);pick('')}
+  const reset=()=>{employer('');search('');rate('');narrow('');change('')}
   function switchTab(t){
     reset();select(t)
     window.history.replaceState(null,'',window.location.pathname+window.location.search+(t==='Outreach log'?'#outreach':'#network'))
@@ -126,11 +130,13 @@ export default function Network({hub,ui,day,focus,upload,toHub,say}:any){
   }
   const scopes={'Target 200':p=>p.target,'Active roles':p=>p.current.length,'Past applications':p=>p.roles.some(x=>x.archived),
     'With messages':p=>p.messages?.length,'With email':p=>p.email,'Due now':p=>p.due}
-  const matches=people.filter(p=>(!company||norm(company)===norm(p.company))&&(!strength||p.strength===strength)&&
+  const filtered=companies?[]:people.filter(p=>(!company||norm(company)===norm(p.company))&&(!strength||p.strength===strength)&&
     (!scope||scopes[scope](p))&&(!log||p.logs.length)&&(tab!=='Follow-ups'||p.follow)&&
     (!query||norm([p.name,p.company,p.title,p.email,p.notes].join(' ')).includes(norm(query))))
-  if(tab==='Follow-ups')matches.sort((a,b)=>a.follow.localeCompare(b.follow))
-  if(log)matches.sort((a,b)=>b.logs[0].date.localeCompare(a.logs[0].date))
+  if(tab==='Follow-ups')filtered.sort((a,b)=>a.follow.localeCompare(b.follow))
+  if(log)filtered.sort((a,b)=>b.logs[0].date.localeCompare(a.logs[0].date))
+  const fields=companies?organizations:log?outreach:contacts
+  const matches=companies?[]:orderRows(filtered,order,fields)
   const p=matches.find(p=>p.key===chosen)||matches[0]
   const orgs=new Map<string,any>()
   if(companies)for(const x of [...targets,...people,...roles]){
@@ -139,9 +145,9 @@ export default function Network({hub,ui,day,focus,upload,toHub,say}:any){
     const target=hub.targetSet.has(key),contacts=hub.peopleBy.get(key)||[],jobs=hub.rolesBy.get(key)||[]
     orgs.set(key,{key,company:x.company,target,sector:x.sector,url:target?safeUrl(x.url):'',contacts,jobs,hook:x.hook})
   }
-  const orgRows=[...orgs.values()].filter(c=>(!query||norm(c.company+' '+(c.sector||'')).includes(norm(query)))&&
+  const orgRows=orderRows([...orgs.values()].filter(c=>(!query||norm(c.company+' '+(c.sector||'')).includes(norm(query)))&&
     (scope==='Target 200'?c.target:scope==='With connections'?c.contacts.length:scope==='With roles'?c.jobs.length:true))
-    .sort((a,b)=>Number(b.target)-Number(a.target)||b.contacts.length-a.contacts.length||a.company.localeCompare(b.company))
+    .sort((a,b)=>Number(b.target)-Number(a.target)||b.contacts.length-a.contacts.length||a.company.localeCompare(b.company)),order,organizations)
   return <>
     <div className={s.head}><div><h1>Network</h1><p>Private contacts, conversation history and next steps</p></div>
       <div className={s.row}><button className={s.link} onClick={()=>upload('t')}>Import targets</button><button className={s.btn} onClick={()=>upload('p')}>Update LinkedIn</button>
@@ -160,22 +166,24 @@ export default function Network({hub,ui,day,focus,upload,toHub,say}:any){
         <div className={s.bar}><input type="search" aria-label="Search network" placeholder={companies?'Find a company':'Find a person or company'} value={query} onChange={e=>{search(e.target.value);pick('')}}/>
           {!companies&&<Filter label="Relationship" value={strength} change={rate} options={strengths}/>}
           <Filter label="All matches" value={scope} change={narrow} options={companies?['Target 200','With connections','With roles']:Object.keys(scopes)}/>
+          <SortMenu label={'Sort '+tab.toLowerCase()} fields={Object.keys(fields)} {...{order,change}}
+            defaults={[['',companies?'Targets first':log?'Recent activity':tab==='Follow-ups'?'Due first':'Suggested first']]}/>
           {company&&<button className={s.btn} onClick={()=>employer('')}>{company} ×</button>}
           <button className={s.link} onClick={reset}>Reset</button></div>
-        {companies?<Paged key={query+scope} rows={orgRows} headers={['Company','Contacts','Applications','Outreach idea']} render={c=>
+        {companies?<Paged key={JSON.stringify([tab,query,scope])} rows={orgRows} {...{order,change}} headers={['Company','Contacts','Applications','Outreach idea']} render={c=>
           <tr key={c.key}><td><b>{c.company}</b><small>{c.target?'Target · ':''}{c.sector}</small>{c.url&&<a href={c.url} target="_blank" rel="noopener noreferrer">Careers ↗</a>}</td>
             <td><button className={s.link} disabled={!c.contacts.length} onClick={()=>atCompany(c.company)}>{c.contacts.length} contacts</button></td>
             <td><button className={s.link} disabled={!c.jobs.length} onClick={()=>toHub('Applications',{company:c.company})}>{c.jobs.length} roles</button></td>
             <td>{c.hook||'—'}</td></tr>}/>:
-          <Paged key={JSON.stringify([tab,query,strength,scope,company])} rows={matches} headers={log?['Person','Last activity','Follow-up','Total']:['Person / Company','Relationship',tab==='Follow-ups'?'Follow-up':'Last contact','Roles']}
+          <Paged key={JSON.stringify([tab,query,strength,scope,company])} rows={matches} {...{order,change}} onPage={first=>pick(first?.key||'')} headers={log?['Person / Company','Last activity','Follow-up','Total']:['Person / Company','Relationship',tab==='Follow-ups'?'Follow-up':'Last contact','Roles']}
             empty={log?'Open a person and log your first outreach. Imported messages stay in their profile.':tab==='Follow-ups'?'No matching follow-ups. Set one in Edit contact.':'No matching contacts.'}
             render={x=>{
-              const msg=x.messages?.[0],last=x.logs[0],fromLog=last&&(!msg||last.date>=msg.at.slice(0,10))
+              const last=x.logs[0],contact=lastContact(x)
               return <tr key={x.key} className={x===p?s.selected:''}>
                 <td><button className={s.link} aria-pressed={x===p} onClick={()=>choose(x.key)}>{x.name}</button>
                   <small>{[x.company,x.title].filter(Boolean).join(' · ')}</small>{x.target&&<span className={s.badge}>Target</span>}</td>
                 <td>{log?<>{last.type}<small>{last.channel} · {last.date}</small></>:<>{x.strength}<small>{x.connected&&'Connected '+x.connected}</small></>}</td>
-                <td>{log||tab==='Follow-ups'?<b className={x.due?s.warn:''}>{dateLabel(x.follow)}</b>:fromLog?<>{last.type}<small>{last.date}</small></>:msg?<>{msg.direction}<small>{msg.at.slice(0,10)} · {x.messages.length} total</small></>:'—'}</td>
+                <td>{log||tab==='Follow-ups'?<b className={x.due?s.warn:''}>{dateLabel(x.follow)}</b>:contact?<>{contact.label}<small>{contact.date}{contact.imported&&' · '+x.messages.length+' total'}</small></>:'—'}</td>
                 <td>{log?x.logs.length:x.roles.length||'—'}</td></tr>
             }}/>}
         <small>{log?'Drafts and imported conversations don’t count as logged outreach.':'Employer matches ignore capitalization and outer spaces. Verify current roles before reaching out.'}</small>

@@ -117,7 +117,7 @@
   gap:clamp(10px,1.8vw,30px);align-items:center;
 }
 .app .row,.tableHead{width:100%;text-align:left;padding:16px 20px;background:white;border:1px solid var(--line);border-top:none}
-.app .tableHead{padding:12px 20px 11px;background:#edf1ec;border:1px solid var(--line);border-radius:10px 10px 0 0;color:#506560;font-size:11px;font-weight:670;text-transform:uppercase;letter-spacing:.075em}
+.app .tableHead{padding:4px 20px;background:#edf1ec;border:1px solid var(--line);border-radius:10px 10px 0 0;color:#506560;font-size:11px;font-weight:670;text-transform:uppercase;letter-spacing:.075em}
 .row:hover{background:#f4faf6}
 .row:focus-visible{position:relative;z-index:1}
 .row svg{color:#738680}
@@ -133,7 +133,7 @@
 .stage[data-stage=Closed]{background:#f0f0ed;color:#626966}
 .next{font-size:13.5px}
 .next .due{color:var(--amber);font-weight:630}
-.score,.tableHead span:last-child{text-align:right}
+.score,.tableHead>div:last-child{text-align:right}
 .score strong{font-size:16px;line-height:1.2}
 .pages{padding:11px 18px;border:1px solid var(--line);border-top:none;border-radius:0 0 10px 10px;background:#fff;color:var(--muted);font-size:13px}
 .pages .btn{padding:6px;min-height:34px;width:34px}

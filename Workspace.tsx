@@ -1,3 +1,5 @@
+import {SortHeading,SortMenu} from './SortControls'
+import {opportunities,orderRows} from './table-order.mjs'
 import CareerHub,{useCareer,Coach} from './CareerHub'
 import ReviewAI from './ReviewAI'
 import DailyQueue,{SingleDelivery} from './DailyQueue'
@@ -117,6 +119,8 @@ export default function Workspace({data,careerAccess,actor,preview,busy,error,sa
     due:jobs.filter(j=>due(j,day)).length
   }),[jobs,day])
   const sources = useMemo(()=> Array.from(new Set<string>(jobs.map(j=>j.source).filter(Boolean))).sort(),[jobs])
+  const defaultOrder=view==='Pipeline'?'Latest':'Priority'
+  const sortRoles=sort=>change({sort})
   const list = useMemo(()=>{
     const needle = filter.q.trim().toLowerCase()
     const rows = jobs.filter(j=>{
@@ -125,15 +129,17 @@ export default function Workspace({data,careerAccess,actor,preview,busy,error,sa
       if(filter.stage==='Due' ? !due(j,day) : filter.stage && j.status!==filter.stage) return false
       if(filter.source && j.source!==filter.source || filter.track && j.track!==filter.track) return false
       return !needle || [j.company,j.title,j.reqId,j.location].join(' ').toLowerCase().includes(needle)
-    }).map(j=>({j, ...scoreJob(j,weights)}))
+    }).map(j=>{
+      const isDue=due(j,day)
+      const cue=isDue?'Follow up':j.status==='Approved'?(lockedRun(j)?'Check submission':j.dispatch?.state==='manual'?(['questions','changed'].includes(j.dispatch.reason)&&['greenhouse','lever'].includes(destination(j)?.provider)?'Review questions':'Finish manually'):destination(j)?'Apply':'Download & apply'):inReview(j)?'Review materials':j.nextAction||'Prepare draft'
+      return {j,cue,...scoreJob(j,weights)}
+    })
     const priority = j => due(j,day) ? 0 : j.status==='Approved' ? 1 : inReview(j) ? 2 : 3
     const byScore = (a,b) => (b.score??-1) - (a.score??-1)
     // Use the timestamp of the recorded submission, keeping the Eastern calendar
     // date for display and weekly goal calculations.
     const latest = j => j.submittedAt || j.appliedOn || j.createdAt || j.discoveredOn || ''
-    return rows.sort((a,b)=>{
-      if(filter.sort==='Fit') return byScore(a,b)
-      if(filter.sort==='Company') return a.j.company.localeCompare(b.j.company)
+    rows.sort((a,b)=>{
       if(filter.sort==='Latest') return latest(b.j).localeCompare(latest(a.j))
       const urgency=priority(a.j)-priority(b.j)
       if(urgency)return urgency
@@ -141,6 +147,7 @@ export default function Workspace({data,careerAccess,actor,preview,busy,error,sa
       return (a.j.priority||'Z').localeCompare(b.j.priority||'Z', 'en', {numeric:true}) ||
         (a.j.batchOrder??Infinity)-(b.j.batchOrder??Infinity) || byScore(a,b)
     })
+    return orderRows(rows,filter.sort,opportunities)
   },[view,filter,jobs,weights,day])
   const start = Math.max(0,Math.min(page, Math.ceil(list.length/pageSize)-1))*pageSize
   const filtered = !!(filter.stage || filter.source || filter.track || filter.q)
@@ -235,17 +242,17 @@ export default function Workspace({data,careerAccess,actor,preview,busy,error,sa
             <option value="">All sources</option>
             {sources.map(src=><option key={src}>{src}</option>)}
           </select>
-          <select aria-label="Sort roles" value={filter.sort} onChange={e=>change({sort:e.target.value})}>
-            <option value="Priority">Priority first</option><option value="Latest">Newest first</option>
-            <option value="Fit">Highest score</option><option value="Company">Company A–Z</option>
-          </select>
+          <SortMenu label="Sort roles" fields={Object.keys(opportunities).filter(k=>view==='Pipeline'?k!=='Next action':k!=='Applied')}
+            order={filter.sort} change={sortRoles} defaults={[['Priority','Priority first'],['Latest','Newest first']]}/>
         </div>
         {filtered && <button className={s.clear} onClick={()=>go(view)}>Clear filters <Icon name="close" size={14}/></button>}
         {list.length ? <>
-          <div className={s.tableHead} aria-hidden="true"><span>Role & company</span><span>Stage</span><span>{view==='Pipeline'?'Applied / follow-up':'Next action'}</span><span>Score</span></div>
-          {list.slice(start,start+pageSize).map(({j,score,kind})=>{
+          <div className={s.tableHead} role="group" aria-label="Sort by column">
+            {['Role / Company','Stage',view==='Pipeline'?'Applied / Follow-up':'Next action','Score'].map(label=>
+              <SortHeading key={label} label={label} order={filter.sort} change={sortRoles} fallback={defaultOrder}/>)}
+          </div>
+          {list.slice(start,start+pageSize).map(({j,score,kind,cue})=>{
             const isDue=due(j,day)
-            const cue=isDue?'Follow up':j.status==='Approved'?(lockedRun(j)?'Check submission':j.dispatch?.state==='manual'?(['questions','changed'].includes(j.dispatch.reason)&&['greenhouse','lever'].includes(destination(j)?.provider)?'Review questions':'Finish manually'):destination(j)?'Apply':'Download & apply'):inReview(j)?'Review materials':j.nextAction||'Prepare draft'
             return <button type="button" key={j.id} className={s.row} onClick={()=>open(j)}>
               <span className={s.role}>
                 <strong>{j.title}</strong>
