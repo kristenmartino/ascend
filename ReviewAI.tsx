@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from 'react'
-import {askReview,passages,reviewInput,reviewMode,revise} from './review-ai.mjs'
+import {lookupKind,postingReply,payPassages,askReview,passages,reviewInput,reviewMode,revise} from './review-ai.mjs'
 import {languageOptions} from './tailor.mjs'
 import s from './Workspace.module.css'
 import c from './ReviewTools.module.css'
@@ -29,7 +29,7 @@ export default function ReviewAI(props:any){
     </div>}
   </div>
 }
-function Conversation({job,profile,field,q,label,value,part,mode,onUse,disabled,stage}:any){
+function Conversation({readPosting,job,profile,field,q,label,value,part,mode,onUse,disabled,stage}:any){
   const [turns,setTurns]=useState<Turn[]>([])
   const [question,write]=useState('')
   const [draft,edit]=useState('')
@@ -48,6 +48,8 @@ function Conversation({job,profile,field,q,label,value,part,mode,onUse,disabled,
     return ()=>{active=false;pending.current?.abort()}
   },[])
   const input=useMemo(()=>reviewInput({job,profile,q,label,text:part.text,request:question,turns}),[job,profile,q,label,part.text,question,turns])
+  const lookup=lookupKind(input)
+  const payQuestion=/salary|compensation|\bpay\b/i.test(q?.label||'')
   const last=turns.at(-1)
   const changed=last&&last.original!==value
   const working=!!progress
@@ -55,17 +57,20 @@ function Conversation({job,profile,field,q,label,value,part,mode,onUse,disabled,
   const download=status==='downloadable'||status==='downloading'
   const explain=mode==='explain'
   const starters=explain?['What does this mean?','What should I verify?']:['Does this address the role?','Make it more concise','Use a stronger example']
-  async function ask(){
-    if(!question.trim()||pending.current||!available||disabled)return
+  async function ask(preset?:string){
+    const request=preset||question
+    const context=preset?{...input,request}:input
+    const direct=lookupKind(context)
+    if(!request.trim()||pending.current||(!available&&!direct)||disabled)return
     const ctrl=new AbortController()
     pending.current=ctrl
     const update=(msg:string)=>{if(!ctrl.signal.aborted)report(msg)}
-    warn('');update('Preparing on-device AI…')
+    warn('');update(direct?'Checking posting…':'Preparing on-device AI…')
     try{
-      const result=await askReview((window as any).LanguageModel,input,ctrl.signal,update)
+      const result=direct?await postingReply(context,job,readPosting,ctrl.signal):await askReview((window as any).LanguageModel,input,ctrl.signal,update)
       if(ctrl.signal.aborted)return
-      setStatus('available')
-      setTurns(old=>[...old,{...result,request:question.trim(),original:value}].slice(-6))
+      if(!direct)setStatus('available')
+      setTurns(old=>[...old,{...result,request:request.trim(),original:value}].slice(-6))
       edit(result.draft);write('');setUsed(false)
     }catch{
       if(!ctrl.signal.aborted)warn('AI couldn’t return a usable response. Try a shorter question or edit the text yourself.')
@@ -82,6 +87,11 @@ function Conversation({job,profile,field,q,label,value,part,mode,onUse,disabled,
     {status==='unavailable'&&<p>Open Ascend in a browser with built-in AI, such as a supported desktop version of Chrome. You can still edit and save your answers here.</p>}
     {download&&<p>The first request downloads the browser’s AI model, which can take several GB.</p>}
     {explain&&available&&<p>AI can clarify the question. The decision is yours.</p>}
+    {payQuestion&&input.pay.length>0&&<div className={c.reply}><b>Pay in saved description</b>{payPassages(job.description).map(line=><p key={line}>{line}</p>)}</div>}
+    <details><summary>Posting text · {input.source}</summary>
+      <p>{input.excerpt?'AI gets an excerpt from the beginning and end. ':''}Pay lookups scan the entire saved text. If no amount is found, Ascend can check the public posting using only its URL.</p>
+      <div className={c.excerpt} style={{whiteSpace:'pre-wrap',maxHeight:280,overflow:'auto'}}>{job.description||'No saved description'}</div>
+    </details>
     {turns.length>1&&<details><summary>Earlier messages ({turns.length-1})</summary>
       {turns.slice(0,-1).map((t,i)=><div className={c.history} key={i}><b>{t.request}</b><p>{t.feedback}</p>{t.draft&&<p>{t.draft}</p>}</div>)}
     </details>}
@@ -100,7 +110,8 @@ function Conversation({job,profile,field,q,label,value,part,mode,onUse,disabled,
     {!!input.evidence.length&&<details open={!available&&status!=='checking'}><summary>Relevant examples ({input.evidence.length})</summary>
       {input.evidence.map((e,i)=><div key={i} className={c.history}><b>{e.employer||'Résumé'}</b><p>{e.example}</p>{e.limits&&<small>{e.limits}</small>}</div>)}
     </details>}
-    {available&&<>
+    {payQuestion&&!question&&<button type="button" className={c.ask} disabled={disabled||working} onClick={()=>void ask("What is the posted salary band?")}>What is the posted salary band?</button>}
+    {(available||payQuestion)&&<>
       {!last&&<div className={c.prompts}>{starters.map(item=><button type="button" key={item} disabled={disabled||working}
         onClick={()=>{write(item);prompt.current?.focus()}}>{item}</button>)}</div>}
       <div className={c.compose}>
@@ -109,7 +120,7 @@ function Conversation({job,profile,field,q,label,value,part,mode,onUse,disabled,
           placeholder={last?'Ask a follow-up…':explain?'Ask about this question…':'What would you change for this role?'}
           onKeyDown={e=>{if(e.key==='Enter'&&(e.metaKey||e.ctrlKey)){e.preventDefault();void ask()}}}/>
         {working?<button type="button" className={s.btn} onClick={()=>{pending.current?.abort();pending.current=null;report('')}}>Stop</button>:
-          <button type="button" className={s.primary} disabled={disabled||!question.trim()} onClick={ask}>{download?'Download & ask':'Ask'}</button>}
+          <button type="button" className={s.primary} disabled={disabled||!question.trim()||(!available&&!lookup)} onClick={()=>void ask()}>{download&&!lookup?'Download & ask':'Ask'}</button>}
       </div>
     </>}
     {working&&<small role="status">{progress}</small>}

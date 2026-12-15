@@ -52,7 +52,7 @@ export function SingleDelivery({job,data,profile,applyNow,busy,done}:any){
   </div>
 }
 
-function ReviewItem({row,checked,toggle,disabled,open,note,step,forms,inspect}:any){
+function ReviewItem({readPosting,row,checked,toggle,disabled,open,note,step,forms,inspect}:any){
   const {job,docs,version}=row
   const status=row.screen&&recoverable(job)?'':receipt(job)
   const issue=step?.error||reasons[step?.state]||(!isSubmitted(job)&&(status?reasons[job.dispatch?.reason]:row.issue))
@@ -77,7 +77,7 @@ function ReviewItem({row,checked,toggle,disabled,open,note,step,forms,inspect}:a
       {issue&&<p className={isSubmitted(job)?q.good:q.warn}>{issue}</p>}
       {note&&!isSubmitted(job)&&!row.input&&<p>{note}</p>}
       {row.input&&<div className={q.meta}><Destination row={row}/><span>{row.target.letter?'Résumé + cover letter':row.target.provider==='greenhouse'&&docs.coverLetter?'Résumé + letter if accepted':'Résumé only'}</span></div>}
-      {screening&&<Questions {...{row,forms,disabled}} inspect={()=>inspect([job])}/>}
+      {screening&&<Questions {...{readPosting,row,forms,disabled}} inspect={()=>inspect([job])}/>}
       {row.route&&!status&&<FormAssist job={job} route={row.route} check={row.check} eligible={!!row.input}
         inspect={forms.inspect?()=>inspect([job]):null} disabled={disabled} running={reading}/>}
       {caution&&!isSubmitted(job)&&row.checks.length>0&&<div className={q.warn}>{row.checks.map((c,i)=><p key={i}>{c}</p>)}</div>}
@@ -89,7 +89,7 @@ function ReviewItem({row,checked,toggle,disabled,open,note,step,forms,inspect}:a
           <b>{label}{field==='answers'||field==='coverLetter'&&!row.target?.letter&&row.target?.provider!=='greenhouse'?' · for manual use':''}</b>
           <div className={q.paper}>{docs?.[field]||job[field]}</div>
           {!isSubmitted(job)&&!lockedRun(job)&&job.status!=='Closed'&&
-            <ReviewAI {...{job,field,label,disabled}} value={job[field]} profile={forms.profile} stage
+            <ReviewAI {...{readPosting,job,field,label,disabled}} value={job[field]} profile={forms.profile} stage
               onUse={text=>open(job,{[field]:text})}/>}
         </div>)}
       </details>}
@@ -273,7 +273,7 @@ export default function DailyQueue({data,actor,profile,setProfile,day,open,save,
               {retryChecks.length!==scans.length&&<button className={s.btn} disabled={working} onClick={()=>inspect(scans.map(r=>r.job))}>Check {scans.length} {scans.length===1?'form':'forms'}</button>}</>}
       </div>}
       {saveable.length>1&&<div className={c.batch}><SaveAnswers batch rows={saveable} forms={forms} disabled={working}/></div>}
-      <div className={q.cards}>{rows.map(row=><ReviewItem key={row.job.id} {...{row,open,forms,inspect}} step={steps[row.job.id]} note={notices.get(row.job.id)}
+      <div className={q.cards}>{rows.map(row=><ReviewItem key={row.job.id} {...{readPosting,row,open,forms,inspect}} step={steps[row.job.id]} note={notices.get(row.job.id)}
         disabled={working||!applySelected} checked={!!row.input&&selected.includes(row.signature)}
         toggle={()=>select(v=>v.includes(row.signature)?v.filter(x=>x!==row.signature):[...v,row.signature])}/>)}</div>
       <div className={q.send}>
