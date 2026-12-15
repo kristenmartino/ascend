@@ -112,10 +112,10 @@ export const reasons={
   ...formMessages,
   running:'Checking the employer form. Refresh before taking any further action.',
   changed:'The employer, role or application form could not be verified. Check the original posting.',
-  questions:'The form has additional required questions. Complete them on the employer’s site.',
+  questions:'Required fields need attention. If Check questions is available, recheck and confirm your answers. Otherwise complete the form on the employer site.',
   verification:'The site needs a personal verification step. Complete the application on the employer’s site.',
   unavailable:'The browser could not reach a usable form. You can finish on the employer’s site.',
-  uncertain:'Submission was attempted, but receipt is unconfirmed. Check your inbox or applicant portal before applying again.',
+  uncertain:'Submission was attempted, but receipt is unconfirmed. Do not resend. Check your inbox or applicant portal, then reconcile the attempt in Apply.',
   confirmed:'The employer site confirmed receipt.'
 }
 export function finish(data,run,outcome){

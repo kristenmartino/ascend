@@ -2,7 +2,7 @@ import {needsScreen,screenStatus,recoverable} from './screening.mjs'
 import {browserPath,assistedTarget,formMessages,validCheck} from './assist.mjs'
 // The planner and the application queue use the same Eastern workday.
 import {today,weekCount,scoreJob,saveJob,isSubmitted} from './workflow.mjs'
-import {destination,lockedRun,emailIn,validEmail,reviewDelivery} from './delivery.mjs'
+import {destination,reasons,lockedRun,emailIn,validEmail,reviewDelivery} from './delivery.mjs'
 import {checkProfile,planDraft,compose,chooseLearning} from './tailor.mjs'
 import {publicPosting,descriptionKind,capturePosting} from './posting.mjs'
 
@@ -93,11 +93,15 @@ export function reviewRow(data,job,email,check=null){
   const screen=needsScreen(direct)
   const row={job,target,route,check,version,screen,checks:job.tailoring?.checks||[],issue:'',docs:null,input:null,signature:''}
   if(isSubmitted(job))return {...row,issue:'Already submitted.'}
-  if(lockedRun(job)||state==='manual'&&!(screen&&recoverable(job)))return {...row,issue:'Check the previous attempt in Apply.'}
+  if(lockedRun(job)||state==='manual'&&!(screen&&recoverable(job)))return {...row,issue:reasons[job.dispatch.reason||state]||'Check the previous attempt in Apply.'}
   if(!target){
     const issue=check?.reason?formMessages[check.reason]:check&&!validCheck(check)?formMessages.expired:route?.text
-    return {...row,issue:issue||'Finish on the employer site.'}
+    return {...row,issue:issue||formMessages.unsupported}
   }
+  if(screen&&check?.reason)return {...row,issue:formMessages[check.reason]||formMessages.unverified}
+  if(screen&&!check&&recoverable(job))return {...row,issue:job.dispatch.reason==='questions'?
+    'The form needs additional answers. Check questions again, then review and confirm the answers before applying.':
+    'The posting or form changed. Verify the role and requisition, then check questions again before applying.'}
   const result=screen?screenStatus(check):null
   if(screen&&!result.proof)return {...row,issue:result.issue}
   try{

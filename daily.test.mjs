@@ -16,8 +16,8 @@ const prepared=await prepareDay(raw,ids,profile,actor)
 const screened={screen:true,questions:[],at:Date.now(),digest:'b'.repeat(64),answers:[]}
 const rows=prepared.jobs.map(j=>reviewRow(prepared,j,email,screened))
 const snap={actor,data:prepared,revision:10}
-function harness(outcomes=['confirmed','questions','uncertain']){
-  let row=structuredClone(snap)
+function harness(outcomes=['confirmed','questions','uncertain'],initial=snap){
+  let row=structuredClone(initial)
   const calls=[]
   const store={read:async()=>structuredClone(row),write:async(revision,data)=>{
     if(revision!==row.revision)return false
@@ -28,7 +28,9 @@ function harness(outcomes=['confirmed','questions','uncertain']){
     assert.equal(row.data.jobs.find(j=>j.id===input.id).status,'Approved')
     await guard()
     calls.push(target.url)
-    return {reason:outcomes[calls.length-1]}
+    const reason=outcomes[calls.length-1]
+    if(reason instanceof Error)throw reason
+    return {reason}
   })
   return {store,send,calls}
 }
@@ -147,5 +149,45 @@ test('a changed approval or destination during browser activity prevents the fin
     assert.equal(response.status,409)
     assert.equal(clicks,0)
     assert.equal(weekCount((await store.read()).data.jobs),0)
+  }
+})
+
+test('mixed review sends only selected versions, holds a timeout and allows a fresh question review',async()=>{
+  const jobs=[1,2,3,4,5,6].map(makeJob)
+  jobs[5].url='https://careers.example.invalid/opening'
+  const data=await prepareDay(workspace({jobs}),jobs.map(j=>j.id),profile,actor)
+  const initial={...snap,data}
+  const question={...screened,questions:[{kind:'text',label:'Current company'}],answers:['']}
+  const checks=[screened,screened,screened,question,{reason:'login'},null]
+  const review=data.jobs.map((j,i)=>reviewRow(data,j,email,checks[i]))
+  const {calls,send,store}=harness(['confirmed',new Error('timeout'),'changed'],initial)
+  assert.match(review[3].issue,/answer.*missing/)
+  assert.match(review[4].issue,/signed-in/)
+  assert.match(review[5].issue,/cannot submit/)
+  assert.deepEqual(review.filter(r=>r.input).map(r=>r.job.id),ids)
+  await assert.rejects(sendInOrder(initial,review,send,store.read))
+  assert.equal(calls.length,0)
+  const final=await sendInOrder(initial,review.filter(r=>r.input),send,store.read)
+  assert.deepEqual(calls,review.slice(0,3).map(r=>r.target.url))
+  assert.deepEqual(final.data.jobs.map(j=>j.dispatch?.state),['confirmed','uncertain','manual',undefined,undefined,undefined])
+  assert.equal(weekCount(final.data.jobs),1)
+  assert.equal((await send(review[1].input,final.revision)).status,422)
+  assert.equal(calls.length,3)
+  const [,held,changed,missing]=final.data.jobs
+  assert.match(reviewRow(final.data,held,email,screened).issue,/Do not resend/)
+  assert.match(reviewRow(final.data,changed,email).issue,/requisition/)
+  const answered={...question,answers:['Example']}
+  assert(!reviewRow(final.data,missing,email,answered).input)
+  assert(reviewRow(final.data,missing,email,{...answered,confirmed:true}).input)
+  assert.equal(calls.length,3)
+})
+
+test('failed direct checks identify the next step without exposing raw errors',()=>{
+  for(const [reason,expected] of [['expired',/expired/],['unavailable',/could not be read/],
+    ['stale',/Refresh/],['verification',/verification/],['consent',/decide/],['prior',/history/],['closed',/deadline/]]){
+    const row=reviewRow(prepared,prepared.jobs[0],email,{reason,message:'private detail'})
+    assert(!row.input)
+    assert.match(row.issue,expected)
+    assert.doesNotMatch(row.issue,/private detail/)
   }
 })
