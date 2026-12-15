@@ -1,0 +1,111 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {saveJob,workspace,blankJob,weekCount,isSubmitted} from './workflow.mjs'
+import {packet,reserve,destination,finish,lockedRun} from './delivery.mjs'
+import {deliver} from './application-service.mjs'
+import {makePdf} from './application-pdf.mjs'
+import {PDFDocument} from 'pdf-lib'
+
+const role={...blankJob(),company:'Example',title:'Analyst',url:'https://job-boards.greenhouse.io/example/jobs/123',
+ resume:'ALEX TAYLOR\nCity, FL | 202.555.0100 | before@example.org\nexample.org\n\nANALYST\n\nEXPERIENCE\n'+
+ Array.from({length:18},(_,i)=>'• Delivered dashboard '+i+' to the team and reconciled differences.').join('\n'),
+ coverLetter:'Dear team,\n\nI would be glad to speak with you.\n\nBest,\nAlex Taylor\nbefore@example.org'}
+const data=saveJob(workspace(),role,'Approver','approve'),job=data.jobs[0]
+const actor='signed-in@example.org'
+const input={id:job.id,revision:10,version:1,email:'applicant@example.org',intent:'apply-now',destination:role.url}
+function memory(){
+  let row={revision:10,data:structuredClone(data)}
+  return {async read(){return structuredClone(row)},async write(rev,data){
+    if(rev!==row.revision)return false
+    row={revision:rev+1,data:structuredClone(data)}
+    return true
+  }}
+}
+test('approval and PDF preview alone send nothing and preserve originals',async()=>{
+  const docs=packet(job,input.email)
+  assert.equal(job.status,'Approved')
+  assert.equal(weekCount(data.jobs),0)
+  assert.equal(job.dispatch,undefined)
+  for(const k of ['resume','coverLetter']){
+    assert.ok(docs[k].includes(input.email))
+    assert.equal(job[k],role[k])
+    const pdf=await PDFDocument.load(await makePdf(docs,k))
+    assert.ok(pdf.getPageCount()>=1)
+  }
+})
+test('rejects stale versions, missing email, changed text, incomplete contact and unapproved destinations',()=>{
+  for(const bad of [{intent:'approve'},{destination:'https://wrong.example'},{version:2},{email:'invalid'},{email:'a@example.org\nother'}]){
+    assert.throws(()=>reserve(data,{...input,...bad},actor))
+  }
+  for(const bad of [{status:'Preparing'},{resume:'Edited'},{appliedOn:'2026-01-01'},{url:'https://example.org'}, {company:'Changed'}]){
+    assert.throws(()=>reserve({...data,jobs:[{...job,...bad}]},input,actor))
+  }
+  assert.throws(()=>packet(saveJob(workspace(),{...role,resume:'Missing phone'},actor,'approve').jobs[0],input.email))
+  assert.equal(destination({company:'Unrelated',title:'Analyst',url:'https://example.org'}),null)
+  assert.equal(destination({...job,url:'https://job-boards.greenhouse.io.unrelated.example/test/jobs/123'}),null)
+})
+test('a simultaneous second request and a later replay never send twice',async()=>{
+  const store=memory()
+  let calls=0
+  const send=async({docs},guard)=>{
+    calls++
+    assert.equal(docs.email,input.email)
+    await guard()
+    return {reason:'confirmed',letter:true}
+  }
+  const deliverOnce=()=>deliver(store,input,actor,send)
+  const responses=await Promise.all([deliverOnce(),deliverOnce()])
+  assert.deepEqual(responses.map(r=>r.status).sort(),[200,409])
+  assert.equal((await deliverOnce()).status,409)
+  assert.equal(calls,1)
+  const saved=(await store.read()).data
+  assert.equal(saved.jobs[0].status,'Applied')
+  assert.equal(saved.jobs[0].versions[0].dispatch.letter,true)
+  assert.equal(saved.jobs[0].versions[0].dispatch.email,input.email)
+  assert.equal(saved.jobs[0].submittedBy,actor)
+  assert.equal(saved.applicationEmail,input.email)
+  assert.equal(weekCount(saved.jobs),1)
+})
+test('an ambiguous outcome blocks automatic retries and is not counted',async()=>{
+  const store=memory()
+  await deliver(store,input,actor,async()=>{throw Error('connection dropped')})
+  const row=await store.read(),current=row.data.jobs[0]
+  assert.equal(isSubmitted(current),false)
+  assert.ok(lockedRun(current))
+  assert.throws(()=>saveJob(row.data,{...current,resume:'Edited'},actor))
+  assert.throws(()=>reserve(row.data,input,actor))
+  assert.equal(weekCount(row.data.jobs),0)
+})
+test('questions do not mark a role applied, and another editor’s changes survive',async()=>{
+  const store=memory()
+  let times=0
+  const send=async(_,guard)=>{
+    times++
+    const row=await store.read()
+    assert.ok(lockedRun(row.data.jobs[0]))
+    await store.write(row.revision,{...row.data,goal:{min:1,max:5}})
+    await guard()
+    return {reason:'questions'}
+  }
+  await deliver(store,input,actor,send)
+  const next=(await store.read()).data
+  assert.equal(next.goal.max,5)
+  assert.equal(next.jobs[0].dispatch.state,'manual')
+  assert.equal(next.jobs[0].status,'Approved')
+  assert.equal(weekCount(next.jobs),0)
+  assert.equal(times,1)
+})
+test('a changed reservation cannot be reconciled against another version',()=>{
+  const {data:holding,run}=reserve(data,input,actor)
+  assert.throws(()=>finish(holding,{...run,id:'different'},{reason:'confirmed'}))
+  assert.throws(()=>finish(data,run,{reason:'confirmed'}))
+})
+test('both verified public job IDs resolve to the same employer form, with no fallback for a different job',()=>{
+  const reqId='a98a9c57-ab79-4b95-951c-65653ba308eb'
+  const example={company:'Brooksource',title:'Power BI Developer',reqId,url:'https://www.dice.com/job-detail/'+reqId}
+  const target=destination(example)
+  assert.equal(target.provider,'brooksource')
+  assert.deepEqual(destination({...example,reqId:'a1Wcv000001EyYPEA0'}),target)
+  assert.equal(destination({...example,reqId:'unrelated'}),null)
+  assert.equal(destination({...example,url:example.url.replace('a98a9','a98b9'),reqId:'a1Wcv000001EyYPEA0'}),null)
+})

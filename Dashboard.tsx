@@ -118,6 +118,28 @@ export default function Home() {
     return result.json()
   }
 
+  async function applyNow(input:any){
+    let reason=''
+    const ok=await run(async()=>{
+      if(!snapshot||snapshot.preview)throw Error('Sign in to apply.')
+      const auth=await activeSession()
+      let result
+      try{
+        result=await fetch('/api/apply',{
+          method:'POST',credentials:'omit',cache:'no-store',
+          headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token},
+          body:JSON.stringify({...input,revision:snapshot.revision})
+        })
+      }catch{throw Error('Connection interrupted. Check your inbox and refresh Ascend before retrying.')}
+      if(result.status===422)throw Error((await result.json()).error)
+      if(result.status===401)throw Error('Sign in again before applying.')
+      if(!result.ok)throw Error('Check your inbox and refresh the workspace before retrying. The application status may have changed.')
+      reason=(await result.json()).reason
+      return shared(auth)
+    })
+    return ok?reason:''
+  }
+
   async function sync(next?:any) {
     return run(async()=>{
       if(!snapshot) throw Error('Sign in again.')
@@ -157,7 +179,7 @@ export default function Home() {
     </Head>
     <style jsx global>{`body{margin:0}`}</style>
     {snapshot ? <Workspace key={refreshId} data={snapshot.data} actor={snapshot.actor} preview={snapshot.preview}
-      readPosting={snapshot.preview?undefined:readPosting} busy={busy} error={error} save={sync} refresh={()=>sync()} lock={lock}/>
+      applyNow={snapshot.preview?undefined:applyNow} readPosting={snapshot.preview?undefined:readPosting} busy={busy} error={error} save={sync} refresh={()=>sync()} lock={lock}/>
       : <SignIn login={login} busy={busy} error={error} configured={configured}/>}
   </>
 }

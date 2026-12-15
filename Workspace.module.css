@@ -297,3 +297,11 @@
 .scroll .posting p{margin:4px 0 10px}
 .scroll .posting details{padding:9px 0}
 .scroll .posting .draftText{margin-bottom:0;background:white}
+
+.scroll .sendPanel h3{margin:6px 0 10px}
+.scroll .sendPanel .eyebrow{color:var(--pine)}
+.scroll .sendPanel .downloads{display:flex;gap:10px 15px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
+.scroll .sendPanel .posting{padding:17px 18px;margin-top:14px}
+.scroll .sendPanel .posting p{margin:7px 0 12px}
+.scroll .sendPanel input[type=email]{width:100%}
+.scroll .sendPanel .posting .primary{min-width:128px}

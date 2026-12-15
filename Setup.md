@@ -1,6 +1,6 @@
 # Ascend
 
-Use Node 22 or later and run npm ci, npm test, then npm run dev. The predev and prebuild hooks create the Next.js Pages Router entry if absent. The app uses a single shared Supabase pilot workspace. No schema migration is needed when upgrading the original tracker.
+Use Node 22.17+ or 24+ and run npm ci, npm test, then npm run dev. The predev and prebuild hooks create the Next.js Pages Router entry if absent. The app uses a single shared Supabase pilot workspace. No schema migration is needed when upgrading the original tracker.
 
 ## Shared workspace
 
@@ -14,11 +14,23 @@ Versions and activity attestations are application-level records in shared JSON.
 
 An opportunity in a JSON import may carry an optional `application_draft` object with plain-text `resume`, `cover_letter` and/or `answers`. At least one field must be nonempty if the object is present. Preview identifies the included materials. Import creates an unapproved first version under the signed-in member and opens Review. The file cannot supply approvals, submissions or past versions. Import drafted roles before the regular discovery list because duplicate protection never overwrites an existing role. To add materials to an existing role, open its Materials tab.
 
-Today shows unsubmitted roles and follow-ups due. Use Pipeline to see historical applications. Review opens drafts. Imported source scores are preserved when custom fit ratings take over. Weekly counts use Monday through the current Eastern date and require an application date. Approving materials does not count as applying. After applying outside Ascend, record the actual date using Record submission. No action here submits materials to employers or sends messages.
+Today shows unsubmitted roles and follow-ups due. Use Pipeline to see historical applications. Review opens drafts. Imported source scores are preserved when custom fit ratings take over. Weekly counts use Monday through the current Eastern date and require an application date. Approving materials does not count as applying. For a manual submission, use Record submission after the employer receives it. Only Apply now starts browser delivery.
 
 Import accepts a JSON array, an opportunities array in an object or a UTF-8 CSV with column headings. Choose the sourcing session's opportunities.json for the most complete fields. Limit each file to 500 rows and 5 MB. Provide employer and job_title or company and title. Include opportunity_id, requisition_id and application_url when possible. The importer maps the sourcing fields to the review form, including summary, requirements, scores, recommendations, date checked, pay, and first-batch order. A summary is labeled separately from a full description. The original file remains the source for detailed provenance.
 
 Only new roles are preselected. Review holds and possible matches manually. Exact matches on source ID, requisition and employer, or normalized URL are blocked. Reimporting never updates existing roles, including after a manual edit. This import is for discoveries. Historical submissions, personal documents and credentials do not belong in this file. Every selected row begins as Saved.
+
+## Browser applications
+
+An approval never triggers submission. In Today, open an approved role and review the Apply tab. Check the employer link, application email and PDF files. The application email can be changed in Workspace settings or on Apply. Apply now remembers the chosen address for this shared candidate. Changed addresses appear in the outgoing copies, with the original approved text retained in Versions. Changing a résumé or other application text in Materials requires fresh approval.
+
+Apply now authorizes one delivery of the displayed version. Either member can start it. The server checks membership through the existing Supabase session, reserves that version using the workspace revision and launches a new headless browser. Only contact details, résumé and an accepted cover letter are entered. It never uses mailbox access, job board passwords, a connected personal browser or the career profile file. The recipient, address, time, actor and result are stored in the shared workspace. An employer can see form entries or attachments before the final click.
+
+Supported destinations are the mapped Brooksource requisition on the employer site and simple public Greenhouse and Lever forms. The employer, title and destination must match. Unanswered required fields, sign-ins, verification challenges and changed forms can require manual completion. No demographic choices, legal attestations or custom screening answers are inferred. Use the approved PDFs and the posting link for unsupported sites.
+
+Only a positive employer confirmation after a POST advances an automated submission to Applied. If the outcome is ambiguous, check the employer portal or inbox before submitting elsewhere. Open the role again after two minutes to record a verified submission, or explicitly confirm non-receipt and clear the hold. The browser never retries a submission. A stale workspace revision requires a refresh.
+
+The browser runs on the Node server. Deploy the traced Chromium binary with the application. Use Node 22.17+ or 24+. The browser-check module uses a synthetic form with all network requests intercepted. Never run a live submission as a test.
 
 ## Local testing
 

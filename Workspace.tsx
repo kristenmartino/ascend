@@ -5,6 +5,8 @@ import {
 } from './workflow.mjs'
 import s from './Workspace.module.css'
 import {descriptionKind,publicPosting,capturePosting,pastePosting} from './posting.mjs'
+import ApplyPanel from './ApplyPanel'
+import {destination,lockedRun,validEmail} from './delivery.mjs'
 import Tailor,{Trace} from './TailorPanel'
 
 const paths = {
@@ -46,7 +48,7 @@ const pageSize = 20
 const filters = {q:'', stage:'', source:'', track:'', sort:'Priority'}
 const tabNames = ['Today','Pipeline','Review']
 
-export default function Workspace({data,actor,preview,busy,error,save,refresh,lock,readPosting}:any) {
+export default function Workspace({data,actor,preview,busy,error,save,refresh,lock,readPosting,applyNow}:any) {
   const [profile,setProfile]=useState<any>(null)
   const [page, pageTo] = useState(0)
   const [view, setView] = useState('Today')
@@ -164,7 +166,7 @@ export default function Workspace({data,actor,preview,busy,error,save,refresh,lo
           <button onClick={()=>go('Today',{stage:'Due'})}><Icon name="bell" size={19}/><b>{counts.due}</b>Follow-ups due</button>
         </div>
       </section>}
-      {view==='Review' && <p className={s.intro}>Open a draft to check its materials. Approved applications move to Today, where you can record submission after applying.</p>}
+      {view==='Review' && <p className={s.intro}>Open a draft to check its materials. Approved roles move to Today. Open a role there to apply or record a submission.</p>}
       <section ref={shell} tabIndex={-1} className={s.list} aria-label="Opportunities">
         <div className={s.listTop}>
           <h2>{view==='Today'?'Action queue':view==='Review'?'Drafts':'Roles'} <span>{number(list.length)}</span></h2>
@@ -197,7 +199,7 @@ export default function Workspace({data,actor,preview,busy,error,save,refresh,lo
           <div className={s.tableHead} aria-hidden="true"><span>Role & company</span><span>Stage</span><span>{view==='Pipeline'?'Applied / follow-up':'Next action'}</span><span>Score</span></div>
           {list.slice(start,start+pageSize).map(({j,score,kind})=>{
             const isDue=due(j,day)
-            const cue=isDue?'Follow up':j.status==='Approved'?'Apply externally':inReview(j)?'Review materials':j.nextAction||'Prepare draft'
+            const cue=isDue?'Follow up':j.status==='Approved'?(lockedRun(j)?'Check submission':j.dispatch?.state==='manual'?'Finish manually':destination(j)?'Apply':'Download & apply'):inReview(j)?'Review materials':j.nextAction||'Prepare draft'
             return <button type="button" key={j.id} className={s.row} onClick={()=>open(j)}>
               <span className={s.role}>
                 <strong>{j.title}</strong>
@@ -234,7 +236,7 @@ export default function Workspace({data,actor,preview,busy,error,save,refresh,lo
     </main>
     {modal==='settings' && <Settings {...props} preview={preview}/>}
     {modal==='import' && <Import {...props}/>}
-    {modal==='role' && <Role {...props} readPosting={readPosting} profile={profile} setProfile={setProfile} original={role} initialTab={view==='Review'?'Materials':'Role'}/>}
+    {modal==='role' && <Role {...props} readPosting={readPosting} profile={profile} setProfile={setProfile} original={role} applyNow={applyNow} initialTab={role?.status==='Approved'?'Apply':view==='Review'?'Materials':'Role'}/>}
   </div>
 }
 
@@ -272,15 +274,19 @@ function Sliders({values,set,parts=null}:any){
 }
 function Settings({data,busy,error,save,close,done,actor,preview}:any) {
   const [goal,target] = useState(data.goal)
+  const [email,setEmail]=useState(data.applicationEmail||'')
   const [weights,tune] = useState(data.weights)
   const valid=Number.isInteger(goal.min)&&goal.min>=1&&Number.isInteger(goal.max)&&goal.max>=goal.min
   const weighted=Object.values(weights).some(Boolean)
   async function commit(){
-    if(await save({...data,weights,goal}))done('Workspace settings saved')
+    if(await save({...data,weights,goal,applicationEmail:email}))done('Workspace settings saved')
   }
   return <Dialog title="Workspace settings" subtitle="Shared preferences" {...{close,busy,error}}
-    footer={<button className={s.primary} disabled={busy||!valid||!weighted} onClick={commit}>Save settings</button>}>
+    footer={<button className={s.primary} disabled={busy||!valid||!weighted||!!email&&!validEmail(email)} onClick={commit}>Save settings</button>}>
     {!preview && <p>Signed in as <strong>{actor}</strong></p>}
+    <label>Application email<input type="email" placeholder="Use the candidate’s profile or résumé" value={email} onChange={e=>setEmail(e.target.value.trim())}/></label>
+    <p>Both workspace members use this address for new résumés and applications. Your sign-in stays the same.</p>
+    {email&&!validEmail(email)&&<p role="alert">Enter a valid email address.</p>}
     <h3>Weekly goal</h3>
     <p>Submitted applications from Monday to Sunday, Eastern time.</p>
     <div className={s.pair}>{['min','max'].map(k=><label key={k}>{k==='min'?'Minimum':'Target'}
@@ -360,7 +366,7 @@ function Posting({url}) {
   return href?<a className={s.link} href={href} target="_blank" rel="noopener noreferrer">Open posting <Icon name="out" size={15}/></a>:null
 }
 
-function Role({data,actor,busy,error,save,close,done,original,initialTab,profile,setProfile,readPosting}:any) {
+function Role({data,actor,busy,error,save,close,done,original,initialTab,profile,setProfile,readPosting,applyNow}:any) {
   const [job,edit]=useState<any>(()=>({
     ...blankJob(),...original,
     ratings:{...blankJob().ratings,...original?.ratings},
@@ -380,8 +386,8 @@ function Role({data,actor,busy,error,save,close,done,original,initialTab,profile
   const revised=approved&&['title','company','url','reqId',...Object.keys(materials)].some(k=>job[k]!== (original[k]??''))
   const canSubmit=approved&&!revised
   const fit=scoreJob(job,data.weights)
-  const allowTailor=!submitted && job.status!=='Closed'
-  const tabs=['Role',...(allowTailor?['Tailor']:[]),'Materials','Fit',...(versions.length?['Versions']:[]),...(canSubmit?['Submission']:[])]
+  const allowTailor=!submitted && job.status!=='Closed'&&!lockedRun(job)
+  const tabs=['Role',...(allowTailor?['Tailor']:[]),'Materials','Fit',...(versions.length?['Versions']:[]),...(canSubmit?['Apply','Submission']:[])]
   const [newMatch,match]=useState('')
   const top=useRef<HTMLDivElement>(null)
   useEffect(()=>{
@@ -498,12 +504,12 @@ function Role({data,actor,busy,error,save,close,done,original,initialTab,profile
       </>}
     </section>
   const footer=<>
-    {section==='Tailor' ? <>{staged&&<button className={s.btn} disabled={busy||pending} onClick={()=>commit()}>Save role</button>}<button className={s.btn} disabled={busy||pending} onClick={()=>move('Materials')}>Back to materials</button></> : section==='Submission' ?
+    {section==='Apply'?<button className={s.btn} disabled={busy} onClick={()=>move('Role')}>Role details</button>:section==='Tailor' ? <>{staged&&<button className={s.btn} disabled={busy||pending} onClick={()=>commit()}>Save role</button>}<button className={s.btn} disabled={busy||pending} onClick={()=>move('Materials')}>Back to materials</button></> : section==='Submission' ?
       <button className={s.primary} disabled={busy||pending||!confirmed||!date} onClick={()=>commit('submit')}>Record submission</button> :
       <>
         <button className={section==='Materials'&&canApprove||canSubmit?s.btn:s.primary} disabled={busy||pending} onClick={()=>commit()}>{newMatch?'Save anyway':'Save'}</button>
         {section==='Materials' && canApprove && <button className={s.primary} disabled={busy||pending||!hasText(job)} onClick={()=>commit('approve')}>{newMatch?'Approve anyway':'Approve'}</button>}
-        {canSubmit && <button className={s.primary} disabled={busy||pending} onClick={()=>move('Submission')}>Record submission</button>}
+        {canSubmit && <button className={s.primary} disabled={busy||pending} onClick={()=>move('Apply')}>Review application</button>}
       </>}
   </>
   return <Dialog wide title={original ? original.title:'Add role'} subtitle={original?original.company+' · '+original.status:'New opportunity'}
@@ -541,7 +547,7 @@ function Role({data,actor,busy,error,save,close,done,original,initialTab,profile
       </div>}
     </>}
     {['Materials','Tailor'].includes(section)&&posting}
-    {allowTailor&&section==='Tailor'&&!pending&&<Tailor job={job} profile={profile} setProfile={setProfile}
+    {allowTailor&&section==='Tailor'&&!pending&&<Tailor job={job} profile={profile} setProfile={setProfile} applicationEmail={data.applicationEmail}
       useDraft={delta=>{patch(delta);move('Materials')}}/>}
     {section==='Materials'&& <>
       {allowTailor&&<div className={s.inline}><h3>Application materials</h3><button className={s.link} disabled={pending||busy} onClick={()=>move('Tailor')}>Tailor application <Icon name="arrow"/></button></div>}
@@ -572,12 +578,14 @@ function Role({data,actor,busy,error,save,close,done,original,initialTab,profile
       <b>{v.company} · {v.title}</b>
       <p>Saved by {v.by} · {stamp(v.at)}</p>
       {v.approvedAt&&<p>Approved by {v.approvedBy} · {stamp(v.approvedAt)}</p>}
+      {v.dispatch?.state==='confirmed'&&<p>Receipt confirmed · {new URL(v.dispatch.url).hostname} · {v.dispatch.email} · Résumé{v.dispatch.letter?' and letter':''}</p>}
       {v.submittedAt&&<p>Recorded by {v.submittedBy} · {stamp(v.submittedAt)}</p>}
       {v.reqId&& <p>Requisition {v.reqId}</p>}
       <Posting url={v.url}/>
       <Trace trace={v.tailoring}/>
       {Object.entries(materials).map(([k,label])=>v[k]&&<div key={k}><b>{label}</b><p className={s.pre}>{v[k]}</p></div>)}
     </details>)}
+    {section==='Apply'&&canSubmit&&<ApplyPanel {...{job,profile,data,busy,dirty,applyNow,move,done,save,actor}}/>}
     {section==='Submission' && canSubmit && <>
       <h3>{job.company} · {job.title}</h3>
       <p>Version {last?.number} approved by {last?.approvedBy}. Complete your application on the employer’s site, then record it here.</p>

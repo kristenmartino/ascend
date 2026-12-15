@@ -1,5 +1,6 @@
 import {useEffect,useMemo,useRef,useState} from 'react'
 import {browserWrite,checkProfile,chooseLearning,compose,languageOptions,planDraft,subset,writingInput} from './tailor.mjs'
+import {emailIn,validEmail} from './delivery.mjs'
 import {descriptionKind} from './posting.mjs'
 import s from './Workspace.module.css'
 
@@ -19,7 +20,7 @@ export function Trace({trace}:any){
   </details>
 }
 
-export default function Tailor({job,profile,setProfile,useDraft,sample=false}:any){
+export default function Tailor({job,profile,setProfile,useDraft,applicationEmail,sample=false}:any){
   const [focus,guide]=useState('')
   const [family,pick]=useState('')
   const [omit,exclude]=useState<string[]>([])
@@ -89,7 +90,11 @@ export default function Tailor({job,profile,setProfile,useDraft,sample=false}:an
           tell('On-device AI could not return a verified structure. Showing an evidence match instead. Check the wording before using it.')
         }
       }
-      if(!signal.aborted)show(compose(profile,job,picked,prose,method))
+      if(!signal.aborted){
+        const contact=profile.contact,prior=emailIn(contact)
+        const prepared=validEmail(applicationEmail)&&prior?{...profile,contact:contact.replace(prior,applicationEmail)}:profile
+        show(compose(prepared,job,picked,prose,method))
+      }
     }catch(e){if(!signal.aborted)fail(e.message)}
     finally{if(stop.current===controller){stop.current=null;update('')}}
   }
