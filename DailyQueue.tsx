@@ -1,10 +1,13 @@
+import ReviewAI from './ReviewAI'
+import {SavedAnswers,SaveAnswers} from './SavedAnswers'
+import c from './ReviewTools.module.css'
 import {Questions} from './Questions'
 import {recoverable} from './screening.mjs'
 import {FormAssist,useFormChecks} from './FormAssist'
 import {browserPath} from './assist.mjs'
 import {useEffect,useMemo,useRef,useState} from 'react'
 import {candidates,prepareDay,reviewRow,dailyCount,hasDraft,batchLimit} from './daily.mjs'
-import {emailIn,validEmail,reasons} from './delivery.mjs'
+import {emailIn,validEmail,reasons,lockedRun} from './delivery.mjs'
 import {checkProfile} from './tailor.mjs'
 import {isSubmitted,weekCount} from './workflow.mjs'
 import {descriptionKind} from './posting.mjs'
@@ -82,9 +85,13 @@ function ReviewItem({row,checked,toggle,disabled,open,note,step,forms,inspect}:a
         <summary>Review materials{job.tailoring?.family?' · '+job.tailoring.family:''}</summary>
         {docs&&<p><Copies row={row}/></p>}
         {docs&&docs.originalEmail!==docs.email&&<p>Outgoing copies use {docs.email} in place of {docs.originalEmail}.</p>}
-        {job.resume&&<><b>Résumé</b><div className={q.paper}>{docs?.resume||job.resume}</div></>}
-        {job.coverLetter&&<><b>Cover letter{!row.target?.letter&&row.target?.provider!=='greenhouse'?' · for manual use':''}</b><div className={q.paper}>{docs?.coverLetter||job.coverLetter}</div></>}
-        {job.answers&&<><b>Saved answers · for manual use</b><div className={q.paper}>{job.answers}</div></>}
+        {Object.entries({resume:'Résumé',coverLetter:'Cover letter',answers:'Saved answers'}).map(([field,label])=>job[field]&&<div key={field}>
+          <b>{label}{field==='answers'||field==='coverLetter'&&!row.target?.letter&&row.target?.provider!=='greenhouse'?' · for manual use':''}</b>
+          <div className={q.paper}>{docs?.[field]||job[field]}</div>
+          {!isSubmitted(job)&&!lockedRun(job)&&job.status!=='Closed'&&
+            <ReviewAI {...{job,field,label,disabled}} value={job[field]} profile={forms.profile} stage
+              onUse={text=>open(job,{[field]:text})}/>}
+        </div>)}
       </details>}
     </div>
   </article>
@@ -108,7 +115,7 @@ export default function DailyQueue({data,actor,profile,setProfile,day,open,save,
   const cancel=useRef<AbortController|null>(null)
   const stop=useRef(false)
   const running=useRef(false)
-  const forms=useFormChecks(data,checkForm,profile)
+  const forms=useFormChecks(data,checkForm,profile,save)
   const working=!!progress||sending||busy||!!forms.reading
   const limit=Math.min(batchLimit,pool.length)
   const picked=custom??pool.slice(0,Math.max(0,Math.min(Number(size)||0,limit))).map(r=>r.job.id)
@@ -127,6 +134,7 @@ export default function DailyQueue({data,actor,profile,setProfile,day,open,save,
   const scans=rows.filter(r=>(r.route?.scan||r.screen)&&r.version&&(!receipt(r.job)||r.screen&&recoverable(r.job))&&(!r.check||r.check.reason==='expired'))
   const retryChecks=scans.filter(r=>r.screen&&recoverable(r.job))
   const draftable=rows.filter(r=>r.screen&&r.check?.screen&&!r.check.reason&&!r.check.liveTitle&&!r.check.confirmed&&r.check.questions?.length&&(!receipt(r.job)||recoverable(r.job)))
+  const saveable=rows.filter(r=>r.screen&&r.check?.screen&&!r.check.reason&&!r.check.liveTitle&&r.check.questions?.length&&(!receipt(r.job)||recoverable(r.job)))
   const toAnswer=draftable.filter(r=>!r.check.blocked)
   const onSite=draftable.filter(r=>r.check.blocked)
   const hold=rows.filter(r=>r.check?.liveTitle)
@@ -243,6 +251,7 @@ export default function DailyQueue({data,actor,profile,setProfile,day,open,save,
     {!pool.length&&!rows.length&&<p className={q.message}>Add a role or import a shortlist to prepare applications.</p>}
     {error&&<p className={q.warn} role="alert">{error}</p>}
     {note&&<div className={q.message} role="status">{note}</div>}
+    <SavedAnswers forms={forms} disabled={working}/>
     {!!rows.length&&<>
       <div className={q.line}>
         <div><h3>{batch?'Review & send':'Saved applications'}</h3><p>{ready.length} ready{scans.length>0?' · '+scans.length+' to check':''}{personal.length>0?' · '+personal.length+' on site':''}{rows.length-ready.length-finished-scans.length-personal.length>0?' · '+(rows.length-ready.length-finished-scans.length-personal.length)+' to review':''} · {finished} submitted</p></div>
@@ -259,10 +268,11 @@ export default function DailyQueue({data,actor,profile,setProfile,day,open,save,
       {forms.inspect&&(scans.length>0||forms.reading)&&<div className={q.scan}>
         {forms.reading?<><p role="status">Checking questions and drafting answers for {jobs.find(j=>j.id===forms.reading)?.company}… Nothing is being sent to the employer.</p>
           <button className={s.btn} onClick={forms.cancel}>Stop checks</button></>:
-          <><p>Checking reads public forms and drafts answers in this tab. Open Review questions, fill any gaps and confirm your answers. Leaving Review clears responses.</p>
+          <><p>Checking reads public forms and drafts answers in this tab. Open Review questions, fill any gaps and confirm your answers. Save answers before leaving Review to reuse them.</p>
           {retryChecks.length>0&&<button className={s.primary} disabled={working} onClick={()=>inspect(retryChecks.map(r=>r.job))}>Check {retryChecks.length} stopped {retryChecks.length===1?'application':'applications'}</button>}
               {retryChecks.length!==scans.length&&<button className={s.btn} disabled={working} onClick={()=>inspect(scans.map(r=>r.job))}>Check {scans.length} {scans.length===1?'form':'forms'}</button>}</>}
       </div>}
+      {saveable.length>1&&<div className={c.batch}><SaveAnswers batch rows={saveable} forms={forms} disabled={working}/></div>}
       <div className={q.cards}>{rows.map(row=><ReviewItem key={row.job.id} {...{row,open,forms,inspect}} step={steps[row.job.id]} note={notices.get(row.job.id)}
         disabled={working||!applySelected} checked={!!row.input&&selected.includes(row.signature)}
         toggle={()=>select(v=>v.includes(row.signature)?v.filter(x=>x!==row.signature):[...v,row.signature])}/>)}</div>

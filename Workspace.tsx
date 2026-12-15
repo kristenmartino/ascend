@@ -1,4 +1,5 @@
 import CareerHub,{useCareer,Coach} from './CareerHub'
+import ReviewAI from './ReviewAI'
 import DailyQueue,{SingleDelivery} from './DailyQueue'
 import Planner from './Planner'
 import {TodayGuide} from './PlanGuide'
@@ -79,6 +80,7 @@ export default function Workspace({data,careerAccess,actor,preview,busy,error,sa
   const [filter, update] = useState(filters)
   const [modal, setModal] = useState('')
   const [role, setRole] = useState<any>(null)
+  const [revision,stageRevision]=useState<any>(null)
   const [message, notify] = useState('')
   const [day, setDay] = useState(()=>today())
   const {jobs, goal, weights} = data
@@ -97,7 +99,7 @@ export default function Workspace({data,careerAccess,actor,preview,busy,error,sa
     pageTo(0)
     return true
   }
-  function open(job: any = null) { if(lockedUI)return; setRole(job); setModal('role') }
+  function open(job: any = null, change:any=null) { if(lockedUI)return; stageRevision(change); setRole(job); setModal('role') }
   function done(text, target?) { setModal(''); notify(text); if(target) go(target) }
   useEffect(()=>{
     const id = setInterval(()=>setDay(today()),30000)
@@ -281,7 +283,7 @@ export default function Workspace({data,careerAccess,actor,preview,busy,error,sa
     </main>
     {modal==='settings' && <Settings {...props} preview={preview}/>}
     {modal==='import' && <Import {...props}/>}
-    {modal==='role' && <Role {...props} checkForm={checkForm} readPosting={readPosting} profile={profile} setProfile={setProfile} original={role} applyNow={applyNow} initialTab={role?.status==='Approved'?'Apply':view==='Review'?'Materials':'Role'}/>}
+    {modal==='role' && <Role {...props} revision={revision} checkForm={checkForm} readPosting={readPosting} profile={profile} setProfile={setProfile} original={role} applyNow={applyNow} initialTab={revision?'Materials':role?.status==='Approved'?'Apply':view==='Review'?'Materials':'Role'}/>}
   </div>
 }
 
@@ -411,15 +413,16 @@ function Posting({url}) {
   return href?<a className={s.link} href={href} target="_blank" rel="noopener noreferrer">Open posting <Icon name="out" size={15}/></a>:null
 }
 
-function Role({data,actor,busy,error,save,close,done,original,initialTab,profile,setProfile,readPosting,applyNow,checkForm}:any) {
+function Role({revision,data,actor,busy,error,save,close,done,original,initialTab,profile,setProfile,readPosting,applyNow,checkForm}:any) {
   const [job,edit]=useState<any>(()=>({
-    ...blankJob(),...original,
+    ...blankJob(),...original,...revision,
+    ...(revision&&original?.tailoring?{tailoring:{...original.tailoring,edited:true}}:{}),
     ratings:{...blankJob().ratings,...original?.ratings},
     unrated:original?.ratings ? Boolean(original.unrated) : true
   }))
   const [section,select]=useState(initialTab)
   const [issue,report]=useState('')
-  const [dirty,setDirty]=useState(false)
+  const [dirty,setDirty]=useState(!!revision)
   const [date,chooseDate]=useState(()=>today())
   const [confirmed,confirmSubmit]=useState(false)
   const [copied,copyLabel]=useState('')
@@ -596,6 +599,7 @@ function Role({data,actor,busy,error,save,close,done,original,initialTab,profile
       useDraft={delta=>{patch(delta);move('Materials')}}/>}
     {section==='Materials'&& <>
       {allowTailor&&<div className={s.inline}><h3>Application materials</h3><button className={s.link} disabled={pending||busy} onClick={()=>move('Tailor')}>Tailor application <Icon name="arrow"/></button></div>}
+      {revision&&<p className={s.notice}>Your revision is in the editor. Check it before saving. Cancel to keep the previous version.</p>}
       <Trace trace={job.tailoring}/>
       {submitted ? <p className={s.notice}>{hasText(job)?'Submitted materials are locked.':'There are no materials attached to this historical record.'}</p> :
         <p className={s.notice}>{canSubmit?'Approved by '+(last?.approvedBy||'a reviewer')+'. Edits require fresh approval.':'Add a résumé, cover letter or answers to approve a version. Approve only saves the decision without sending.'}</p>}
@@ -606,6 +610,7 @@ function Role({data,actor,busy,error,save,close,done,original,initialTab,profile
       {Object.entries(materials).map(([k,label])=>(!submitted || job[k])&& <div key={k}>
         <div className={s.inline}><span>{label}</span>{job[k]&&<button className={s.link} onClick={()=>copy(k)}>{copied===k?'Copied':'Copy'}</button>}</div>
         <textarea aria-label={label} rows={k==='resume'?8:5} value={job[k]||''} readOnly={submitted} onChange={e=>patch({[k]:e.target.value})}/>
+        {allowTailor&&<ReviewAI {...{job,profile,label}} field={k} value={job[k]||''} disabled={busy||pending} onUse={text=>patch({[k]:text})}/>}
       </div>)}
       {!submitted&&original&&applyNow&&!dirty&&!pending&&<SingleDelivery {...{data,profile,applyNow,done,busy}} job={original}/>}
       {!submitted&&applyNow&&dirty&&destination(job)&&<p className={s.notice}>Save changes, then reopen the saved version to approve and apply.</p>}

@@ -1,6 +1,7 @@
 import {draftAnswers} from './answer-drafts.mjs'
 import {reusableKey,reuseAnswers,screenTime} from './screening.mjs'
-import {useState,useRef,useEffect} from 'react'
+import {answerIndex,restoreAnswers,withAnswers} from './answer-memory.mjs'
+import {useState,useRef,useEffect,useMemo} from 'react'
 import {planForm,fieldNames,handoff,validCheck,assistedFillTask} from './assist.mjs'
 import s from './Workspace.module.css'
 import q from './DailyQueue.module.css'
@@ -40,9 +41,37 @@ export function FormAssist({job,route,check,inspect,disabled,running,eligible=fa
         {!approved&&!ok&&!copyState&&<p className={q.hint}>{job.status==='Approved'?'Open Apply for browser filling instructions.':'For help filling this form, choose Edit → Approve only, then open Apply.'}</p>}
   </div>
 }
-export function useFormChecks(data,checkForm,profile:any=null){
+export function useFormChecks(data,checkForm,profile:any=null,save=null){
+  const saved=useMemo(()=>answerIndex(data),[data.answerBook])
+  useEffect(()=>{
+    if(!saved.size)return
+    setReports(previous=>{
+      const next={...previous}
+      for(const job of data.jobs){
+        const id=key(job)
+        if(next[id]?.screen)next[id]=restoreAnswers(job,next[id],saved)
+      }
+      return next
+    })
+  },[saved])
+  async function persist(plan){
+    if(!save||!plan.changes.size)return false
+    const ok=await save(withAnswers(data,plan))
+    if(ok)rememberInTab({})
+    return ok
+  }
+  async function forget(id){
+    if(!save||!saved.has(id))return false
+    const ok=await save({...data,answerBook:data.answerBook.filter(item=>item.id!==id)})
+    if(ok)rememberInTab({})
+    return ok
+  }
   const [bank,rememberInTab]=useState<any>({})
   const [reports,setReports]=useState<any>({})
+  // Saving new materials invalidates form proof. A fresh check of this
+  // same form can keep in-progress answers without restoring confirmation.
+  const recent=useRef(new Map<string,any>())
+  const scope=job=>JSON.stringify([job.id,job.url,job.title,job.company,job.reqId])
   const [reading,setReading]=useState('')
   const active=useRef<AbortController|null>(null)
   const [,refresh]=useState(0)
@@ -75,23 +104,27 @@ export function useFormChecks(data,checkForm,profile:any=null){
           const signal=AbortSignal.any([ctrl.signal,AbortSignal.timeout(55000)])
           const info=onlyDrafts?report(job):await checkForm(job.id,job.versions.at(-1).number,signal)
           if(info?.screen){
-            const previous=reports[key(job)]
+            const previous=reports[key(job)]?.screen?reports[key(job)]:recent.current.get(scope(job))
             const same=previous?.digest===info.digest
             value={...info,confirmed:false,answers:same?previous.answers:info.questions.map(()=>''),
-              origins:same?previous.origins:{},edited:same?previous.edited:{}}
+              origins:same?previous.origins:{},edited:same?previous.edited:{},restored:same?previous.restored:{}}
             if(!info.liveTitle&&!info.reason){
+              value=restoreAnswers(job,value,saved)
               value=await draftAnswers(job,value,source,(window as any).LanguageModel,signal).catch(()=>value)
             }
           }else if(onlyDrafts)continue
           else value=await planForm(info,(window as any).LanguageModel,signal)
         }catch{value={reason:'unavailable'}}
         if(ctrl.signal.aborted)break
-        setReports(old=>({...old,[key(job)]:value}))
+        update(job,value)
         if(value.reason==='stale')break
       }
     }finally{active.current=null;setReading('')}
   }
-  function update(job,value){setReports(old=>({...old,[key(job)]:value}))}
+  function update(job,value){
+    if(value?.screen&&!value.liveTitle&&!value.reason)recent.current.set(scope(job),value)
+    setReports(old=>({...old,[key(job)]:value}))
+  }
   function remember(field,value){
     const id=reusableKey(field)
     if(id)rememberInTab(old=>({...old,[id]:value}))
@@ -105,5 +138,5 @@ export function useFormChecks(data,checkForm,profile:any=null){
       update(job,{...next,origins,confirmed:false})
     }
   }
-  return {report,reading,inspect:checkForm?inspect:null,cancel:()=>active.current?.abort(),bank,remember,update,reuse}
+  return {report,reading,profile,saved,persist,forget,inspect:checkForm?inspect:null,cancel:()=>active.current?.abort(),bank,remember,update,reuse}
 }
