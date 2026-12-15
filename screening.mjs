@@ -1,3 +1,4 @@
+import {usQuestion} from './us-work.mjs'
 export const needsScreen=target=>['greenhouse','lever'].includes(target?.provider)
 export const recoverable=job=>job?.dispatch?.state==='manual'&&['questions','changed'].includes(job.dispatch.reason)
 export const screenTime=60*60*1000
@@ -10,15 +11,17 @@ export function currentProof(proof,now=Date.now()){
 export function privateStep(label){
   return /\b(agree|consent|acknowledg\w*|privacy|arbitration|acceptance|certif(?:y|ication of accuracy)|signature|sms|text messages?|background check|attest\w*|authorize (?:us|the|a)|personal data|applicant.s statement|terms of use|terms and conditions|disability|veteran|racial|race|ethnic\w*|gender|pronouns?|sexual orientation|religion|social security|passport|birth date|date of birth|national id|medical|accommodations?|tax id|bank account|password|verification code|captcha|credit card)\b/i.test(label)
 }
-export function reusableKey(q){
+export function reusableKey(q,job=null){
   if(!q||q.personal||q.blocked||privateStep(q.label))return ''
   const t=q.label.toLowerCase().replace(/\*/g,'').replace(/\s+/g,' ').trim()
   if(q.kind==='dial')return 'phone-country'
   if(q.kind==='city'||/^(?:current )?(?:location \(city\)|city|current city)$/i.test(t))return 'city'
   if(/^(?:please (?:provide|share) (?:your )?)?(?:your )?linkedin(?: profile)?(?: url| link)?[.?:]?$/.test(t))return 'linkedin'
-  if(/^(?:are you (?:currently )?(?:legally )?(?:authorized|eligible)|do you have (?:legal )?authorization) to work in (?:the )?(?:united states(?: of america)?|u\.?s\.?(?:a\.?)?)[.?:]?$/.test(t))return 'workUS'
-  if(/^(?:will|do) you (?:now|currently)[, ]+or in the future,? (?:require|need) (?:visa |employment |immigration )?sponsorship(?: (?:for|of) (?:an? )?(?:work|employment) visa(?: status)?)?[.?:]?$/.test(t))return 'sponsorBoth'
-  if(/^(?:do you (?:now |currently )?|will you (?:now |in the future )?)require (?:immigration |visa |employment )?sponsorship/.test(t)&&!/not |without |never |canada/.test(t))return 'exact:'+t
+  const work=usQuestion(job,q)
+  if(work)return work
+  // Compatibility for tab-only clients without a job. Live forms always
+  // pass the posting so a US answer cannot follow a generic question abroad.
+  if(!job&&/^will you now or in the future require sponsorship[?]?$/.test(t))return 'sponsorBoth'
   if(/^(?:what is |your )?(?:current company|preferred (?:first )?name|state of residence|which us state do you reside in)[?:.]?$/.test(t))return 'exact:'+t
   return ''
 }
@@ -30,11 +33,11 @@ export function accepts(q,value){
   if(q.kind==='number')return /^\d+(?:\.\d+)?$/.test(value.trim())
   return ['text','textarea','tel','email'].includes(q.kind)
 }
-export function reuseAnswers(report,bank){
+export function reuseAnswers(report,bank,job=null){
   const out={...report,answers:[...report.answers]}
   let added=0
   out.questions.forEach((q,i)=>{
-    const k=reusableKey(q)
+    const k=reusableKey(q,job)
     if(k&&!out.answers[i]&&accepts(q,bank[k])){out.answers[i]=bank[k];added++}
   })
   return {report:out,added}
