@@ -211,7 +211,7 @@
 @media(max-width:720px){
   .frame{width:92%}
   .header .frame{flex-wrap:wrap;padding-top:12px;gap:7px}
-  .nav{order:3;width:100%;gap:26px;min-height:43px}
+  .nav{order:3;width:100%;gap:clamp(8px,3vw,23px);min-height:43px;overflow-x:auto}
   .nav span{font-size:11px}
   .brand{font-size:22px;gap:8px}
   .brand svg{width:31px}

@@ -1,3 +1,4 @@
+import {localDay,remoteDay} from './planner-store.mjs'
 import Head from 'next/head'
 import { useEffect, useRef, useState } from 'react'
 import { workspace, validateSave } from './workflow.mjs'
@@ -140,6 +141,13 @@ export default function Home() {
     return ok?reason:''
   }
 
+  async function planAccess(date:string,change?:any) {
+    if(snapshot?.preview && isLocal())return localDay(localStorage,date,change)
+    const auth=await activeSession()
+    if(session.current!==auth)throw Error('Sign in again.')
+    return remoteDay({base,key},auth,date,change)
+  }
+
   async function sync(next?:any) {
     return run(async()=>{
       if(!snapshot) throw Error('Sign in again.')
@@ -171,7 +179,7 @@ export default function Home() {
 
   return <>
     <Head>
-      <title>Ascend · Job search</title>
+      <title>Ascend · Job search and day planner</title>
       <meta name="theme-color" content="#104c40"/>
       <meta name="robots" content="noindex,nofollow"/>
       <meta name="referrer" content="no-referrer"/>
@@ -179,6 +187,7 @@ export default function Home() {
     </Head>
     <style jsx global>{`body{margin:0}`}</style>
     {snapshot ? <Workspace key={refreshId} data={snapshot.data} actor={snapshot.actor} preview={snapshot.preview}
+      planAccess={process.env.NEXT_PUBLIC_ASCEND_PLANNER==='0'?undefined:planAccess}
       applyNow={snapshot.preview?undefined:applyNow} readPosting={snapshot.preview?undefined:readPosting} busy={busy} error={error} save={sync} refresh={()=>sync()} lock={lock}/>
       : <SignIn login={login} busy={busy} error={error} configured={configured}/>}
   </>
