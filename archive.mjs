@@ -17,15 +17,18 @@ export function archiveRows(hub){
     if(!job&&seen.has(x.key))continue
     if(h)seen.add(h.key)
     const v=job?.versions?.find(v=>v.submittedAt)
+    const external=job?.externalSubmission
     const receipt=v?.dispatch?.state==='confirmed'?v.dispatch:null
     const extra=hub.get('n:submission:'+x.key)||h||{}
-    const reported=hub.get('n:reported:'+x.key)?.text||v?.reportedResponses||''
+    const privateReported=hub.get('n:reported:'+x.key)?.text
+    const reported=external?[...new Set([external.reportedResponses,privateReported].filter(Boolean))].join('\n\n'):
+      privateReported||v?.reportedResponses||''
     const recorded=extra.responseText||''
     const answers=lines(receipt&&v.responses)
     const contact=lines(receipt&&v.contact)
     const availability=answers?'Captured':recorded?'Recovered':reported?'Recorded':
       receipt&&(receipt.answerCount===0||v.responses?.length===0)?'No screening questions':'Unavailable'
-    const evidence=receipt?'Employer receipt confirmed':v?'Recorded manually':extra.evidence||'Application history'
+    const evidence=receipt?'Employer receipt confirmed':external?'External submission · Applied by '+external.appliedBy+' · Recorded by '+external.recordedBy:v?'Recorded manually':extra.evidence||'Application history'
     const company=v?.company||x.company,title=v?.title||x.title,applied=v?.appliedOn||x.applied
     const ref=v?.reqId||job?.reqId||h?.ref||job?.id
     const url=safeUrl(v?.url||x.url||h?.url)
@@ -45,7 +48,7 @@ export function archiveRows(hub){
     if(extra.letterText)docs.push(['Recovered cover letter',extra.letterText])
     const response=[answers,recorded,reported].filter(Boolean).join('\n')
     const index=fold([company,title,ref,applied,x.source,x.location,x.label,h?.portal,h?.recordId,job?.id,
-      contact,response,receipt?.email,...docs.map(d=>d[1])].join(' '))
+      contact,response,receipt?.email,external?.appliedBy,external?.recordedBy,...docs.map(d=>d[1])].join(' '))
     rows.push({key:x.key,job,company,title,source:x.source,applied,ref,url,location:x.location,
       status:x.label,version:v?.number,receipt,availability,evidence,answers,recorded,reported,contact,docs,
       hasAnswers:!!response,response,index})
