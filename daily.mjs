@@ -1,3 +1,4 @@
+import {browserPath,assistedTarget,formMessages,validCheck} from './assist.mjs'
 // The planner and the application queue use the same Eastern workday.
 import {today,weekCount,scoreJob,saveJob,isSubmitted} from './workflow.mjs'
 import {destination,lockedRun,emailIn,validEmail,reviewDelivery} from './delivery.mjs'
@@ -82,17 +83,22 @@ export async function prepareDay(data,ids,profile,actor,{readPosting=undefined,s
 
 // The selection is bound to the exact version, address and visible documents.
 // An unrelated edit while sending stops the sequence before its next request.
-export function reviewRow(data,job,email){
-  const target=destination(job)
+export function reviewRow(data,job,email,check=null){
+  const direct=destination(job)
+  const route=direct?null:browserPath(job)
+  const target=direct||assistedTarget(job,check)
   const version=job.versions?.at(-1)?.number
   const state=job.dispatch?.state
-  const row={job,target,version,checks:job.tailoring?.checks||[],issue:'',docs:null,input:null,signature:''}
+  const row={job,target,route,check,version,checks:job.tailoring?.checks||[],issue:'',docs:null,input:null,signature:''}
   if(isSubmitted(job))return {...row,issue:'Already submitted.'}
   if(lockedRun(job)||state==='manual')return {...row,issue:'Check the previous attempt in Apply.'}
-  if(!target)return {...row,issue:'Finish on the employer site.'}
+  if(!target){
+    const issue=check?.reason?formMessages[check.reason]:check&&!validCheck(check)?formMessages.expired:route?.text
+    return {...row,issue:issue||'Finish on the employer site.'}
+  }
   try{
-    const checked=reviewDelivery(data,job,email,version)
-    const input={id:job.id,version,destination:target.url,email,intent:'apply-now',approval:'approve-and-apply'}
+    const checked=reviewDelivery(data,job,email,version,'preview',check)
+    const input={id:job.id,version,destination:target.url,email,intent:'apply-now',approval:'approve-and-apply',...(target.assist?{assist:target.assist}:{})}
     return {...row,docs:checked.docs,input,signature:JSON.stringify([input,checked.docs,job.answers,job.status,job.description,job.updatedAt])}
   }catch(e){return {...row,issue:e.message}}
 }
@@ -100,7 +106,7 @@ export function checkSelection(data,rows){
   const jobs=selectedJobs(data,rows.map(r=>r.input?.id))
   const destinations=new Set()
   return jobs.map((job,i)=>{
-    const current=reviewRow(data,job,rows[i].input?.email)
+    const current=reviewRow(data,job,rows[i].input?.email,rows[i].check)
     if(!current.input||!current.signature||current.signature!==rows[i].signature||destinations.has(current.target.url))
       throw Error('Review these versions and destinations again. Nothing else was sent.')
     destinations.add(current.target.url)

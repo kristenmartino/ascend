@@ -1,3 +1,5 @@
+import {FormAssist,useFormChecks} from './FormAssist'
+import {browserPath} from './assist.mjs'
 import {useEffect,useMemo,useRef,useState} from 'react'
 import {candidates,prepareDay,reviewRow,dailyCount,hasDraft,batchLimit} from './daily.mjs'
 import {emailIn,validEmail,reasons} from './delivery.mjs'
@@ -20,7 +22,7 @@ function Destination({row}:any){
 function Copies({row}:any){
   const {docs,target}=row
   if(!docs)return null
-  return <span>{docs.first} {docs.last} · {docs.phone} · {docs.email} · Résumé{target.provider==='greenhouse'&&docs.coverLetter?' + letter if accepted':''}</span>
+  return <span>{docs.first} {docs.last} · {docs.phone} · {docs.email} · Résumé{target.letter?' + cover letter':target.provider==='greenhouse'&&docs.coverLetter?' + letter if accepted':''}</span>
 }
 export function SingleDelivery({job,data,profile,applyNow,busy,done}:any){
   const email=applicationAddress(data,profile,job)
@@ -44,38 +46,46 @@ export function SingleDelivery({job,data,profile,applyNow,busy,done}:any){
   </div>
 }
 
-function ReviewItem({row,checked,toggle,disabled,open,note,step}:any){
+function ReviewItem({row,checked,toggle,disabled,open,note,step,forms,inspect}:any){
   const {job,docs,version}=row
   const status=receipt(job)
   const issue=step?.error||reasons[step?.state]||reasons[job.dispatch?.reason]||(!isSubmitted(job)&&row.issue)
-  const label=step?.state==='running'?'Applying…':status||(row.input?'Ready':'Needs attention')
+  const reading=forms.reading===job.id
+  const checkable=!!row.route?.scan&&!row.check
+  const pending=row.check?.reason
+  const label=reading?'Checking…':step?.state==='running'?'Applying…':status||(row.input?'Ready':
+    !version?'Needs materials':pending==='consent'?'Review consent':pending==='login'?'Sign in':
+    ['verification','questions','assessment','steps'].includes(pending)?'Your input':
+    pending?'On site':row.target?'Review draft':row.route?.label||'On site')
   const caution=!!row.checks.length||!!note
   return <article className={q.item} data-selected={checked}>
     <div className={q.itemHead}>
       <input type="checkbox" checked={checked} disabled={disabled||!row.input}
         aria-label={'Select '+job.company+' · '+job.title} onChange={toggle}/>
       <div className={q.name}><b>{job.title}</b><span>{job.company}{version?' · v'+version:''} · {descriptionKind(job)==='full'?'Full posting':'Check posting'}</span></div>
-      <span className={q.pill} data-good={!!row.input||isSubmitted(job)}>{label}</span>
+      <span className={q.pill} data-kind={checkable?'check':''} data-good={!!row.input||isSubmitted(job)}>{label}</span>
       <button className={s.link} disabled={disabled} onClick={()=>open(job)}>{isSubmitted(job)?'Record':job.status==='Approved'?'Open':'Edit'}</button>
     </div>
     <div className={q.itemBody}>
       {issue&&<p className={isSubmitted(job)?q.good:q.warn}>{issue}</p>}
       {note&&!isSubmitted(job)&&!row.input&&<p>{note}</p>}
-      {row.input&&<div className={q.meta}><Destination row={row}/><span>{row.target.provider==='greenhouse'&&docs.coverLetter?'Résumé + letter if accepted':'Résumé only'}</span></div>}
+      {row.input&&<div className={q.meta}><Destination row={row}/><span>{row.target.letter?'Résumé + cover letter':row.target.provider==='greenhouse'&&docs.coverLetter?'Résumé + letter if accepted':'Résumé only'}</span></div>}
+      {row.route&&!status&&<FormAssist job={job} route={row.route} check={row.check} eligible={!!row.input}
+        inspect={forms.inspect?()=>inspect([job]):null} disabled={disabled} running={reading}/>}
       {caution&&!isSubmitted(job)&&row.checks.length>0&&<div className={q.warn}>{row.checks.map((c,i)=><p key={i}>{c}</p>)}</div>}
       {(job.resume||job.coverLetter||job.answers)&&<details>
         <summary>Review materials{job.tailoring?.family?' · '+job.tailoring.family:''}</summary>
         {docs&&<p><Copies row={row}/></p>}
         {docs&&docs.originalEmail!==docs.email&&<p>Outgoing copies use {docs.email} in place of {docs.originalEmail}.</p>}
         {job.resume&&<><b>Résumé</b><div className={q.paper}>{docs?.resume||job.resume}</div></>}
-        {job.coverLetter&&<><b>Cover letter{row.target?.provider!=='greenhouse'?' · for manual use':''}</b><div className={q.paper}>{docs?.coverLetter||job.coverLetter}</div></>}
+        {job.coverLetter&&<><b>Cover letter{!row.target?.letter&&row.target?.provider!=='greenhouse'?' · for manual use':''}</b><div className={q.paper}>{docs?.coverLetter||job.coverLetter}</div></>}
         {job.answers&&<><b>Saved answers · for manual use</b><div className={q.paper}>{job.answers}</div></>}
       </details>}
     </div>
   </article>
 }
 
-export default function DailyQueue({data,actor,profile,setProfile,day,open,save,readPosting,applySelected,busy,prepare}:any){
+export default function DailyQueue({data,actor,profile,setProfile,day,open,save,readPosting,applySelected,checkForm,busy,prepare}:any){
   const pool=useMemo(()=>candidates(data),[data])
   const pace=dailyCount(data,day)
   const batch=data.dailyBatch?.date===day?data.dailyBatch:null
@@ -93,7 +103,8 @@ export default function DailyQueue({data,actor,profile,setProfile,day,open,save,
   const cancel=useRef<AbortController|null>(null)
   const stop=useRef(false)
   const running=useRef(false)
-  const working=!!progress||sending||busy
+  const forms=useFormChecks(data,checkForm)
+  const working=!!progress||sending||busy||!!forms.reading
   const limit=Math.min(batchLimit,pool.length)
   const picked=custom??pool.slice(0,Math.max(0,Math.min(Number(size)||0,limit))).map(r=>r.job.id)
   const needsProfile=pool.some(x=>picked.includes(x.job.id)&&!hasDraft(x.job)&&x.job.status!=='Approved')
@@ -105,7 +116,20 @@ export default function DailyQueue({data,actor,profile,setProfile,day,open,save,
     return pool.filter(c=>hasDraft(c.job)).slice(0,batchLimit).map(c=>c.job)
   },[batch,data,pool])
   const email=address??applicationAddress(data,profile,jobs.find(j=>j.resume))
-  const rows=useMemo(()=>jobs.map(j=>reviewRow(data,j,email)),[jobs,email,data])
+  const checked=jobs.map(j=>forms.report(j))
+  const reportKey=JSON.stringify(checked)
+  const rows=useMemo(()=>jobs.map((j,i)=>reviewRow(data,j,email,checked[i])),[jobs,email,data,reportKey])
+  const scans=rows.filter(r=>r.route?.scan&&r.version&&!receipt(r.job)&&(!r.check||r.check.reason==='expired'))
+  const personal=rows.filter(r=>!r.input&&!receipt(r.job)&&!!r.route&&!scans.includes(r)&&!r.target&&r.version)
+  async function inspect(jobs){
+    if(working||running.current||!forms.inspect)return
+    running.current=true
+    prepare(true);warn('');tell('')
+    const ids=new Set(jobs.map(j=>j.id))
+    select(old=>old.filter(sig=>rows.some(r=>r.signature===sig&&!ids.has(r.job.id))))
+    try{await forms.inspect(jobs)}
+    finally{prepare(false);running.current=false}
+  }
   const ready=rows.filter(r=>r.input)
   const chosen=ready.filter(r=>selected.includes(r.signature))
   const finished=jobs.filter(isSubmitted).length
@@ -186,7 +210,7 @@ export default function DailyQueue({data,actor,profile,setProfile,day,open,save,
         <p>Existing drafts and approvals come first, followed by priority, supported forms and score. Change the count to reset the picks.</p>
         <div className={q.options}>{pool.map(({job,score,target})=><label key={job.id}>
           <input type="checkbox" disabled={working||!picked.includes(job.id)&&picked.length>=batchLimit} checked={picked.includes(job.id)} onChange={()=>togglePick(job.id)}/>
-          <span><b>{job.company}</b> · {job.title}<small>{job.priority||'Unranked'} · {score??'No score'} · {hasDraft(job)?'Keep version':'New draft'} · {target?'Browser supported':'Manual finish'}</small></span>
+          <span><b>{job.company}</b> · {job.title}<small>{job.priority||'Unranked'} · {score??'No score'} · {hasDraft(job)?'Keep version':'New draft'} · {target?'Browser supported':browserPath(job)?.label||'On site'}</small></span>
         </label>)}</div>
       </details>
       {Number(size)>limit&&<p className={q.warn}>Choose up to {limit} available roles.</p>}
@@ -198,10 +222,16 @@ export default function DailyQueue({data,actor,profile,setProfile,day,open,save,
     {note&&<div className={q.message} role="status">{note}</div>}
     {!!rows.length&&<>
       <div className={q.line}>
-        <div><h3>{batch?'Review & send':'Saved applications'}</h3><p>{ready.length} ready · {rows.length-ready.length-finished} {rows.length-ready.length-finished===1?'needs':'need'} attention · {finished} submitted</p></div>
+        <div><h3>{batch?'Review & send':'Saved applications'}</h3><p>{ready.length} ready{scans.length>0?' · '+scans.length+' to check':''}{personal.length>0?' · '+personal.length+' on site':''}{rows.length-ready.length-finished-scans.length-personal.length>0?' · '+(rows.length-ready.length-finished-scans.length-personal.length)+' to review':''} · {finished} submitted</p></div>
         <label>Application email<input type="email" value={email} maxLength={254} disabled={working} onChange={e=>{select([]);changeAddress(e.target.value.trim())}}/></label>
       </div>
-      <div className={q.cards}>{rows.map(row=><ReviewItem key={row.job.id} {...{row,open}} step={steps[row.job.id]} note={notices.get(row.job.id)}
+      {forms.inspect&&(scans.length>0||forms.reading)&&<div className={q.scan}>
+        {forms.reading?<><p role="status">Checking {jobs.find(j=>j.id===forms.reading)?.company}… No application is being sent.</p>
+          <button className={s.btn} onClick={forms.cancel}>Stop checks</button></>:
+          <><p>Inspect public forms without sharing your details. Available on-device AI can match field labels. Review the results before selecting a job.</p>
+          <button className={s.btn} disabled={working} onClick={()=>inspect(scans.map(r=>r.job))}>Check {scans.length} {scans.length===1?'form':'forms'}</button></>}
+      </div>}
+      <div className={q.cards}>{rows.map(row=><ReviewItem key={row.job.id} {...{row,open,forms,inspect}} step={steps[row.job.id]} note={notices.get(row.job.id)}
         disabled={working||!applySelected} checked={!!row.input&&selected.includes(row.signature)}
         toggle={()=>select(v=>v.includes(row.signature)?v.filter(x=>x!==row.signature):[...v,row.signature])}/>)}</div>
       <div className={q.send}>

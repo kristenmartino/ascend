@@ -1,3 +1,4 @@
+import {assistedTarget,formMessages} from './assist.mjs'
 import {publicPosting,descriptionKind} from './posting.mjs'
 import {today,isSubmitted,matchJob,saveJob} from './workflow.mjs'
 
@@ -55,14 +56,15 @@ function checkDocument(text,label){
 export const lockedRun=j=>['running','uncertain'].includes(j?.dispatch?.state)
 // Both the review preview and the authenticated server use these checks.
 // A combined approval is persisted only with its successful reservation.
-export function reviewDelivery(data,job,email,version,actor='preview'){
+export function reviewDelivery(data,job,email,version,actor='preview',check=null){
   if(!job||!['Saved','Preparing','Approved'].includes(job.status)||isSubmitted(job)||
      lockedRun(job)||['manual','confirmed'].includes(job.dispatch?.state))throw Error('Check the existing application first.')
   const last=job.versions?.at(-1)
   if(!last||!Number.isInteger(version)||version<1||version!==last.number||last.submittedAt||
     ['company','title','reqId','url','resume','coverLetter','answers'].some(k=>(job[k]??'')!==(last[k]??'')))
     throw Error('Save and review the current materials first.')
-  if(!destination(job))throw Error('Finish this role on the employer site.')
+  const target=destination(job)||assistedTarget(job,check)
+  if(!target)throw Error('Finish this role on the employer site.')
   if(descriptionKind(job)!=='full')throw Error('Verify the full posting in Role before using automatic delivery.')
   if(job.postingInfo?.validThrough&&Date.parse(job.postingInfo.validThrough)<Date.now())throw Error('Check the posting deadline.')
   if(matchJob(job,data.jobs).kind!=='new')throw Error('Possible duplicate. Check the application history first.')
@@ -71,7 +73,8 @@ export function reviewDelivery(data,job,email,version,actor='preview'){
   const approved=next.jobs.find(j=>j.id===job.id)
   const docs=packet(approved,email)
   checkDocument(docs.resume,'résumé')
-  if(destination(job).provider==='greenhouse'&&docs.coverLetter)
+  if(target.letter&&!docs.coverLetter)throw Error('This form needs a cover letter. Add one in Materials first.')
+  if((target.provider==='greenhouse'||target.letter)&&docs.coverLetter)
     checkDocument(docs.resume.trim().split(/\r?\n/).slice(0,3).join('\n')+'\n\n'+docs.coverLetter,'cover letter')
   if(docs.version!==version)throw Error('Review and approve the new version separately.')
   return {data:next,docs}
@@ -79,11 +82,13 @@ export function reviewDelivery(data,job,email,version,actor='preview'){
 export function reserve(data,input,actor){
   let job=data.jobs.find(j=>j.id===input.id)
   if(!actor||!job||lockedRun(job)||input.intent!=='apply-now')throw Error('Check the existing application before trying again.')
-  const target=destination(job)
+  const direct=destination(job)
+  const target=direct||assistedTarget(job,input.assist)
+  if(input.assist&&direct||target?.assist&&input.approval!=='approve-and-apply')throw Error('Check the form before approving this version.')
   if(!target||target.url!==input.destination)throw Error('Check the application address again.')
   if(input.approval!==undefined){
     if(input.approval!=='approve-and-apply')throw Error('Unknown approval action.')
-    data=reviewDelivery(data,job,input.email,input.version,actor).data
+    data=reviewDelivery(data,job,input.email,input.version,actor,input.assist).data
     job=data.jobs.find(j=>j.id===input.id)
   }
   const docs=packet(job,input.email)
@@ -91,11 +96,14 @@ export function reserve(data,input,actor){
     data.jobs.some(j=>j.id!==job.id&&destination(j)?.url===target.url&&(isSubmitted(j)||lockedRun(j))))
     throw Error('Check the version and possible duplicate applications before continuing.')
   if(job.postingInfo?.validThrough&&Date.parse(job.postingInfo.validThrough)<Date.now())throw Error('Check the posting deadline.')
-  const run={id:crypto.randomUUID(),version:docs.version,by:actor,email:docs.email,at:new Date().toISOString(),state:'running',url:target.url}
+  if(target.assist&&data.jobs.some(j=>j.id!==job.id&&j.dispatch?.url===target.url&&(isSubmitted(j)||lockedRun(j)||j.dispatch.state==='manual')))
+    throw Error('Check the previous application at this destination.')
+  const run={...(target.assist?{formDigest:target.assist.digest}:{}),id:crypto.randomUUID(),version:docs.version,by:actor,email:docs.email,at:new Date().toISOString(),state:'running',url:target.url}
   return {target,docs,run,data:{...data,applicationEmail:docs.email,jobs:data.jobs.map(j=>j===job?{...j,dispatch:run}:j)}}
 }
 
 export const reasons={
+  ...formMessages,
   running:'Checking the employer form. Refresh before taking any further action.',
   changed:'The employer, role or application form could not be verified. Check the original posting.',
   questions:'The form has additional required questions. Complete them on the employer’s site.',

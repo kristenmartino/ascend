@@ -54,3 +54,16 @@
   .line label,.send .line button{width:100%}
   .queue input[type=email]{width:100%}
 }
+.assist{margin:8px 0 12px;max-width:100%;overflow-wrap:anywhere}
+.assist .actions,.scan{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap}
+.assist .actions{margin:9px 0 6px;font-size:13px}
+.assist .actions button{font-size:13px}
+.assist .actions button:first-child{min-height:34px;padding-block:6px}
+.assist .hint,.scan p{font-size:12.5px;color:var(--muted)}
+.mapped{border-left:3px solid #529376;padding:3px 12px;margin:10px 0;font-size:13px;color:#164f41}
+.scan{padding:11px var(--pad);border-top:1px solid var(--line);background:#f6f9f8}
+.scan p{flex:1;min-width:160px}
+.pill[data-kind=check]{background:#edf2fe;color:#2d527c}
+.queue .hint{color:var(--muted);font-size:12.5px}
+.fill{background:var(--soft);padding:14px;border-radius:9px;font-size:14px}
+.fill p{margin:6px 0 12px}

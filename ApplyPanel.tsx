@@ -1,12 +1,20 @@
+import {FormAssist,useFormChecks} from './FormAssist'
+import {reviewRow} from './daily.mjs'
+import {browserPath} from './assist.mjs'
 import {useRef,useState} from 'react'
 import {destination,packet,emailIn,validEmail,lockedRun,reasons} from './delivery.mjs'
 import s from './Workspace.module.css'
 
-export default function ApplyPanel({job,profile,data,busy,dirty,applyNow,move,done,save,actor}:any){
+export default function ApplyPanel({job,profile,data,busy,dirty,applyNow,checkForm,move,done,save,actor}:any){
   const run=job.dispatch
   const locked=lockedRun(job)
-  const target=destination(job)
+  const direct=destination(job)
   const [email,change]=useState(()=>(locked&&run?.email)||data.applicationEmail||emailIn(profile?.contact)||emailIn(job.resume))
+  const forms=useFormChecks(data,checkForm)
+  const route=direct?null:browserPath(job)
+  const check=forms.report(job)
+  const row=route&&reviewRow(data,job,email,check)
+  const target=direct||(row?.input?row.target:null)
   const [error,warn]=useState('')
   const [sending,wait]=useState(false)
   const [checked,confirm]=useState(false)
@@ -27,10 +35,10 @@ export default function ApplyPanel({job,profile,data,busy,dirty,applyNow,move,do
     }catch{warn('Check for unsupported characters or an unusually long document before exporting.')}
   }
   async function start(){
-    if(running.current||!applyNow||!docs||busy||dirty||locked||!target)return
+    if(forms.reading||running.current||!applyNow||!docs||busy||dirty||locked||!target)return
     running.current=true;wait(true);warn('')
     try{
-      const reason=await applyNow({id:job.id,version:docs.version,email:docs.email,destination:target.url,intent:'apply-now'})
+      const reason=await applyNow(row?.input||{id:job.id,version:docs.version,email:docs.email,destination:target.url,intent:'apply-now'})
       if(reason)done(reasons[reason]||reasons.uncertain,reason==='confirmed'?'Pipeline':'Today')
     }finally{running.current=false;wait(false)}
   }
@@ -48,7 +56,9 @@ export default function ApplyPanel({job,profile,data,busy,dirty,applyNow,move,do
       <button className={s.btn} disabled={!checked||busy} onClick={unlock}>Clear submission hold</button>
     </>}
     {target?<p>Destination · <a className={s.link} href={target.url} target="_blank" rel="noopener noreferrer">{new URL(target.url).hostname}</a></p>:
-      <p>This site requires manual submission. Download the approved files and open the posting below.</p>}
+      route&&!locked?<p>{row?.issue||route.text}</p>:<p>Use the approved files to finish on the employer site.</p>}
+    {route&&!locked&&<FormAssist {...{job,route,check}} approved={!!docs} disabled={!!forms.reading||dirty||busy||sending}
+      running={!!forms.reading} inspect={forms.inspect&&run?.state!=='manual'?()=>forms.inspect([job]):null}/>}
     <label>Application email<input type="email" value={email} disabled={busy||locked} onChange={e=>change(e.target.value.trim())}/></label>
     {problem&&<p className={s.caution}>{problem}</p>}
     {docs&&<>
@@ -62,13 +72,13 @@ export default function ApplyPanel({job,profile,data,busy,dirty,applyNow,move,do
     {error&&<p className={s.caution} role="alert">{error}</p>}
     {target&&!locked&&<div className={s.posting}>
       <b>Submit this application</b>
-      <p>Apply now authorizes one submission to {job.company}. Ascend opens a browser on its server and sends your contact details and résumé{target.provider==='greenhouse'&&job.coverLetter?' plus the approved letter if the form accepts it':''}. It remembers this email for future applications.</p>
+      <p>Apply now authorizes one submission to {job.company}. Ascend opens a browser on its server and sends your contact details and résumé{target.letter?' and approved letter':target.provider==='greenhouse'&&job.coverLetter?' plus the approved letter if the form accepts it':''}. It remembers this email for future applications.</p>
       <p>Extra required questions or personal verification can require a manual finish.</p>
-      {applyNow?<button className={s.primary} onClick={start} disabled={busy||dirty||!docs||!validEmail(email)||sending}>{sending?'Applying…':'Apply now'}</button>:<p>Sign in to the shared workspace to apply.</p>}
+      {applyNow?<button className={s.primary} onClick={start} disabled={!!forms.reading||busy||dirty||!docs||!validEmail(email)||sending}>{sending?'Applying…':'Apply now'}</button>:<p>Sign in to the shared workspace to apply.</p>}
       {sending&&<p role="status">Waiting for the employer’s confirmation. Keep this window open.</p>}
     </div>}
     <div className={s.downloads}>
-      {!target&&/^https?:\/\//i.test(job.url)&&<a className={s.link} target="_blank" rel="noopener noreferrer" href={job.url}>Open posting</a>}
+      {!route&&!target&&/^https?:\/\//i.test(job.url)&&<a className={s.link} target="_blank" rel="noopener noreferrer" href={job.url}>Open posting</a>}
       <button className={s.link} disabled={busy} onClick={()=>move('Submission')}>Already applied? Record submission</button>
     </div>
   </section>

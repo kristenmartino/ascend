@@ -1,0 +1,83 @@
+import {useState,useRef,useEffect} from 'react'
+import {planForm,fieldNames,handoff,validCheck,assistedFillTask} from './assist.mjs'
+import s from './Workspace.module.css'
+import q from './DailyQueue.module.css'
+
+// No account tokens, contact data, private answers or PDFs in the handoff.
+export function FormAssist({job,route,check,inspect,disabled,running,eligible=false,approved=false}:any){
+  const [copyState,setCopy]=useState('')
+  if(!route)return null
+  const needs=check?.needs||[]
+  const ok=validCheck(check)
+  const canScan=route.scan&&inspect&&job.versions?.at(-1)?.number
+  async function copy(fill=false){
+    try{
+      await navigator.clipboard.writeText(fill?assistedFillTask(job,route):handoff(job,route,needs))
+      setCopy(fill?'Instructions copied. Paste them into your browser assistant and keep Ascend open.':'Review task copied. Paste it into your browser assistant.')
+    }
+    catch{setCopy('Clipboard unavailable. Use the employer link instead.')}
+  }
+  return <div className={q.assist}>
+    {ok&&<div className={q.mapped}><b>{check.ai?'On-device AI checked the form':'Matched public form'}</b>
+      <p>{check.keys.map(k=>fieldNames[k]).join(' · ')}</p>
+      <p>{eligible?'Select this job to include it in your approval. ':''}Ascend checks the same fields again before sending.</p>
+    </div>}
+    {!ok&&needs.length>0&&<p>Needed on site · {needs.join(' · ')}</p>}
+    {check?.reason&&route.label==='Review consent'&&<p>{route.text}</p>}
+    <div className={q.actions}>
+      {canScan&&<button type="button" className={s.btn} disabled={disabled} onClick={inspect}>{running?'Checking…':check?'Recheck form':'Check form'}</button>}
+      <a className={s.link} target="_blank" rel="noopener noreferrer" href={route.url}>Open {route.provider==='jobvite'?'Jobvite form':new URL(route.url).hostname.replace(/^www\./,'')} ↗</a>
+      {!ok&&<button type="button" className={s.link} disabled={disabled} onClick={()=>copy()}>Copy review task</button>}
+    </div>
+    {approved&&!ok&&<div className={q.fill}>
+      <b>Continue with a browser assistant</b>
+      <p>Paste these instructions into Dot or another browser assistant. It will be asked to wait for confirmation before entering contact details or attaching files, and stop before submission.</p>
+      <button type="button" className={s.btn} disabled={disabled} onClick={()=>copy(true)}>Copy fill instructions</button>
+    </div>}
+    {copyState&&<p role="status">{copyState}</p>}
+        {!approved&&!ok&&!copyState&&<p className={q.hint}>{job.status==='Approved'?'Open Apply for browser filling instructions.':'For help filling this form, choose Edit → Approve only, then open Apply.'}</p>}
+  </div>
+}
+export function useFormChecks(data,checkForm){
+  const [reports,setReports]=useState<any>({})
+  const [reading,setReading]=useState('')
+  const active=useRef<AbortController|null>(null)
+  const [,refresh]=useState(0)
+  useEffect(()=>{
+    if(!Object.values(reports).some(valid=>validCheck(valid)))return
+    const timer=setInterval(()=>refresh(n=>n+1),15000)
+    return ()=>clearInterval(timer)
+  },[reports])
+  useEffect(()=>{
+    setReports({})
+    return ()=>active.current?.abort()
+  },[data])
+  function key(job){
+    return JSON.stringify([job.id,job.versions?.at(-1)?.number,job.url,job.title,job.company])
+  }
+  function report(job){
+    const value=reports[key(job)]
+    return value&&!value.reason&&!validCheck(value)?{reason:'expired'}:value
+  }
+  async function inspect(jobs){
+    if(active.current||!checkForm)return
+    const ctrl=new AbortController()
+    active.current=ctrl
+    try{
+      for(const job of jobs){
+        if(ctrl.signal.aborted)break
+        setReading(job.id)
+        let value
+        try{
+          const signal=AbortSignal.any([ctrl.signal,AbortSignal.timeout(55000)])
+          const info=await checkForm(job.id,job.versions.at(-1).number,signal)
+          value=await planForm(info,(window as any).LanguageModel,signal)
+        }catch{value={reason:'unavailable'}}
+        if(ctrl.signal.aborted)break
+        setReports(old=>({...old,[key(job)]:value}))
+        if(value.reason==='stale')break
+      }
+    }finally{active.current=null;setReading('')}
+  }
+  return {report,reading,inspect:checkForm?inspect:null,cancel:()=>active.current?.abort()}
+}
