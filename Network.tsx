@@ -105,6 +105,8 @@ export default function Network({hub,ui,day,focus,upload,toHub,say}:any){
   const [company,employer]=useState(focus?.company||''),[query,search]=useState(''),[strength,rate]=useState(''),[scope,narrow]=useState(typeof window!=='undefined'&&window.location.hash==='#messages'?'With messages':'')
   const [chosen,pick]=useState(focus?.person||''),[mode,show]=useState('')
   const {people,targets,roles,meta,next}=hub
+  const matched=people.filter(p=>p.target)
+  const pastEmployers=people.filter(p=>p.roles.some(x=>x.archived))
   const companies=tab==='Companies',log=tab==='Outreach log'
   const reset=()=>{employer('');search('');rate('');narrow('');pick('')}
   function switchTab(t){
@@ -147,7 +149,7 @@ export default function Network({hub,ui,day,focus,upload,toHub,say}:any){
     <Metrics items={[
       ['LinkedIn profiles',people.filter(p=>p.url).length,num(people.filter(p=>p.email).length)+' with email'],
       ['Target matches',matched.length,new Set(matched.map(p=>norm(p.company))).size+' of '+num(targets.length)+' employers'],
-      ['RocketJob matches',history.length,'People at past employers'],
+      ['RocketJob matches',pastEmployers.length,'People at past employers'],
       ['With messages',people.filter(p=>p.messages?.length).length,<button className={s.link} onClick={()=>{switchTab('People');narrow('With messages');window.history.replaceState(null,'','#messages')}}>{num(people.reduce((a,p)=>a+(p.messages?.length||0),0))} messages →</button>]
     ]}/>
     {meta&&<div className={s.fresh}><span>LinkedIn export · {dateLabel(meta.date)} · Imported {dateLabel(meta.imported)}</span>
