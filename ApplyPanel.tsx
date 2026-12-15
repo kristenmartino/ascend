@@ -102,9 +102,9 @@ export default function ApplyPanel({readPosting,job,profile,data,busy,dirty,appl
       {applyNow?<button className={s.primary} onClick={start} disabled={!!forms.reading||busy||dirty||!docs||!validEmail(email)||sending}>{sending?'Applying…':retry?'Authorize one new send':'Apply now'}</button>:<p>Sign in to the shared workspace to apply.</p>}
       {sending&&<p role="status">Waiting for the employer’s confirmation. Keep this window open.</p>}
     </div>}
-    <div className={s.downloads}>
+    <div style={locked?{display:"none"}:undefined} className={s.downloads}>
       {!route&&!screen&&!target&&/^https?:\/\//i.test(job.url)&&<a className={s.link} target="_blank" rel="noopener noreferrer" href={job.url}>Open posting</a>}
-      {!locked&&<button className={s.link} disabled={busy} onClick={()=>move('Submission')}>Already applied? Record submission</button>}
+      <button className={s.link} disabled={busy} onClick={()=>move('Submission')}>Already applied? Record submission</button>
     </div>
   </section>
 }
