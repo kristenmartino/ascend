@@ -175,12 +175,12 @@ async function runDirect(target,job,docs,guard){
     await page.setRequestInterception(true)
     page.on('request',req=>{
       const u=new URL(req.url())
-      // Greenhouse fetches ES module chunks as fetch requests before
+      // Greenhouse fetches a static JSON resource before
       // hydrating its dropdowns. Restrict this exception to static assets.
-      const moduleAsset=target.provider==='greenhouse'&&staticHosts.includes(u.hostname)&&u.hostname.startsWith('job-boards.cdn.')&&
-        req.method()==='GET'&&req.resourceType()==='fetch'&&/\.(?:m?js|css)$/i.test(u.pathname)
+      const boardAsset=target.provider==='greenhouse'&&staticHosts.includes(u.hostname)&&u.hostname.startsWith('job-boards.cdn.')&&
+        req.method()==='GET'&&req.resourceType()==='fetch'&&/\.(?:m?js|css|json)$/i.test(u.pathname)
       if(req.resourceType()==='fetch'&&u.hostname.includes('cdn.greenhouse.io'))stats['module '+(u.pathname.split('/').pop()||'').slice(-25)]=req.method()
-      const ok=u.protocol==='https:'&&!u.port&&!u.username&&!u.password&&(u.hostname===host||moduleAsset||
+      const ok=u.protocol==='https:'&&!u.port&&!u.username&&!u.password&&(u.hostname===host||boardAsset||
         (req.method()==='GET'&&staticHosts.includes(u.hostname)&&['script','stylesheet','font'].includes(req.resourceType()))||
         ['challenges.cloudflare.com','www.google.com','www.gstatic.com','hcaptcha.com','newassets.hcaptcha.com','js.hcaptcha.com','api.hcaptcha.com','www.recaptcha.net'].includes(u.hostname))
       const allowed=ok&&(docs||['GET','HEAD','OPTIONS'].includes(req.method()))

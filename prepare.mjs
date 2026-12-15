@@ -19,7 +19,7 @@ writeFileSync('pages/api/check-form.ts',"export {default} from '../../check-form
 if(process.env.VERCEL_ENV==='preview'){
  const {inspectDirect}=await import('./employer-browser.mjs')
  const out=[]
- for(const [company,title,slug,id] of [['Cardata','Product Manager (Payments)','cardata','4520294009'],['Form Health','Senior Data Analyst','formhealth','5494617008']]){
+ for(const [company,title,slug,id] of [['Cardata','Product Manager (Payments)','cardata','4520294009'],['Form Health','Senior Data Analyst','formhealth','5494617008'],['Figma','Product Manager, Billing','figma','6266479004'],["Center for Elders' Independence",'Business Intelligence Analyst','centerforeldersindependence','4418557009'],['Engine','Senior Product Manager, Payments','engine','8230056003'],['Rectangle Health','Power BI Developer','rectanglehealth','5478680008']]){
    const info=await inspectDirect({provider:'greenhouse',url:'https://job-boards.greenhouse.io/'+slug+'/jobs/'+id},{company,title})
    out.push({reason:info.reason||'checked',items:info.questions?.map(q=>[q.kind,q.choices.length,q.blocked]),stats:globalThis.checkStats})
  }
