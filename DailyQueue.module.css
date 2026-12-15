@@ -1,0 +1,56 @@
+.queue{margin:0 0 26px;background:#fff;border:1px solid var(--line);border-radius:16px;overflow:hidden;overflow-wrap:anywhere;--pad:22px}
+.top,.line,.itemHead{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.top,.line{flex-wrap:wrap;padding:16px var(--pad)}
+.top{background:#ecf5ee;border-bottom:1px solid #d2e4d7;padding-block:20px}
+.top h2{margin:4px 0;font-size:23px;letter-spacing:-.03em}
+.queue p,.queue summary{font-size:13.5px}
+.queue label{font-size:13px;font-weight:600;min-width:0}
+.queue label input:not([type=checkbox]){display:block;margin-top:6px}
+.queue input[type=checkbox]{width:17px;height:17px;vertical-align:middle;flex:none;cursor:pointer}
+.queue input:disabled{cursor:default}
+.queue input[type=email]{width:280px}
+.queue input[type=file]{padding:5px 7px;font-weight:450}
+.queue input::file-selector-button{background:var(--soft);color:var(--pine);font:inherit;font-weight:600;border:none;padding:5px 8px;border-radius:5px;margin-right:10px;cursor:pointer}
+.setup,.send{padding:18px var(--pad);border-bottom:1px solid var(--line)}
+.send{border:0;background:#f6faf7}
+.send .line,.setup .line{padding:0 0 9px}
+.inputs{display:grid;grid-template-columns:95px minmax(0,1fr) auto;align-items:end;gap:18px}
+.queue summary{color:var(--accent);font-weight:625;cursor:pointer;width:fit-content}
+.picker{margin:14px 0 5px}
+.picker p{margin:9px 0}
+.options{border:1px solid var(--line);border-radius:9px;max-height:310px;overflow:auto}
+.options label{display:flex;gap:12px;padding:12px;cursor:pointer;align-items:center}
+.options label+label,.item+.item{border-top:1px solid var(--line)}
+.options label:has(input:checked),.item[data-selected=true]{background:#f1f9f3}
+.options small,.name span{display:block;color:var(--muted);font-weight:450;margin-top:4px}
+.item{padding:16px var(--pad)}
+.name{flex:1;min-width:0}
+.name b{font-size:15px}
+.name span,.meta{font-size:13px}
+.meta{display:flex;align-items:center;flex-wrap:wrap;gap:0 10px;color:var(--muted)}
+.pill{display:inline-block;color:#855015;background:#fff2da;font-size:12px;font-weight:620;border-radius:6px;padding:4px 9px}
+.pill[data-good=true]{color:#176249;background:#dff2e7}
+.itemBody{margin-left:29px}
+.itemBody summary{margin-top:5px}
+.itemBody details[open] summary{margin-bottom:14px}
+.itemBody details p{margin-bottom:8px}
+.paper{white-space:pre-wrap;line-height:1.6;padding:18px;margin:8px 0 16px;background:#fff;border:1px solid var(--line);border-radius:8px;max-height:420px;overflow:auto}
+.queue .warn,.queue .warn p{color:#814116}
+.warn,.good{font-size:13px;margin-top:5px}
+.queue>.warn,.message{margin:14px var(--pad);padding:12px;border-radius:8px;background:#fff1de}
+.message{background:#e1f6e9;color:var(--pine)}
+.cards,.send{border-top:1px solid var(--line)}
+.single,.manifest{border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:12px;background:white}
+.single p,.manifest p+p{margin:5px 0 10px}
+.manifest p+p{border-top:1px solid var(--line);padding-top:9px}
+@media(max-width:720px){
+  .queue{--pad:15px}
+  .inputs{grid-template-columns:80px minmax(0,1fr);gap:10px}
+  .inputs>button{grid-column:1/-1}
+  .itemHead{display:grid;grid-template-columns:auto 1fr auto;gap:6px 10px}
+  .itemHead .pill{grid-column:2;justify-self:start}
+  .itemHead button{grid-area:1/3}
+  .itemBody{margin-left:27px}
+  .line label,.send .line button{width:100%}
+  .queue input[type=email]{width:100%}
+}

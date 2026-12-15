@@ -1,5 +1,5 @@
-import {publicPosting} from './posting.mjs'
-import {today,isSubmitted,matchJob} from './workflow.mjs'
+import {publicPosting,descriptionKind} from './posting.mjs'
+import {today,isSubmitted,matchJob,saveJob} from './workflow.mjs'
 
 const mail=/[a-z0-9_+.-]+@[a-z0-9.-]+\.[a-z]{2,}/ig
 export const emailIn=text=>String(text||'').match(mail)?.[0]||''
@@ -45,12 +45,47 @@ export function packet(job,email){
   return {version:v.number,first,last,email,phone:phone.replace(/\D/g,'').slice(-10),
     company:v.company,title:v.title,resume:replace(v.resume),coverLetter,originalEmail:from}
 }
+// The PDF renderer uses Helvetica with WinAnsi encoding. Text outside
+// its character set would otherwise fail after the user starts a batch.
+function checkDocument(text,label){
+  if(text.trim().length>30000)throw Error('Shorten the '+label+' before sending.')
+  const c=text.match(/[^\s\x20-\x7e\u00a0-\u00ff€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]/u)?.[0]
+  if(c)throw Error('Replace the character “'+c+'” in the '+label+' so it can be saved as a PDF.')
+}
 export const lockedRun=j=>['running','uncertain'].includes(j?.dispatch?.state)
+// Both the review preview and the authenticated server use these checks.
+// A combined approval is persisted only with its successful reservation.
+export function reviewDelivery(data,job,email,version,actor='preview'){
+  if(!job||!['Saved','Preparing','Approved'].includes(job.status)||isSubmitted(job)||
+     lockedRun(job)||['manual','confirmed'].includes(job.dispatch?.state))throw Error('Check the existing application first.')
+  const last=job.versions?.at(-1)
+  if(!last||!Number.isInteger(version)||version<1||version!==last.number||last.submittedAt||
+    ['company','title','reqId','url','resume','coverLetter','answers'].some(k=>(job[k]??'')!==(last[k]??'')))
+    throw Error('Save and review the current materials first.')
+  if(!destination(job))throw Error('Finish this role on the employer site.')
+  if(descriptionKind(job)!=='full')throw Error('Verify the full posting in Role before using automatic delivery.')
+  if(job.postingInfo?.validThrough&&Date.parse(job.postingInfo.validThrough)<Date.now())throw Error('Check the posting deadline.')
+  if(matchJob(job,data.jobs).kind!=='new')throw Error('Possible duplicate. Check the application history first.')
+  if(/\[\s*(?:insert|name|company|placeholder|your|fill in)|\b(?:TODO|TBD|REPLACE_ME)\b/i.test([job.resume,job.coverLetter].join(' ')))throw Error('Resolve draft placeholders in Materials.')
+  const next=job.status==='Approved'?data:saveJob(data,job,actor,'approve')
+  const approved=next.jobs.find(j=>j.id===job.id)
+  const docs=packet(approved,email)
+  checkDocument(docs.resume,'résumé')
+  if(destination(job).provider==='greenhouse'&&docs.coverLetter)
+    checkDocument(docs.resume.trim().split(/\r?\n/).slice(0,3).join('\n')+'\n\n'+docs.coverLetter,'cover letter')
+  if(docs.version!==version)throw Error('Review and approve the new version separately.')
+  return {data:next,docs}
+}
 export function reserve(data,input,actor){
-  const job=data.jobs.find(j=>j.id===input.id)
+  let job=data.jobs.find(j=>j.id===input.id)
   if(!actor||!job||lockedRun(job)||input.intent!=='apply-now')throw Error('Check the existing application before trying again.')
   const target=destination(job)
   if(!target||target.url!==input.destination)throw Error('Check the application address again.')
+  if(input.approval!==undefined){
+    if(input.approval!=='approve-and-apply')throw Error('Unknown approval action.')
+    data=reviewDelivery(data,job,input.email,input.version,actor).data
+    job=data.jobs.find(j=>j.id===input.id)
+  }
   const docs=packet(job,input.email)
   if(input.version!==docs.version||matchJob(job,data.jobs).kind==='duplicate'||
     data.jobs.some(j=>j.id!==job.id&&destination(j)?.url===target.url&&(isSubmitted(j)||lockedRun(j))))

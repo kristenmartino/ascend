@@ -1,3 +1,4 @@
+import DailyQueue,{SingleDelivery} from './DailyQueue'
 import Planner from './Planner'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -49,8 +50,10 @@ const pageSize = 20
 const filters = {q:'', stage:'', source:'', track:'', sort:'Priority'}
 const tabNames = ['Today','Pipeline','Review']
 
-export default function Workspace({data,actor,preview,busy,error,save,refresh,lock,readPosting,applyNow,planAccess}:any) {
+export default function Workspace({data,actor,preview,busy,error,save,refresh,lock,readPosting,applyNow,planAccess,applySelected}:any) {
   const tabs = planAccess ? ['Today','Planner','Pipeline','Review'] : tabNames
+  const [preparing,prepare]=useState(false)
+  const lockedUI=busy||preparing
   const [profile,setProfile]=useState<any>(null)
   const [page, pageTo] = useState(0)
   const [view, setView] = useState('Today')
@@ -70,12 +73,13 @@ export default function Workspace({data,actor,preview,busy,error,save,refresh,lo
   const {jobs, goal, weights} = data
   const change = (patch) => { update(f=>({...f,...patch})); pageTo(0) }
   function go(next, patch={}) {
+    if(lockedUI)return
     if(view==='Planner' && next!==view && !leavePlanner())return
     setView(next)
     update({...filters, sort: next === 'Pipeline' ? 'Latest' : 'Priority', ...patch})
     pageTo(0)
   }
-  function open(job: any = null) { setRole(job); setModal('role') }
+  function open(job: any = null) { if(lockedUI)return; setRole(job); setModal('role') }
   function done(text, target?) { setModal(''); notify(text); if(target) go(target) }
   useEffect(()=>{
     const id = setInterval(()=>setDay(today()),30000)
@@ -140,15 +144,15 @@ export default function Workspace({data,actor,preview,busy,error,save,refresh,lo
           </svg>Ascend
         </div>
         <nav className={s.nav} aria-label="Workspace">
-          {tabs.map(tab=><button key={tab} aria-current={view===tab?'page':undefined} onClick={()=>go(tab)}>{tab}
+          {tabs.map(tab=><button key={tab} disabled={lockedUI} aria-current={view===tab?'page':undefined} onClick={()=>go(tab)}>{tab}
             {tab==='Review' && counts.review>0 && <span>{counts.review}</span>}
           </button>)}
         </nav>
         <div className={s.user}>
           <span className={s.actor} title={actor}>{preview?'Local preview':actor}</span>
-          <button className={s.icon} disabled={busy} aria-label="Refresh workspace" title="Refresh workspace" onClick={()=>{if(leavePlanner())refresh()}}><Icon name="refresh"/></button>
-          <button className={s.icon} disabled={busy} aria-label="Workspace settings" title="Goal & fit weights" onClick={()=>setModal('settings')}><Icon name="sliders"/></button>
-          {!preview && <button className={s.icon} disabled={busy} aria-label="Lock workspace" title="Lock workspace" onClick={()=>{if(leavePlanner())lock()}}><Icon name="lock"/></button>}
+          <button className={s.icon} disabled={lockedUI} aria-label="Refresh workspace" title="Refresh workspace" onClick={()=>{if(leavePlanner())refresh()}}><Icon name="refresh"/></button>
+          <button className={s.icon} disabled={lockedUI} aria-label="Workspace settings" title="Goal & fit weights" onClick={()=>setModal('settings')}><Icon name="sliders"/></button>
+          {!preview && <button className={s.icon} disabled={lockedUI} aria-label="Lock workspace" title="Lock workspace" onClick={()=>{if(leavePlanner())lock()}}><Icon name="lock"/></button>}
         </div>
       </div>
     </header>
@@ -164,8 +168,9 @@ export default function Workspace({data,actor,preview,busy,error,save,refresh,lo
           <h1>{title}</h1>
         </div>
         <div className={s.actions}>
-          <button className={s.btn} onClick={()=>setModal('import')} disabled={busy}><Icon name="upload"/>Import</button>
-          <button className={s.primary} onClick={()=>open()} disabled={busy}><Icon name="plus"/>Add role</button>
+          {view==='Today'&&<button className={s.btn} onClick={()=>go('Review')} disabled={lockedUI}>Daily applications <Icon name="arrow"/></button>}
+          <button className={s.btn} onClick={()=>setModal('import')} disabled={lockedUI}><Icon name="upload"/>Import</button>
+          <button className={s.primary} onClick={()=>open()} disabled={lockedUI}><Icon name="plus"/>Add role</button>
         </div>
       </div>
       {error && !modal && <div className={s.error} role="alert">{error}</div>}
@@ -181,10 +186,10 @@ export default function Workspace({data,actor,preview,busy,error,save,refresh,lo
           <button onClick={()=>go('Today',{stage:'Due'})}><Icon name="bell" size={19}/><b>{counts.due}</b>Follow-ups due</button>
         </div>
       </section>}
-      {view==='Review' && <p className={s.intro}>Open a draft to check its materials. Approved roles move to Today. Open a role there to apply or record a submission.</p>}
-      <section ref={shell} tabIndex={-1} className={s.list} aria-label="Opportunities">
+      {view==='Review' && <DailyQueue key={day} {...{data,actor,profile,setProfile,day,save,open,readPosting,applySelected,busy,prepare}}/>}
+      {(view!=='Review'||counts.review>0)&&<section ref={shell} inert={view==='Review'&&lockedUI} tabIndex={-1} className={s.list} aria-label="Opportunities">
         <div className={s.listTop}>
-          <h2>{view==='Today'?'Action queue':view==='Review'?'Drafts':'Roles'} <span>{number(list.length)}</span></h2>
+          <h2>{view==='Today'?'Action queue':view==='Review'?'All drafts':'Roles'} <span>{number(list.length)}</span></h2>
           <button className={s.link} onClick={()=>setModal('settings')}><Icon name="sliders" size={16}/>Fit weights</button>
         </div>
         <div className={s.toolbar}>
@@ -246,7 +251,7 @@ export default function Workspace({data,actor,preview,busy,error,save,refresh,lo
             view==='Review'||jobs.length ? <button className={s.link} onClick={()=>go('Pipeline')}>View pipeline ({number(jobs.length)}) <Icon name="arrow"/></button> :
               <button className={s.btn} onClick={()=>setModal('import')}>Import shortlist <Icon name="arrow"/></button>}
         </div>}
-      </section>
+      </section>}
       </>}
       <div role="status" className={(message||busy)&&!modal?s.toast:''}>{!modal&&(busy?'Updating workspace…':message)}</div>
     </main>
@@ -524,7 +529,7 @@ function Role({data,actor,busy,error,save,close,done,original,initialTab,profile
       <button className={s.primary} disabled={busy||pending||!confirmed||!date} onClick={()=>commit('submit')}>Record submission</button> :
       <>
         <button className={section==='Materials'&&canApprove||canSubmit?s.btn:s.primary} disabled={busy||pending} onClick={()=>commit()}>{newMatch?'Save anyway':'Save'}</button>
-        {section==='Materials' && canApprove && <button className={s.primary} disabled={busy||pending||!hasText(job)} onClick={()=>commit('approve')}>{newMatch?'Approve anyway':'Approve'}</button>}
+        {section==='Materials' && canApprove && <button className={s.primary} disabled={busy||pending||!hasText(job)} onClick={()=>commit('approve')}>{newMatch?'Approve despite match':'Approve only'}</button>}
         {canSubmit && <button className={s.primary} disabled={busy||pending} onClick={()=>move('Apply')}>Review application</button>}
       </>}
   </>
@@ -569,7 +574,7 @@ function Role({data,actor,busy,error,save,close,done,original,initialTab,profile
       {allowTailor&&<div className={s.inline}><h3>Application materials</h3><button className={s.link} disabled={pending||busy} onClick={()=>move('Tailor')}>Tailor application <Icon name="arrow"/></button></div>}
       <Trace trace={job.tailoring}/>
       {submitted ? <p className={s.notice}>{hasText(job)?'Submitted materials are locked.':'There are no materials attached to this historical record.'}</p> :
-        <p className={s.notice}>{canSubmit?'Approved by '+(last?.approvedBy||'a reviewer')+'. Edits require fresh approval.':'Add a résumé, cover letter or answers to approve a version. Approval does not send an application.'}</p>}
+        <p className={s.notice}>{canSubmit?'Approved by '+(last?.approvedBy||'a reviewer')+'. Edits require fresh approval.':'Add a résumé, cover letter or answers to approve a version. Approve only saves the decision without sending.'}</p>}
       {['strengths','gaps','positioning','description'].some(k=>job[k])&&
         <details><summary>Role and tailoring notes</summary>
           {Object.entries({strengths:'Strengths',gaps:'Gaps',positioning:'Positioning',description:'Job description'}).map(([k,label])=>job[k]&&<div key={k}><b>{label}</b><p className={s.pre}>{job[k]}</p></div>)}
@@ -578,6 +583,8 @@ function Role({data,actor,busy,error,save,close,done,original,initialTab,profile
         <div className={s.inline}><span>{label}</span>{job[k]&&<button className={s.link} onClick={()=>copy(k)}>{copied===k?'Copied':'Copy'}</button>}</div>
         <textarea aria-label={label} rows={k==='resume'?8:5} value={job[k]||''} readOnly={submitted} onChange={e=>patch({[k]:e.target.value})}/>
       </div>)}
+      {!submitted&&original&&applyNow&&!dirty&&!pending&&<SingleDelivery {...{data,profile,applyNow,done,busy}} job={original}/>}
+      {!submitted&&applyNow&&dirty&&destination(job)&&<p className={s.notice}>Save changes, then reopen the saved version to approve and apply.</p>}
     </>}
     {section==='Fit' && <>
       <div className={s.inline}><h3>{fit.kind==='Unrated'?'Unrated':fit.kind+' score · '+fit.score.toFixed(1)}</h3>

@@ -9,17 +9,24 @@ export async function deliver(store,input,actor,send){
   try{reserved=reserve(row.data,input,actor)}catch(e){return {status:422,error:e.message}}
   if(!await store.write(row.revision,reserved.data))return {status:409}
   const {run}=reserved
+  const before=reserved.data.jobs.find(j=>j.id===input.id)
+  const fields=['company','title','reqId','url','resume','coverLetter','answers']
+  const same=(left,right,keys)=>!!left&&!!right&&keys.every(k=>left[k]===right[k])
+  const unchanged=job=>job?.status==='Approved'&&
+    same(job,before,[...fields,'description','descriptionKind','appliedOn','submittedAt'])&&
+    same(job.versions?.at(-1),before.versions.at(-1),[...fields,'number','approvedAt','approvedBy','submittedAt'])&&
+    same(job.dispatch,run,['id','state','url','version','at','email','by'])
   const guard=async()=>{
     const current=await store.read()
     const job=current?.data.jobs.find(j=>j.id===input.id)
-    if(job?.dispatch?.id!==run.id||job.dispatch.state!=='running'||job.status!=='Approved'||
-        job.versions.at(-1).number!==run.version||Date.now()-Date.parse(run.at)>70000)throw Error('Application changed')
+    if(!unchanged(job)||Date.now()-Date.parse(run.at)>70000)throw Error('Application changed')
   }
   let outcome
   try{outcome=await send({target:reserved.target,docs:reserved.docs},guard)}
   catch{outcome={reason:'uncertain'}}
   for(let attempt=0;attempt<3;attempt++){
     const fresh=await store.read()
+    if(!unchanged(fresh?.data.jobs.find(j=>j.id===input.id)))return {status:409}
     const data=finish(fresh.data,run,outcome)
     if(await store.write(fresh.revision,data))return {status:200,reason:outcome.reason}
   }

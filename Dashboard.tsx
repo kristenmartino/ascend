@@ -1,3 +1,4 @@
+import {sendInOrder} from './daily.mjs'
 import {localDay,remoteDay} from './planner-store.mjs'
 import Head from 'next/head'
 import { useEffect, useRef, useState } from 'react'
@@ -119,26 +120,44 @@ export default function Home() {
     return result.json()
   }
 
+  async function sendOne(input:any,revision:number) {
+    const auth=await activeSession()
+    if(!snapshot||snapshot.preview||session.current!==auth)throw Error('Sign in to apply.')
+    let response
+    try{
+      response=await fetch('/api/apply',{
+        method:'POST',credentials:'omit',cache:'no-store',
+        headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token},
+        body:JSON.stringify({...input,revision})
+      })
+    }catch{throw Error('Connection interrupted. Refresh and check the application record before trying again.')}
+    if(response.status===401)throw Error('Session expired. Sign in and check the latest application status.')
+    if(response.status===422||response.status===200)return {...await response.json(),status:response.status}
+    throw Error('Delivery paused. Check your inbox and refresh the workspace before retrying. The application status may have changed.')
+  }
   async function applyNow(input:any){
     let reason=''
     const ok=await run(async()=>{
       if(!snapshot||snapshot.preview)throw Error('Sign in to apply.')
-      const auth=await activeSession()
-      let result
-      try{
-        result=await fetch('/api/apply',{
-          method:'POST',credentials:'omit',cache:'no-store',
-          headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token},
-          body:JSON.stringify({...input,revision:snapshot.revision})
-        })
-      }catch{throw Error('Connection interrupted. Check your inbox and refresh Ascend before retrying.')}
-      if(result.status===422)throw Error((await result.json()).error)
-      if(result.status===401)throw Error('Sign in again before applying.')
-      if(!result.ok)throw Error('Check your inbox and refresh the workspace before retrying. The application status may have changed.')
-      reason=(await result.json()).reason
-      return shared(auth)
+      const response=await sendOne(input,snapshot.revision)
+      if(response.status===422)throw Error(response.error)
+      reason=response.reason
+      return shared(await activeSession())
     })
     return ok?reason:''
+  }
+
+  async function applySelected(rows:any[],controls:any){
+    return run(async()=>{
+      if(!snapshot||snapshot.preview)throw Error('Sign in to apply.')
+      const current=generation.current
+      return sendInOrder(snapshot,rows,sendOne,async()=>{
+        const fresh=await shared(await activeSession())
+        if(current!==generation.current)throw Error('Sign in again.')
+        show(fresh)
+        return fresh
+      },controls)
+    })
   }
 
   async function planAccess(date:string,change?:any) {
@@ -179,7 +198,7 @@ export default function Home() {
 
   return <>
     <Head>
-      <title>Ascend · Job search and day planner</title>
+      <title>Ascend · Applications and day planner</title>
       <meta name="theme-color" content="#104c40"/>
       <meta name="robots" content="noindex,nofollow"/>
       <meta name="referrer" content="no-referrer"/>
@@ -188,6 +207,7 @@ export default function Home() {
     <style jsx global>{`body{margin:0}`}</style>
     {snapshot ? <Workspace key={refreshId} data={snapshot.data} actor={snapshot.actor} preview={snapshot.preview}
       planAccess={process.env.NEXT_PUBLIC_ASCEND_PLANNER==='0'?undefined:planAccess}
+      applySelected={snapshot.preview?undefined:applySelected}
       applyNow={snapshot.preview?undefined:applyNow} readPosting={snapshot.preview?undefined:readPosting} busy={busy} error={error} save={sync} refresh={()=>sync()} lock={lock}/>
       : <SignIn login={login} busy={busy} error={error} configured={configured}/>}
   </>
