@@ -308,3 +308,9 @@
 @media(min-width:721px) and (max-width:1120px){.actor{display:none}.header .frame{gap:20px}.nav{gap:14px}}
 @media(max-width:430px){.nav{justify-content:space-between;gap:6px}.nav button{font-size:13px;gap:3px}.nav span{padding:2px 3px}}
 @media(max-width:360px){.nav span{display:none}.nav button{font-size:12px}}
+
+.app .header .frame{gap:clamp(16px,2.6vw,42px)}
+.app .nav{gap:clamp(12px,1.6vw,24px)}
+@media(max-width:1240px){.app .actor{display:none}}
+@media(max-width:1030px){.app .header .frame{flex-wrap:wrap;padding-top:11px;gap:6px}.app .nav{order:3;overflow-x:auto;width:100%;min-height:45px;gap:22px}}
+@media(max-width:550px){.app .nav{gap:16px}.app .nav button{font-size:13px}}
