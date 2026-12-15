@@ -122,7 +122,7 @@ export function saveJob(data,draft,actor,action='save',reportedResponses='') {
   const old=draft.id && data.jobs.find(j=>j.id===draft.id)
   if (draft.id && !old) throw Error('Refresh and reopen this opportunity.')
   if(['running','uncertain'].includes(old?.dispatch?.state)){
-    if(action!=='submit'||Date.now()-Date.parse(old.dispatch.at)<120000)throw Error('Check the application result on the Apply tab before editing or recording a submission.')
+    throw Error('Check the application result on the Apply tab before editing or recording a submission.')
   }
   const job={...old,...draft,id:old?.id || newId(),versions:[...(old?.versions||[])]}
   for (const k of ['company','title','reqId','url']) job[k]=clean(job[k])
@@ -156,7 +156,10 @@ export function saveJob(data,draft,actor,action='save',reportedResponses='') {
     job.appliedOn=''
     delete job.submittedAt
     delete job.submittedBy
-    if(changed&&job.dispatch)delete job.dispatch
+    if(changed&&job.dispatch&&job.dispatch.state!=='undelivered'){
+      job.attemptIds=[...new Set([...(old?.attemptIds||[]),job.dispatch.id].filter(Boolean))]
+      delete job.dispatch
+    }
     const fresh = () => ({...material(job),...(job.tailoring?{tailoring:job.tailoring}:{}),number:job.versions.length+1,at,by:actor})
     if (changed && (hasContent||last)) job.versions.push(fresh())
     if (action==='approve') {

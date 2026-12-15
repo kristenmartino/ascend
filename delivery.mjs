@@ -54,7 +54,7 @@ function checkDocument(text,label){
   const c=text.match(/[^\s\x20-\x7e\u00a0-\u00ff€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]/u)?.[0]
   if(c)throw Error('Replace the character “'+c+'” in the '+label+' so it can be saved as a PDF.')
 }
-export const lockedRun=j=>['running','uncertain'].includes(j?.dispatch?.state)
+export const lockedRun=j=>['running','uncertain','cleared'].includes(j?.dispatch?.state)
 // Both the review preview and the authenticated server use these checks.
 // A combined approval is persisted only with its successful reservation.
 export function reviewDelivery(data,job,email,version,actor='preview',check=null){
@@ -105,7 +105,8 @@ export function reserve(data,input,actor){
   if(target.assist&&data.jobs.some(j=>j.id!==job.id&&j.dispatch?.url===target.url&&(isSubmitted(j)||lockedRun(j)||j.dispatch.state==='manual')))
     throw Error('Check the previous application at this destination.')
   const run={...(target.screen?{screenDigest:target.screen.digest,answerCount:target.screen.answers.length}:{}),...(target.assist?{formDigest:target.assist.digest}:{}),id:crypto.randomUUID(),version:docs.version,by:actor,email:docs.email,at:new Date().toISOString(),state:'running',url:target.url}
-  return {target,docs,run,data:{...data,applicationEmail:docs.email,jobs:data.jobs.map(j=>j===job?{...j,dispatch:run}:j)}}
+  const attemptIds=[...new Set([...(job.attemptIds||[]),job.dispatch?.id,run.id].filter(Boolean))]
+  return {target,docs,run,data:{...data,applicationEmail:docs.email,jobs:data.jobs.map(j=>j===job?{...j,attemptIds,dispatch:run}:j)}}
 }
 
 export const reasons={

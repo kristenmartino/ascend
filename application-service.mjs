@@ -1,3 +1,4 @@
+import {today} from './workflow.mjs'
 import {reserve,finish,reasons} from './delivery.mjs'
 import {append,journal} from './attempt-journal.mjs'
 
@@ -30,15 +31,55 @@ async function project(store,snapshot,event){
   return pending(outcome.reason)
 }
 
-export async function reconcile(store,input){
+// Manual evidence stays distinct from a browser-verified receipt.
+async function projectDecision(store,snapshot,event){
+  const {run,id}=snapshot
+  const {decision,actor,at,appliedOn}=event.payload
+  const result={status:200,reason:decision}
+  for(let n=0;n<3;n++){
+    try{
+      const fresh=await store.read()
+      const job=fresh.data.jobs.find(j=>j.id===id)
+      if(job?.dispatch?.decisionId===event.event_id)return result
+      if(job?.dispatch?.id!==run.id||!matches({...job,dispatch:run},snapshot))return hold
+      const received=decision==='received'
+      const state=received?'recorded':decision==='undelivered'?'undelivered':'uncertain'
+      const dispatch={...job.dispatch,state,reason:decision,decisionId:event.event_id,decidedBy:actor,decidedAt:at}
+      let next={...job,dispatch,updatedBy:actor,updatedAt:at}
+      if(received){
+        const record={appliedOn,submittedBy:run.by,submittedAt:at}
+        next={...next,...record,status:'Applied',versions:[...job.versions.slice(0,-1),
+          {...job.versions.at(-1),...record,dispatch}]}
+      }
+      if(await store.write(fresh.revision,{...fresh.data,jobs:fresh.data.jobs.map(j=>j===job?next:j)}))return result
+    }catch{}
+  }
+  return hold
+}
+
+export async function reconcile(store,input,actor,now=Date.now()){
   const row=await store.read()
   const job=row?.data.jobs.find(j=>j.id===input.id)
   if(!job?.dispatch?.id||input.runId!==job.dispatch.id)return hold
   const start=await store.log.start(input.runId)
   if(!start||start.payload.id!==job.id)return hold
   const event=await store.log.head(start.payload.run.url)
-  if(event?.run_id!==input.runId||event.kind!=='result')return hold
-  return project(store,start.payload,event)
+  if(event?.run_id!==input.runId)return hold
+  const snapshot=start.payload
+  if(event.kind==='result'&&event.payload.outcome.reason!=='uncertain')return project(store,snapshot,event)
+  if(input.intent!=='resolve-attempt'||event.kind==='decision'&&event.payload.decision!=='unresolved'){
+    if(event.kind==='decision')return projectDecision(store,snapshot,event)
+    return event.kind==='result'?project(store,snapshot,event):hold
+  }
+  const {decision,appliedOn}=input
+  if(!actor||row.revision!==input.revision||input.version!==snapshot.run.version||
+    !matches({...job,dispatch:snapshot.run},snapshot)||now-Date.parse(snapshot.run.at)<120000||
+    !['received','undelivered','unresolved'].includes(decision))return hold
+  if(decision==='received'&&(!/^\d{4}-\d{2}-\d{2}$/.test(appliedOn)||!Number.isFinite(Date.parse(appliedOn))||
+    new Date(appliedOn).toISOString().slice(0,10)!==appliedOn||appliedOn<today(new Date(snapshot.run.at))||appliedOn>today(new Date(now))))return hold
+  const saved=await append(store.log,event,snapshot.run,'decision',{decision,actor,at:new Date(now).toISOString(),
+    version:input.version,...(decision==='received'?{appliedOn}:{})})
+  return projectDecision(store,snapshot,saved)
 }
 
 export async function deliver(store,input,actor,send){
@@ -52,7 +93,16 @@ export async function deliver(store,input,actor,send){
     descriptionKind:before.descriptionKind,reviewedAnswers:target.screen?.answers,
     contact:{first:docs.first,last:docs.last,email:docs.email,phone:docs.phone}}
   const previous=await store.log.head(run.url)
-  if(previous&&(previous.kind!=='result'||['confirmed','uncertain'].includes(previous.payload.outcome.reason)))return hold
+  // A decision for one destination cannot authorize a different one.
+  const priorRun=row.data.jobs.find(j=>j.id===input.id)?.dispatch
+  if(priorRun?.state==='undelivered'&&priorRun.url!==run.url)return hold
+  const retry=previous?.kind==='decision'&&previous.payload.decision==='undelivered'
+  if(retry){
+    if(input.retryRunId!==previous.run_id||input.decisionId!==previous.event_id||
+      before.versions.at(-1).number!==input.version||priorRun?.state!=='undelivered'||priorRun.id!==previous.run_id||priorRun.decisionId!==previous.event_id)return hold
+    snapshot.retryOf=previous.run_id
+    snapshot.decisionId=previous.event_id
+  }else if(input.retryRunId||previous&&(previous.kind!=='result'||['confirmed','uncertain'].includes(previous.payload.outcome.reason)))return hold
   if(!await store.write(row.revision,reserved.data))return hold
   const start=await append(store.log,previous,run,'start',snapshot)
   const guard=async()=>{

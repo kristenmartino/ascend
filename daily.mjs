@@ -25,7 +25,7 @@ export function candidates(data,now=Date.now()){
   }
   const tier=j=>j.status==='Approved'?0:hasDraft(j)?1:2
   return data.jobs.filter(j=>['Approved','Preparing','Saved'].includes(j.status)&&!isSubmitted(j)&&!lockedRun(j)&&
-    !j.historyDuplicate&&(j.dispatch?.state!=='manual'||recoverable(j)&&needsScreen(destination(j)))&&j.dispatch?.state!=='confirmed'&&j.company?.trim()&&j.title?.trim()&&
+    !j.historyDuplicate&&j.dispatch?.state!=='undelivered'&&(j.dispatch?.state!=='manual'||recoverable(j)&&needsScreen(destination(j)))&&j.dispatch?.state!=='confirmed'&&j.company?.trim()&&j.title?.trim()&&
     !(j.postingInfo?.validThrough&&Date.parse(j.postingInfo.validThrough)<now))
     .map(j=>({job:j,score:scoreJob(j,data.weights).score,target:destination(j)}))
     .sort((a,b)=>tier(a.job)-tier(b.job)||String(a.job.priority||'Z').localeCompare(String(b.job.priority||'Z'),'en',{numeric:true})||
@@ -84,7 +84,7 @@ export async function prepareDay(data,ids,profile,actor,{readPosting=undefined,s
 
 // The selection is bound to the exact version, address and visible documents.
 // An unrelated edit while sending stops the sequence before its next request.
-export function reviewRow(data,job,email,check=null){
+export function reviewRow(data,job,email,check=null,individual=false){
   const direct=destination(job)
   const route=direct?null:browserPath(job)
   const target=direct||assistedTarget(job,check)
@@ -92,6 +92,7 @@ export function reviewRow(data,job,email,check=null){
   const state=job.dispatch?.state
   const screen=needsScreen(direct)
   const row={job,target,route,check,version,screen,checks:job.tailoring?.checks||[],issue:'',docs:null,input:null,signature:''}
+  if(state==='undelivered'&&!individual)return {...row,issue:'Review a new send individually in Apply.'}
   if(isSubmitted(job))return {...row,issue:'Already submitted.'}
   if(lockedRun(job)||state==='manual'&&!(screen&&recoverable(job)))return {...row,issue:'Check the previous attempt in Apply.'}
   if(!target){
