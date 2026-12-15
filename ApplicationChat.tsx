@@ -1,0 +1,112 @@
+import {useEffect,useRef,useState} from 'react'
+import {chat,documents,matchingProfile,screeningContext,stageChanges} from './application-chat.mjs'
+import {languageOptions,checkProfile} from './tailor.mjs'
+import c from './ReviewTools.module.css'
+import s from './Workspace.module.css'
+
+const starters=[
+  ['Evaluate project selection','Compare the selected projects with alternatives in my profile. Rank them for this role and explain what to keep, replace or remove. Discuss first.'],
+  ['Find gaps','As the hiring manager, what would keep you from interviewing me? Check the documents and answers for gaps or inconsistencies.'],
+  ['Revise both documents','Propose specific improvements to both my résumé and cover letter based on this conversation and the job requirements. Explain each change.']
+]
+export default function ApplicationChat({job,profile,setProfile,readPosting,check,threads,setThreads,disabled,onUse,stage}:any){
+  const [open,toggle]=useState(false)
+  const [input,write]=useState('')
+  const [status,statusTo]=useState('')
+  const [error,report]=useState('')
+  const pending=useRef<AbortController|null>(null)
+  const key=JSON.stringify([job.id,job.url,job.company,job.title])
+  const turns=threads[key]||[]
+  const last=turns.at(-1)
+  const selected=last?.changes.filter(x=>x.decision==='accepted')||[]
+  const connected=matchingProfile(job,profile)
+  const live=check?.questions?JSON.stringify(screeningContext(check)):null
+  const questions=live?JSON.parse(live):threads['questions'+key]||[]
+  useEffect(()=>{
+    if(live)setThreads(prev=>({...prev,['questions'+key]:JSON.parse(live)}))
+  },[live,key,setThreads])
+  const snapshot=JSON.stringify([job.resume,job.coverLetter,job.answers,job.description,job.title,job.company,questions,connected&&profile.version])
+  const stale=last&&last.snapshot!==snapshot
+  const working=!!status
+  const prompt=useRef<HTMLTextAreaElement>(null)
+  useEffect(()=>()=>pending.current?.abort(),[])
+  function save(items){
+    setThreads(prev=>({...prev,[key]:items}))
+  }
+  function update(i,patch){
+    save([...turns.slice(0,-1),{...last,changes:last.changes.map((x,j)=>j===i?{...x,...patch}:x)}])
+  }
+  async function ask(){
+    const request=input.trim()
+    if(disabled||pending.current||!request)return
+    const ctrl=new AbortController()
+    pending.current=ctrl
+    statusTo('Checking on-device AI…');report('')
+    try{
+      const model=(window as any).LanguageModel
+      const available=await model?.availability(languageOptions)
+      if(!available||available==='unavailable')throw Error('Use Chrome with on-device AI enabled. Your drafts are unchanged.')
+      ctrl.signal.throwIfAborted()
+      const reply=await chat({job,profile,questions,turns,request,model,readPosting,signal:ctrl.signal,progress:statusTo})
+      ctrl.signal.throwIfAborted()
+      save([...turns,{...reply,snapshot}]);write('')
+    }catch(e){
+      if(!ctrl.signal.aborted)report(/^(Use Chrome|A section|This application)/.test(e.message)?e.message:'Could not complete this review. Try a shorter request or check on-device AI in Chrome.')
+    }finally{pending.current=null;statusTo('')}
+  }
+  function use(){
+    try{
+      const patch=stageChanges(job,documents(job),selected)
+      if(!stale&&selected.length)onUse(patch)
+    }catch(e){report(e.message)}
+  }
+  return <div className={c.tool}>
+    <button type="button" className={c.ask} aria-expanded={open} onClick={()=>toggle(!open)}>Chat about this application</button>
+    {open&&<section className={c.panel} aria-label="Application chat">
+      <div className={c.bar}><b>{job.company} · {job.title}</b>
+        {!!turns.length&&<button type="button" disabled={working} className={s.link} onClick={()=>{save([]);report('');write('')}}>Clear chat</button>}</div>
+      <small>On-device AI · Chat stays in this workspace until refresh or sign-out. Personal decisions are withheld. Nothing is sent to the employer.</small>
+      <small>Résumé · Cover letter · {questions.length} screening questions{!live&&questions.length?' from last review':''} · {connected?profile.items.length+' profile examples':'Saved materials only'}</small>
+      {!connected&&<label>{profile?'Profile name differs from résumé. Choose a matching profile.':'Connect Ascend-Profile.json to compare other projects'}
+        <input type="file" accept=".json" disabled={working||disabled} onChange={async e=>{
+          const file=e.target.files?.[0];e.target.value=''
+          if(!file)return
+          try{
+            if(file.size>1000000)throw Error()
+            const p=checkProfile(JSON.parse(await file.text()))
+            if(!matchingProfile(job,p))throw Error()
+            setProfile(p);report('')
+          }catch{report('Select a valid career profile matching the résumé name.')}
+        }}/></label>}
+      {turns.slice(0,-1).map((t,i)=><details key={i}><summary>{t.request}</summary><div className={c.history}>{t.feedback}
+        {t.changes.map(x=><p key={x.id}>{x.decision} · {x.after}</p>)}</div></details>)}
+      {last&&<div className={c.reply} aria-live="polite"><b>{last.request}</b>{last.feedback}
+        <p><small>{last.partial?'Full posting unavailable. Check the original listing.':'Full posting'}{last.sectioned?' · Reviewed in sections using summarized evidence.':''}</small></p>
+        {!!last.skipped&&<p>{last.skipped} unsupported edits omitted. Ask for another revision.</p>}</div>}
+      {last?.changes.length>0&&(stale?<p>Application context changed. Ask again to revise the current draft.</p>:<>
+        {last.changes.map((x,i)=><div className={c.history} key={x.id}>
+          <div className={c.bar}><b>{x.field==='resume'?'Résumé':'Cover letter'} · {x.id}</b><small>{x.decision}</small></div>
+          <p>{x.why}</p><small>Before</small><div className={c.excerpt}>{x.before}</div>
+          <label>After<textarea rows={3} value={x.after} maxLength={3500} disabled={working||disabled}
+            onChange={e=>update(i,{after:e.target.value,decision:'pending'})}/></label>
+          <div className={c.prompts}>{['Accept','Reject'].map(a=><button type="button" key={a} disabled={working||disabled}
+            aria-pressed={x.decision===a.toLowerCase()+'ed'} onClick={()=>update(i,{decision:a.toLowerCase()+'ed'})}>{a}</button>)}</div>
+        </div>)}
+        <button type="button" className={s.primary} disabled={working||disabled||!selected.length} onClick={use}>
+          {stage?'Review selected edits in Materials':'Insert selected edits'} ({selected.length})</button>
+        <small>Only accepted edits go into the editor. Check facts and save there. A follow-up replaces the active suggestions.</small>
+      </>)}
+      <div className={c.prompts}>{starters.map(([label,text])=><button type="button" key={label} disabled={working||disabled}
+        onClick={()=>{write(text);prompt.current?.focus()}}>{label}</button>)}</div>
+      <div className={c.compose}>
+        <textarea ref={prompt} aria-label="Application message" placeholder={last?'Ask a follow-up or refine the edits…':'Ask about the whole application…'}
+          rows={3} maxLength={1800} value={input} disabled={working||disabled} onChange={e=>write(e.target.value)}
+          onKeyDown={e=>{if(e.key==='Enter'&&(e.metaKey||e.ctrlKey)){e.preventDefault();void ask()}}}/>
+        {working?<button type="button" className={s.btn} onClick={()=>pending.current?.abort()}>Stop</button>:
+          <button type="button" className={s.primary} disabled={disabled||!input.trim()} onClick={ask}>Ask about application</button>}
+      </div>
+      {working&&<small role="status">{status}</small>}
+      {error&&<p role="alert">{error}</p>}
+    </section>}
+  </div>
+}

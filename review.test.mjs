@@ -293,3 +293,46 @@ test('missing evidence, incomplete menus and sensitive fields cannot yield a men
   const report={...blank,questions:[q],answers:['']}
   assert.deepEqual((await draftAnswers(job,report,profile)).answers,[''])
 })
+
+import {chat,documents,stageChanges,screeningContext} from './application-chat.mjs'
+const both={...job,descriptionKind:'full',coverLetter:'Dear team,\n\nMy work includes weekly reporting.',versions:[{number:1,resume:'Previous version'}]}
+test('application review can change both documents while preserving headers, ordering and unselected text',()=>{
+  const rows=documents(both)
+  const edits=[{id:'R2',after:'• First change'},{id:'R3',after:'• Second change'},{id:'L5',after:'I built weekly reporting tools.'}]
+  assert.deepEqual(stageChanges(both,rows,edits),{
+    resume:both.resume.split('•')[0]+'• First change\n• Second change',coverLetter:'Dear team,\n\nI built weekly reporting tools.'})
+  assert.deepEqual(Object.keys(stageChanges(both,rows,edits.slice(0,1))),['resume'])
+  for(const invalid of [[edits[0],edits[0]],[{id:'R1',after:'new header'}],[{id:'R2',after:'test@example.org'}],[{id:'unknown',after:'new text'}]])
+    assert.throws(()=>stageChanges(both,rows,invalid))
+  assert.throws(()=>stageChanges({...both,resume:'edited'},rows,[edits[0]]))
+})
+test('whole application includes profile, questions, prior versions and follow-ups but protects personal answers',async()=>{
+  const questions=screeningContext({questions:[work,pay,essay],answers:['Yes','129000','Built reporting tools']})
+  const profile={contact:job.resume,items:[{job:'j',text:'Alternative project',limits:['test only']}],jobs:[{id:'j',name:'Retail'}],skills:[]}
+  let body,closed=0
+  const model={create:async()=>({destroy(){closed++},prompt:async raw=>{
+    body=raw
+    return JSON.stringify({feedback:'Explain results',changes:[{id:'R2',after:'• Reporting',why:'focus'},{id:'Z',after:'no',why:'bad'}]})
+  }})}
+  const params={model,job:both,profile,questions,turns:[],request:'compare',signal:new AbortController().signal,progress(){}}
+  const reply=await chat(params)
+  assert.equal(reply.changes.length,1)
+  assert.equal(reply.skipped,1)
+  for(const phrase of ['Alternative project','Previous version','Built reporting tools','weekly reporting','Analyze sales','Power BI dashboards'])assert(body.includes(phrase))
+  assert.doesNotMatch(body,/129000|@example|555-0100|"Yes"/)
+  await chat({...params,profile:{...profile,contact:'Other'},turns:[reply],request:'Revise'})
+  assert.match(body,/Explain results/)
+  assert.doesNotMatch(body,/Alternative project/)
+  assert.equal(closed,2)
+})
+test('long applications review every section and report summarized context',async()=>{
+  let seen='',calls=0
+  const model={create:async()=>({destroy(){},prompt:async (body,opts)=>{
+    if(!calls++)throw Object.assign(Error(),{name:'QuotaExceededError'})
+    if(opts.responseConstraint)return '{"feedback":"Done","changes":[]}'
+    seen+=body
+    return 'summary'
+  }})}
+  const answer=await chat({job:{...both,description:'start '+'x'.repeat(19000)+' end-marker'},questions:[],turns:[],request:'review',model,progress(){},signal:new AbortController().signal})
+  assert(answer.sectioned&&seen.includes('start')&&seen.includes('end-marker'))
+})
