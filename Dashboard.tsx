@@ -120,6 +120,19 @@ export default function Home() {
     return result.json()
   }
 
+  async function checkForm(id:string,version:number,signal:AbortSignal){
+    const auth=await activeSession()
+    if(!snapshot||snapshot.preview||session.current!==auth)throw Error('Sign in first.')
+    const response=await fetch('/api/check-form',{
+      method:'POST',credentials:'omit',cache:'no-store',signal,
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token},
+      body:JSON.stringify({id,version,revision:snapshot.revision})
+    })
+    if(response.status===409)return {reason:'stale'}
+    if(!response.ok)return {reason:'unavailable'}
+    return response.json()
+  }
+
   async function sendOne(input:any,revision:number) {
     const auth=await activeSession()
     if(!snapshot||snapshot.preview||session.current!==auth)throw Error('Sign in to apply.')
@@ -213,7 +226,7 @@ export default function Home() {
 
   return <>
     <Head>
-      <title>Ascend · Applications and day planner</title>
+      <title>Ascend · Applications, activity and day planner</title>
       <meta name="theme-color" content="#104c40"/>
       <meta name="robots" content="noindex,nofollow"/>
       <meta name="referrer" content="no-referrer"/>
@@ -223,6 +236,7 @@ export default function Home() {
     {snapshot ? <Workspace key={refreshId} data={snapshot.data} actor={snapshot.actor} preview={snapshot.preview}
       studyLinks={studyLinks} planHistory={planHistory} owner={session.current?.user.id||"preview"}
       planAccess={process.env.NEXT_PUBLIC_ASCEND_PLANNER==='0'?undefined:planAccess}
+      checkForm={snapshot.preview?undefined:checkForm}
       applySelected={snapshot.preview?undefined:applySelected}
       applyNow={snapshot.preview?undefined:applyNow} readPosting={snapshot.preview?undefined:readPosting} busy={busy} error={error} save={sync} refresh={()=>sync()} lock={lock}/>
       : <SignIn login={login} busy={busy} error={error} configured={configured}/>}

@@ -50,7 +50,7 @@ const pageSize = 20
 const filters = {q:'', stage:'', source:'', track:'', sort:'Priority'}
 const tabNames = ['Today','Pipeline','Review']
 
-export default function Workspace({data,actor,preview,busy,error,save,refresh,lock,readPosting,applyNow,planAccess,studyLinks,planHistory,owner,applySelected}:any) {
+export default function Workspace({data,actor,preview,busy,error,save,refresh,lock,readPosting,applyNow,planAccess,studyLinks,planHistory,owner,applySelected,checkForm}:any) {
   const tabs = planAccess ? ['Today','Planner','Activity','Pipeline','Review'] : tabNames
   const [preparing,prepare]=useState(false)
   const lockedUI=busy||preparing
@@ -188,7 +188,7 @@ export default function Workspace({data,actor,preview,busy,error,save,refresh,lo
           <button onClick={()=>go('Today',{stage:'Due'})}><Icon name="bell" size={19}/><b>{counts.due}</b>Follow-ups due</button>
         </div>
       </section>}
-      {view==='Review' && <DailyQueue key={day} {...{data,actor,profile,setProfile,day,save,open,readPosting,applySelected,busy,prepare}}/>}
+      {view==='Review' && <DailyQueue key={day} {...{data,actor,profile,setProfile,day,save,open,readPosting,applySelected,checkForm,busy,prepare}}/>}
       {(view!=='Review'||counts.review>0)&&<section ref={shell} inert={view==='Review'&&lockedUI} tabIndex={-1} className={s.list} aria-label="Opportunities">
         <div className={s.listTop}>
           <h2>{view==='Today'?'Action queue':view==='Review'?'All drafts':'Roles'} <span>{number(list.length)}</span></h2>
@@ -259,7 +259,7 @@ export default function Workspace({data,actor,preview,busy,error,save,refresh,lo
     </main>
     {modal==='settings' && <Settings {...props} preview={preview}/>}
     {modal==='import' && <Import {...props}/>}
-    {modal==='role' && <Role {...props} readPosting={readPosting} profile={profile} setProfile={setProfile} original={role} applyNow={applyNow} initialTab={role?.status==='Approved'?'Apply':view==='Review'?'Materials':'Role'}/>}
+    {modal==='role' && <Role {...props} checkForm={checkForm} readPosting={readPosting} profile={profile} setProfile={setProfile} original={role} applyNow={applyNow} initialTab={role?.status==='Approved'?'Apply':view==='Review'?'Materials':'Role'}/>}
   </div>
 }
 
@@ -389,7 +389,7 @@ function Posting({url}) {
   return href?<a className={s.link} href={href} target="_blank" rel="noopener noreferrer">Open posting <Icon name="out" size={15}/></a>:null
 }
 
-function Role({data,actor,busy,error,save,close,done,original,initialTab,profile,setProfile,readPosting,applyNow}:any) {
+function Role({data,actor,busy,error,save,close,done,original,initialTab,profile,setProfile,readPosting,applyNow,checkForm}:any) {
   const [job,edit]=useState<any>(()=>({
     ...blankJob(),...original,
     ratings:{...blankJob().ratings,...original?.ratings},
@@ -610,7 +610,7 @@ function Role({data,actor,busy,error,save,close,done,original,initialTab,profile
       <Trace trace={v.tailoring}/>
       {Object.entries(materials).map(([k,label])=>v[k]&&<div key={k}><b>{label}</b><p className={s.pre}>{v[k]}</p></div>)}
     </details>)}
-    {section==='Apply'&&canSubmit&&<ApplyPanel {...{job,profile,data,busy,dirty,applyNow,move,done,save,actor}}/>}
+    {section==='Apply'&&canSubmit&&<ApplyPanel {...{job,profile,data,busy,dirty,applyNow,checkForm,move,done,save,actor}}/>}
     {section==='Submission' && canSubmit && <>
       <h3>{job.company} · {job.title}</h3>
       <p>Version {last?.number} approved by {last?.approvedBy}. Complete your application on the employer’s site, then record it here.</p>

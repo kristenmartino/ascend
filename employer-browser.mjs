@@ -1,3 +1,4 @@
+import {visitForm} from './form-browser.mjs'
 import {makePdf,filename} from './application-pdf.mjs'
 import {loadPosting} from './read-posting.mjs'
 import {fitsJob} from './posting.mjs'
@@ -129,6 +130,7 @@ export async function drive(page,meta,docs,beforeSubmit){
 }
 
 export async function submitApplication({target,docs},guard){
+  if(target.assist)return visitForm(launchBrowser,target,{company:docs.company,title:docs.title,reqId:target.reqId},docs,guard)
   let browser,attempted=false
   try{
     if(target.provider!=='brooksource'){

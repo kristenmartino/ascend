@@ -36,11 +36,23 @@ For an existing approval, open the role from Today and review the Apply tab. Che
 
 Apply now authorizes one delivery of the displayed version. The server checks membership through the existing Supabase session, reserves that version using the workspace revision and launches a new headless browser. Only contact details, résumé and an accepted cover letter are entered. It never uses mailbox access, job board passwords, a connected personal browser or the career profile file. The recipient, address, time, actor and result are stored in the shared workspace. An employer can see form entries or attachments before the final click.
 
-Supported destinations are the mapped Brooksource requisition on the employer site and simple public Greenhouse and Lever forms. The employer, title and destination must match. Unanswered required fields, sign-ins, verification challenges and changed forms can require manual completion. No demographic choices, legal attestations or custom screening answers are inferred. Use the approved PDFs and the posting link for unsupported sites.
+Direct destinations are the mapped Brooksource requisition on the employer site and simple public Greenhouse and Lever forms. The employer, title and destination must match. Unanswered required fields, sign-ins, verification challenges and changed forms can require manual completion. No demographic choices, legal attestations or custom screening answers are inferred. Use the approved PDFs and the posting link for unsupported sites.
 
 Only a positive employer confirmation after a POST advances an automated submission to Applied. If the outcome is ambiguous, check the employer portal or inbox before submitting elsewhere. Open the role again after two minutes to record a verified submission, or explicitly confirm non-receipt and clear the hold. The browser never retries a submission. A stale workspace revision requires a refresh.
 
 The browser runs on the Node server. Deploy the traced Chromium binary with the application. Use Node 22.17+ or 24+. The browser-check module uses a synthetic form with all network requests intercepted. Never run a live submission as a test.
+
+## Public form checks and browser assistance
+
+Review → Check forms runs a signed-in, read-only inspection on eligible Jobvite, Experis, Apex Systems, NextEra Energy and Robert Half listings. The Apply panel also supports one form at a time. This is a capability check, not a guarantee for every listing. The server receives a job ID, saved version and workspace revision. Only the public opening is read. The browser never receives applicant information during inspection.
+
+For a plain one-page form, the app can use the browser's already available on-device language model to interpret short field labels. It never downloads a model for this feature. Only recognized labels and input types are included. The model cannot create values, URLs or browser actions. Without a model, standard labels are recognized directly. If either check is uncertain, finish on site. Check results stay in this tab and expire after 15 minutes. New matches remain unchecked.
+
+Sending requires a separate approval for the saved version, address, fields and destination. Before any fill, the server matches the employer and role, rechecks the form fingerprint, validates every assignment and confirms the pending reservation. This path only permits a native multipart POST back to the same HTTPS job form. Site scripts, redirects to other destinations, third-party uploads, custom choices and multiple steps stay outside automatic delivery. An unconfirmed result is held for review. Keep the tab open while a batch runs.
+
+For sign-in, consent, screening or a more complex form, open the employer link. Copy review task prepares read-only instructions for a browser assistant. After approving a saved version, open Apply → Copy fill instructions for help with contact fields and files. Paste those instructions into a browser assistant that can see your signed-in tabs. The instructions contain job identity and version only. They ask for confirmation before entering data and leave final submission to you. Copying never starts an agent. Record a manual submission only after receipt.
+
+Run the optional network-isolated form test with `ASCEND_TEST_CHROME=/path/to/chrome node --test form-browser.test.mjs`.
 
 ## Local testing
 
