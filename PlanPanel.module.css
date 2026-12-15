@@ -167,3 +167,12 @@
 .plan .decision p{color:#624713}
 .decision>div{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .plan .jobs .btn{margin:12px 0 6px;width:100%}
+.resolved{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 14px;border:1px solid var(--line);border-radius:10px;background:var(--soft);margin-bottom:12px}
+.resolved>div{display:flex;align-items:baseline;gap:3px 12px;flex-wrap:wrap;font-size:14px;min-width:0}
+.resolved strong,.decision strong{overflow-wrap:anywhere}
+.resolved span{color:var(--muted);font-size:13px}
+.eventMeta{display:block;font-weight:550;font-size:12px;line-height:1.5;margin-bottom:6px}
+.plan .decision .eventName{display:block;width:min(100%,390px);margin:10px 0;padding:9px 10px}
+.plan .decision .eventCheck{display:flex;align-items:flex-start;gap:8px;margin-top:10px;font-size:13px;line-height:1.5;color:inherit}
+.plan .eventCheck input[type=checkbox]{width:16px;height:16px;flex:none;margin:2px 0;accent-color:var(--pine)}
+.plan .decision>div+p{font-size:12px;margin-top:9px}

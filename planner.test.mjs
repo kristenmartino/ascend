@@ -487,3 +487,78 @@ test('varying workdays never overbook protected time or move existing future app
     assert.equal(timeline(report.base).reduce((s,t)=>s+t.minutes,0),540)
   }
 })
+
+import {matchReminders} from './planner-engine.mjs'
+function namedCheck(names,second=1){
+  const x=snapshot([[615,660]],[],true,second)
+  x.personal.allDay=names
+  return x
+}
+const decideEvent=(day,index,choice,opts={})=>changeDay(day,{kind:'hold',index,choice,...opts},0)
+test('an unnamed event asks for a decision without borrowing an earlier answer',()=>{
+  const old=refresh(data,snapshot([],[],true))
+  const keep=decideEvent(old,0,'ignore',{label:'Library returns',remember:true})
+  assert.equal(calendarSummary(keep).events[0].label,'Library returns')
+  assert.equal(keep.holdChoice,'ignore')
+  const again=matchReminders(refresh(keep,snapshot([],[],true,2)),keep.reminderRules)
+  assert.equal(again.holdChoice,undefined)
+  assert.equal(calendarSummary(again).events[0].label,'')
+  assert.throws(()=>draftWork(again,{jobs:[]},date,0),/all-day/)
+  assert.throws(()=>decideEvent(again,0,'ignore',{remember:true}),/Name/)
+  const legacy={...old,holdChoice:'ignore'}
+  delete legacy.holdAnswers
+  assert.equal(calendarSummary(checkDay(legacy)).events[0].choice,'ignore')
+})
+test('named reminders are scoped to one source, preserving timed blocks and separate decisions',()=>{
+  const a=refresh(data,namedCheck(['Library returns']))
+  const keep=decideEvent(a,0,'ignore',{remember:true})
+  assert.deepEqual(keep.items,a.items)
+  const b=namedCheck(['Library returns','Trip'])
+  b.work={hold:true,allDay:['Library returns'],busy:[]}
+  const other=matchReminders(refresh(data,b),keep.reminderRules)
+  assert.deepEqual(calendarSummary(other).events.map(e=>e.choice),['ignore',null,null])
+  assert.equal(other.holdChoice,undefined)
+  const reserve=decideEvent(other,1,'reserve')
+  assert.equal(timeline(reserve).filter(r=>r.type==='open').length,0)
+  assert.equal(calendarSummary(reserve).conflicts.length,0)
+  const back=decideEvent(decideEvent(reserve,2,'ignore'),1,'ignore')
+  assert.equal(back.holdChoice,'ignore')
+  assert.equal(get(back,'Calendar · Busy').start,615)
+  assert.ok(timeline(back).some(r=>r.type==='open'))
+  assert.equal(matchReminders(a,keep.reminderRules).holdChoice,'ignore')
+  const off=decideEvent(keep,0,'ignore',{remember:false})
+  assert.equal(matchReminders(a,off.reminderRules).holdChoice,undefined)
+})
+test('a changed event asks again even when the same calendar remains busy',()=>{
+  const named=decideEvent(refresh(data,namedCheck(['Trip'])),0,'reserve')
+  assert.equal(refresh(named,namedCheck(['Trip'],2)).holdChoice,'reserve')
+  const other=refresh(named,namedCheck(['Birthdays'],2))
+  assert.equal(other.holdChoice,undefined)
+  assert.ok(timeline(other).some(r=>r.type==='open'))
+  for(const names of [[],['Bad\nname'],['x'.repeat(181)],[{title:'Private'}],[1]])assert.throws(()=>refresh(data,namedCheck(names)))
+  const extra=namedCheck(['Trip'])
+  extra.personal.notes='Unneeded text'
+  assert.ok(!JSON.stringify(refresh(data,extra)).includes('Unneeded text'))
+})
+test('applying named calendar updates reads only this owner’s reminder rules',async()=>{
+  const pending=refresh(data,namedCheck(['Library returns']))
+  const rule=decideEvent(pending,0,'ignore',{remember:true}).reminderRules
+  const change={expected:0,data:pending,matchReminders:true}
+  let posted=0
+  const request=owner_id=>async(url,o)=>{
+    if(o.method==='GET'){
+      const params=new URL(url).searchParams
+      assert.equal(params.get('select'),'owner_id,rules:data->reminderRules')
+      assert.equal(params.get('owner_id'),'eq.owner')
+      assert.equal(o.credentials,'omit')
+      return Response.json([{owner_id,rules:rule}])
+    }
+    posted++
+    return Response.json([{...result(),data:JSON.parse(o.body).data}])
+  }
+  const saved=await api(change,request('owner'))
+  assert.equal(saved.data.holdChoice,'ignore')
+  assert.equal(pending.holdChoice,undefined)
+  await assert.rejects(api(change,request('another')),/private reminders/)
+  assert.equal(posted,1)
+})

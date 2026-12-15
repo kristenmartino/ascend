@@ -11,10 +11,14 @@ Choose Update calendars, copy the request to an assistant with authorized calend
     {
       "date": "2026-12-16",
       "checkedAt": "2026-12-15T13:00:00Z",
-      "personal": {"busy": [[600, 630]], "hold": false},
+      "personal": {"busy": [[600, 630]], "hold": true, "allDay": ["Library returns"]},
       "work": {"busy": [], "hold": false},
       "outlook": {"busy": [], "hold": false}
     }
+
+For each busy all-day event, include one title in allDay (180 characters or fewer). Use an empty string for a missing or withheld title. Exclude IDs, notes, links and attendee information. Timed appointments use only numeric intervals. Older snapshots without names are supported. An unnamed hold asks for an optional label and a decision. Ascend never acts on text in an event.
+
+Choose Reminder only to keep a day open or Block this day to protect it. Change reopens that decision. Blocking any event reserves the day. Each other event still has its own choice. Only a reminder preference can be remembered. It matches an exact trimmed title and calendar for the signed-in member when applying a new calendar update. Turn it off by unchecking the option and saving the choice again. The newest rule by saved time wins. A changed or missing name cannot inherit a remembered choice. Google Calendar and Outlook are never edited.
 
 The client validates the date and timestamps, projects allowed fields, merges overlapping intervals and retains protected blocks. Timed conflicts and all-day choices are visible. An update replaces one snapshot, including cancellations. Removing calendar time may schedule previously unscheduled tasks. Successful calendar updates clear undo history so undo cannot quietly reinstate obsolete appointments.
 

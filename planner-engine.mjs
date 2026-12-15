@@ -61,6 +61,12 @@ export function checkDay(day){
   }
   if(day.calendar)calendarSnapshot(day.calendar,day.calendar.date,Infinity)
   if(day.holdChoice!==undefined&&!['reserve','ignore'].includes(day.holdChoice))invalid()
+  if(day.holdAnswers!==undefined){
+    if(!day.calendar||!Array.isArray(day.holdAnswers)||day.holdAnswers.length!==eventsOf(day.calendar).length||
+      day.holdAnswers.some(a=>!a||![null,'reserve','ignore'].includes(a.choice)||!validLabel(a.label)||typeof a.remember!=='boolean')||
+      overall(day.holdAnswers)!==day.holdChoice)invalid()
+  }
+  if(day.reminderRules!==undefined&&(!Array.isArray(day.reminderRules)||!day.reminderRules.every(validRule)))invalid()
   if(day.items.some(b=>b.type==='calendar')&&!day.calendar)invalid()
   const expected=createDay(day.gym).items
   if(day.items.filter(b=>b.type==='routine').length!==expected.length||
@@ -142,14 +148,41 @@ export function changeDay(existing,cmd,now){
     case 'calendar': {
       const incoming=calendarSnapshot(cmd.input,cmd.date)
       if(day.calendar&&Date.parse(day.calendar.checkedAt)>=Date.parse(incoming.checkedAt))throw Error('This calendar check is already saved or a newer check exists.')
-      if(!day.calendar||sources.some(k=>day.calendar[k].hold!==incoming[k].hold))delete day.holdChoice
+      const previous=day.calendar?answersFor(day):[]
       day.calendar=incoming
+      const entries=eventsOf(incoming)
+      // Carry decisions across refreshes only for an unambiguous named event.
+      const answers=entries.map(e=>{
+        const same=x=>x.source===e.source&&x.title===e.title
+        const old=previous.filter(same)
+        return e.title&&old.length===1&&entries.filter(same).length===1
+          ?{choice:old[0].choice,label:'',remember:old[0].remember}
+          :{choice:null,label:'',remember:false}
+      })
+      saveAnswers(day,answers)
       break
     }
-    case 'hold':
-      if(!calendarSummary(day)?.holds.length||!['reserve','ignore'].includes(cmd.choice))throw Error('No all-day hold to review.')
-      day.holdChoice=cmd.choice
+    case 'hold': {
+      const entries=day.calendar?answersFor(day):[]
+      const index=cmd.index??(entries.length===1?0:-1)
+      const e=entries[index]
+      if(!Number.isInteger(index)||!e||!['reserve','ignore'].includes(cmd.choice))throw Error('Choose an all-day event to review.')
+      const label=e.title?'':(cmd.label??e.label)
+      if(!validLabel(label))throw Error('Use a short event name, up to 180 characters.')
+      const title=e.title||label.trim()
+      const remember=cmd.remember??e.remember
+      if(remember&&!title)throw Error('Name the event before remembering it.')
+      if(remember!==e.remember){
+        const rules=(day.reminderRules||[]).filter(r=>r.source!==e.source||r.title!==title)
+        rules.push({source:e.source,title,enabled:remember,at:Date.now()})
+        day.reminderRules=rules
+      }
+      const answers=entries.map(a=>({choice:a.choice,label:a.label,remember:a.remember}))
+      answers[index]={choice:cmd.choice,label:label.trim(),remember}
+      saveAnswers(day,answers)
+      if(existing.holdChoice!=='reserve'&&day.holdChoice!=='reserve')return checkDay(day)
       break
+    }
     case 'task':
     case 'fixed': {
       const {kind,title,start,minutes,jobId,away}=cmd
@@ -227,9 +260,46 @@ export function suggestions(data,date,day){
 
 // A complete, point-in-time report from the three chosen calendars.
 // Every source must explicitly report its busy intervals, even if empty.
-// Only Eastern minute pairs, an all-day indicator and the check time are saved.
+// Timed items stay anonymous. Optional allDay names never carry instructions.
 const sources=['personal','work','outlook']
 const titleFor={personal:'Personal Gmail',work:'Work Gmail',outlook:'Outlook'}
+const validLabel=x=>typeof x==='string'&&x.length<=180&&!/[\x00-\x1f\x7f]/.test(x)
+const validRule=r=>r&&sources.includes(r.source)&&validLabel(r.title)&&r.title.trim()&&
+  typeof r.enabled==='boolean'&&Number.isSafeInteger(r.at)&&r.at>0
+function eventsOf(calendar){
+  return sources.flatMap(source=>calendar[source].hold?(calendar[source].allDay||['']).map(title=>({
+    source,calendar:titleFor[source],title
+  })):[])
+}
+function answersFor(day){
+  return eventsOf(day.calendar).map((event,i)=>({...event,...(day.holdAnswers?.[i]||
+    {choice:day.holdChoice||null,label:'',remember:false})}))
+}
+function overall(answers){
+  if(answers.some(a=>a.choice==='reserve'))return 'reserve'
+  if(answers.length&&answers.every(a=>a.choice==='ignore'))return 'ignore'
+}
+function saveAnswers(day,answers){
+  if(answers.length)day.holdAnswers=answers
+  else delete day.holdAnswers
+  const choice=overall(answers)
+  if(choice)day.holdChoice=choice
+  else delete day.holdChoice
+}
+// A rule can make an unreviewed event informational, never reserve time.
+export function matchReminders(day,rules){
+  if(!Array.isArray(rules)||!rules.every(validRule))throw Error('Could not verify your reminder preferences.')
+  if(!day.calendar)return day
+  const next=structuredClone(day)
+  const answers=answersFor(day).map(({source,title,choice,label,remember})=>{
+    const rule=title&&rules.filter(r=>r.source===source&&r.title===title).sort((a,b)=>b.at-a.at)[0]
+    if(rule)remember=rule.enabled
+    if(remember&&!choice)choice='ignore'
+    return {choice,label,remember}
+  })
+  saveAnswers(next,answers)
+  return checkDay(next)
+}
 export function calendarSnapshot(input,date,instant=Date.now()){
   const invalid=()=>{throw Error('Use a complete three-calendar update for this date with times in Eastern minutes.')}
   if(!validDate(date)||input?.date!==date||typeof input.checkedAt!=='string'||
@@ -245,6 +315,11 @@ export function calendarSnapshot(input,date,instant=Date.now()){
       return [span[0],span[1]]
     })
     clean[key]={busy,hold:source.hold}
+    if(source.allDay!==undefined){
+      if(!Array.isArray(source.allDay)||source.allDay.length>24||!source.allDay.every(validLabel)||
+         Boolean(source.allDay.length)!==source.hold)throw Error('List each busy all-day event by name, using "" for an unknown name. Check the all-day flag.')
+      clean[key].allDay=source.allDay.map(t=>t.trim())
+    }
   }
   return clean
 }
@@ -255,7 +330,6 @@ export function calendarSummary(day){
   const holds=sources.filter(key=>c[key].hold).map(key=>titleFor[key])
   const intervals=sources.flatMap(key=>c[key].busy)
     .map(([a,b])=>[Math.max(a,START),Math.min(b,END)]).filter(([a,b])=>b>a).sort((a,b)=>a[0]-b[0])
-  if(holds.length&&day.holdChoice==='reserve')intervals.unshift([START,END])
   const merged=[]
   for(const [start,stop] of intervals){
     const last=merged.at(-1)
@@ -263,7 +337,7 @@ export function calendarSummary(day){
     else merged.push({start,minutes:stop-start})
   }
   const conflicts=day.items.filter(b=>b.start!==null&&b.type!=='calendar'&&merged.some(m=>overlap(m,b)))
-  return {holds,merged,conflicts,checkedAt:c.checkedAt}
+  return {holds,events:answersFor(day),merged,conflicts,checkedAt:c.checkedAt}
 }
 
 // Commitments, completed work and work underway win ties. Schedule around
@@ -271,7 +345,7 @@ export function calendarSummary(day){
 function reconcile(day,now){
   if(!day.calendar)return
   day.items=day.items.filter(b=>b.type!=='calendar')
-  const {merged}=calendarSummary(day)
+  const merged=day.holdChoice==='reserve'?[{start:START,minutes:END-START}]:calendarSummary(day).merged
   for(const b of day.items){
     if(b.type==='task'&&!b.done&&b.start!==null&&b.start>=now&&merged.some(m=>overlap(m,b)))b.start=null
   }
@@ -294,6 +368,7 @@ function reconcile(day,now){
 // day, leave lower-ranked work in the pipeline and never mutate a job.
 export function draftWork(day,pipeline,date,now){
   const next=structuredClone(checkDay(day))
+  if(calendarSummary(day)?.holds.length&&!day.holdChoice)throw Error('Review your all-day events before drafting work.')
   if(next.items.some(b=>b.start===null&&!b.done))throw Error('Resolve unscheduled tasks before adding more work.')
   let budget=timeline(next).reduce((total,b)=>total+(b.type==='open'?Math.max(0,end(b)-Math.max(b.start,now)):0),0)-60
   let count=0

@@ -1,4 +1,4 @@
-import { checkDay, validDate } from './planner-engine.mjs'
+import { checkDay, validDate, matchReminders } from './planner-engine.mjs'
 
 const conflict='This plan changed in another tab. Copy unsaved text, reload the plan and try again.'
 function verify(row,date){
@@ -25,7 +25,16 @@ export function localDay(storage,date,change){
   const current=raw===null?null:verify(JSON.parse(raw),date)
   if(!change)return current
   if((current?.revision??0)!==change.expected)throw Error(conflict)
-  const row={plan_date:date,revision:change.expected+1,data:change.data}
+  let data=change.data
+  if(change.matchReminders){
+    const rules=[]
+    for(let i=0;i<storage.length;i++){
+      const k=storage.key(i)
+      if(k?.startsWith('ascend.preview.planner.v1.'))rules.push(...(JSON.parse(storage.getItem(k)).data.reminderRules||[]))
+    }
+    data=matchReminders(data,rules)
+  }
+  const row={plan_date:date,revision:change.expected+1,data}
   storage.setItem(key,JSON.stringify(row))
   return row
 }
@@ -42,7 +51,20 @@ export async function remoteDay(config,session,date,change,request=fetch){
     params.set('owner_id','eq.'+session.user.id)
     if(change)params.set('revision','eq.'+change.expected)
   }
-  const body=change?method==='POST'?{plan_date:date,data:change.data}:{revision:change.expected+1,data:change.data}:undefined
+  let data=change?.data
+  if(change?.matchReminders){
+    const owner=session.user.id
+    const filter=new URLSearchParams({select:'owner_id,rules:data->reminderRules',owner_id:'eq.'+owner,
+      'data->reminderRules':'not.is.null',order:'plan_date.desc'})
+    const res=await request(config.base+'/rest/v1/planner_days?'+filter,{
+      method:'GET',cache:'no-store',credentials:'omit',headers:{apikey:config.key,Authorization:'Bearer '+session.access_token}
+    })
+    if(!res.ok)throw Error('Unable to check reminder settings. The calendar update was not saved.')
+    const prefs=await res.json()
+    if(!Array.isArray(prefs)||prefs.some(p=>p.owner_id!==owner||!Array.isArray(p.rules)))throw Error('Could not verify your private reminders.')
+    data=matchReminders(data,prefs.flatMap(p=>p.rules))
+  }
+  const body=change?method==='POST'?{plan_date:date,data}:{revision:change.expected+1,data}:undefined
   let response
   try{
     response=await request(config.base+'/rest/v1/planner_days?'+params,{
