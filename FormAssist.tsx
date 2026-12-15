@@ -57,13 +57,13 @@ export function useFormChecks(data,checkForm,profile:any=null,save=null){
   async function persist(plan){
     if(!save||!plan.changes.size)return false
     const ok=await save(withAnswers(data,plan))
-    if(ok)rememberInTab({})
+    if(ok&&!plan.manual)rememberInTab({})
     return ok
   }
   async function forget(id){
     if(!save||!saved.has(id))return false
     const ok=await save({...data,answerBook:data.answerBook.filter(item=>item.id!==id)})
-    if(ok)rememberInTab({})
+    if(ok&&!id.startsWith('draft:'))rememberInTab({})
     return ok
   }
   const [bank,rememberInTab]=useState<any>({})
