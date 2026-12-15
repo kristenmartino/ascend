@@ -21,7 +21,7 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
   try{
     const p=await browser.newPage()
     p.setDefaultTimeout(6500)
-    p.on('pageerror',e=>errors.push(e.message))
+    p.on('pageerror',e=>{console.log(e.message);errors.push(e.message)})
     await p.setRequestInterception(true)
     p.on('request',async req=>{
       const u=new URL(req.url()),path=u.pathname
@@ -56,6 +56,7 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
       }})
     })
     const click=async name=>{
+      console.log('Testing',name)
       const el=await p.waitForFunction(prefix=>[...document.querySelectorAll('button,summary')].find(e=>
         e.getClientRects().length&&!e.disabled&&e.textContent.trim().startsWith(prefix)),{},name)
       await el.evaluate(e=>e.click())
