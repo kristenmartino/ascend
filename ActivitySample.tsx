@@ -22,9 +22,12 @@ function example(){
 }
 export default function ActivitySample(){
   const [db,show]=useState(null)
-  useEffect(()=>{window.location.hash='activity';show(example())},[])
+  useEffect(()=>{if(!window.location.hash)window.location.hash='activity';show(example())},[])
   return <><Head><title>Activity sample</title><meta name="robots" content="noindex,nofollow"/></Head>
-    {db&&<Workspace data={workspace(null)} preview owner="demo" actor="Sample" studyLinks={async()=>({})}
+    {db&&<Workspace data={workspace({jobs:[
+      {id:'one',company:'Example Labs',title:'Analytics Developer',status:'Saved',effortMinutes:30},
+      {id:'two',company:'Demo Group',title:'Program Manager',status:'Interview',followUp:today()}
+    ]})} preview owner="demo" actor="Sample" studyLinks={async()=>({})}
       refresh={()=>show(example())} save={async()=>false}
       planHistory={async d=>localPeriod(db,d)} planAccess={async(d,c)=>localDay(db,d,c)}/>}
   </>

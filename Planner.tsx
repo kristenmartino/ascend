@@ -3,6 +3,8 @@ import {today} from './workflow.mjs'
 import {calendarSummary,draftWork,changeDay,clock,createDay,suggestions,timeline,validDate} from './planner-engine.mjs'
 import Activity,{EntryForm,PlannerActivity,ResourceLink} from './Activity'
 import PlanPanel from './PlanPanel'
+import {PlanGuide} from './PlanGuide'
+import {saveRecommendation} from './adaptive.mjs'
 
 type Snapshot={plan_date:string,revision:number,data:ReturnType<typeof createDay>}
 type Props={
@@ -22,7 +24,7 @@ function describe(before,after,command){
   const tasks=after.items.filter(x=>x.type==='task'&&!x.done)
   const moved=tasks.filter(x=>x.start!==null && before?.items.some(old=>old.id===x.id&&old.start!==x.start))
   const pending=tasks.filter(x=>x.start===null)
-  const change=command==='draft'?'Added '+(after.items.length-before.items.length)+' tasks. Kept an hour open.':command==='calendar'?'Calendar times updated.':command==='create'?'Plan created.':command==='undo'?'Undone.':command==='notes'?'Private notes saved.':command==='toggle'?'Plan updated. Job status unchanged.':'Plan saved.'
+  const change=command==='adaptive'?'Plan saved. Your checklist is in Activity.':command==='draft'?'Added '+(after.items.length-before.items.length)+' tasks. Kept an hour open.':command==='calendar'?'Calendar times updated.':command==='create'?'Plan created.':command==='undo'?'Undone.':command==='notes'?'Private notes saved.':command==='toggle'?'Plan updated. Job status unchanged.':'Plan saved.'
   const first=moved[0]
   const label=(minutes)=>Math.floor(minutes/60)%12||12
   const time=(minutes)=>label(minutes)+':'+String(minutes%60).padStart(2,'0')+(minutes<720?' am':' pm')
@@ -118,13 +120,14 @@ export default function Planner({data,access,openJob,preview,onDirty,activity,sh
     let next
     try{
       if(cmd.kind==='undo'&&prior)next=prior
+      else if(cmd.kind==='adaptive')next=saveRecommendation(cmd.report,date,date===current?clock(at):0)
       else if(cmd.kind==='create'&&!day)next=createDay(cmd.gym)
       else if(!day&&(cmd.kind==='log'||cmd.kind==='task'))next=changeDay(createDay(false),cmd,date===current?clock(at):0)
       else if(day&&cmd.kind==='draft')next=draftWork(day,data,date,date===current?clock(at):0)
-      else if(day&&cmd.kind==='calendar'){
+      else if(cmd.kind==='calendar'){
         let input
         try{input=JSON.parse(cmd.text)}catch{throw Error('Paste the full calendar JSON for this date.')}
-        next=changeDay(day,{kind:'calendar',date,input},date===current?clock(at):0)
+        next=changeDay(day||createDay(false),{kind:'calendar',date,input},date===current?clock(at):0)
       }
       else if(day)next=changeDay(day,cmd,date===current?clock(at):0)
       else throw Error('Create a plan for this date first.')
@@ -133,7 +136,7 @@ export default function Planner({data,access,openJob,preview,onDirty,activity,sh
     try{
       const saved=await access(date,{data:next,expected:row?.revision??0})
       if(!saved)throw Error('Could not confirm this save. Reload the plan.')
-      remember(['undo','calendar','log','unlog'].includes(cmd.kind)?null:day||null)
+      remember(['undo','calendar','log','unlog'].includes(cmd.kind)?null:day||(cmd.kind==='adaptive'?createDay(false):null))
       setRow(saved);tell(logging?(cmd.kind==='log'?'Time saved.':'Entry removed.'):describe(day,next,cmd.kind))
       return true
     }catch(e){
@@ -149,6 +152,8 @@ export default function Planner({data,access,openJob,preview,onDirty,activity,sh
     {activity?<Activity {...shared} revision={row?.revision||0} history={history} choose={choose} error={error||syncWarning} notice={notice} refresh={()=>reload(n=>n+1)}/>:
     <PlanPanel key={date+'-'+load}
     {...{date,choose,busy,error,notice,preview,blocked,syncWarning}} onDirty={mark} renderResource={resource} edit={edit} tools={<PlannerActivity {...shared}/>}
+    guide={<PlanGuide {...shared} data={data} now={clock(instant)} timestamp={instant.getTime()} blocked={blocked} history={history}
+      dirty={panelDirty} reloadId={load} key={date+'-'+load+'-'+(row?.revision??0)}/>}
     calendar={calendarSummary(day)} timestamp={instant.getTime()}
     decide={choice=>apply({kind:'hold',choice})}
     updateCalendar={text=>apply({kind:'calendar',text})} draft={()=>apply({kind:'draft'})}

@@ -1,5 +1,6 @@
 import DailyQueue,{SingleDelivery} from './DailyQueue'
 import Planner from './Planner'
+import {TodayGuide} from './PlanGuide'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   stages, today, weekCount, scoreJob, blankJob, previewImport, importSelected,
@@ -56,7 +57,10 @@ export default function Workspace({data,actor,preview,busy,error,save,refresh,lo
   const lockedUI=busy||preparing
   const [profile,setProfile]=useState<any>(null)
   const [page, pageTo] = useState(0)
-  const [view, setView] = useState(()=>planAccess && typeof window!=='undefined' && window.location.hash==='#activity'?'Activity':'Today')
+  const [view, setView] = useState(()=>{
+    const hash=planAccess&&typeof window!=='undefined'?window.location.hash:''
+    return hash==='#activity'?'Activity':hash==='#planner'?'Planner':'Today'
+  })
   const [plannerDirty, setPlannerDirty] = useState(false)
   const leavePlanner = () => !plannerDirty || window.confirm('Discard unsaved planner edits?')
   useEffect(()=>{
@@ -75,7 +79,8 @@ export default function Workspace({data,actor,preview,busy,error,save,refresh,lo
   function go(next, patch={}) {
     if(lockedUI)return
     if(['Planner','Activity'].includes(view)&&next!==view&&!leavePlanner())return
-    if(next==='Activity'||window.location.hash==='#activity')window.history.replaceState(null,'',window.location.pathname+window.location.search+(next==='Activity'?'#activity':''))
+    if(['Planner','Activity'].includes(next)||['#activity','#planner'].includes(window.location.hash))
+      window.history.replaceState(null,'',window.location.pathname+window.location.search+(next==='Activity'?'#activity':next==='Planner'?'#planner':''))
     setView(next)
     update({...filters, sort: next === 'Pipeline' ? 'Latest' : 'Priority', ...patch})
     pageTo(0)
@@ -188,6 +193,7 @@ export default function Workspace({data,actor,preview,busy,error,save,refresh,lo
           <button onClick={()=>go('Today',{stage:'Due'})}><Icon name="bell" size={19}/><b>{counts.due}</b>Follow-ups due</button>
         </div>
       </section>}
+      {view==='Today'&&planAccess&&<TodayGuide data={data} day={day} history={planHistory} disabled={lockedUI} go={()=>go('Planner')}/>}
       {view==='Review' && <DailyQueue key={day} {...{data,actor,profile,setProfile,day,save,open,readPosting,applySelected,checkForm,busy,prepare}}/>}
       {(view!=='Review'||counts.review>0)&&<section ref={shell} inert={view==='Review'&&lockedUI} tabIndex={-1} className={s.list} aria-label="Opportunities">
         <div className={s.listTop}>
