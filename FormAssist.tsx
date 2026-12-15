@@ -57,13 +57,13 @@ export function useFormChecks(data,checkForm,profile:any=null,save=null){
   async function persist(plan){
     if(!save||!plan.changes.size)return false
     const ok=await save(withAnswers(data,plan))
-    if(ok)rememberInTab({})
+    if(ok&&!plan.manual)rememberInTab({})
     return ok
   }
   async function forget(id){
     if(!save||!saved.has(id))return false
     const ok=await save({...data,answerBook:data.answerBook.filter(item=>item.id!==id)})
-    if(ok)rememberInTab({})
+    if(ok&&!id.startsWith('draft:'))rememberInTab({})
     return ok
   }
   const [bank,rememberInTab]=useState<any>({})
@@ -71,7 +71,7 @@ export function useFormChecks(data,checkForm,profile:any=null,save=null){
   // Saving new materials invalidates form proof. A fresh check of this
   // same form can keep in-progress answers without restoring confirmation.
   const recent=useRef(new Map<string,any>())
-  const scope=job=>JSON.stringify([job.id,job.url,job.title,job.company,job.reqId])
+  const scope=job=>JSON.stringify([job.id,job.url,job.title,job.company,job.reqId,job.country,job.location])
   const [reading,setReading]=useState('')
   const active=useRef<AbortController|null>(null)
   const [,refresh]=useState(0)
@@ -84,7 +84,7 @@ export function useFormChecks(data,checkForm,profile:any=null,save=null){
     return ()=>active.current?.abort()
   },[data])
   function key(job){
-    return JSON.stringify([job.id,job.versions?.at(-1)?.number,job.url,job.title,job.company,job.dispatch?.id,job.updatedAt])
+    return JSON.stringify([scope(job),job.versions?.at(-1)?.number,job.dispatch?.id,job.updatedAt])
   }
   function report(job){
     const value=reports[key(job)]

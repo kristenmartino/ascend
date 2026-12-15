@@ -72,7 +72,7 @@ function ReviewItem({threads,setThreads,setProfile,readPosting,row,checked,toggl
         aria-label={'Select '+job.company+' · '+job.title} onChange={toggle}/>
       <div className={q.name}><b>{job.title}</b><span>{job.company}{version?' · v'+version:''} · {descriptionKind(job)==='full'?'Full posting':'Check posting'}</span></div>
       <span className={q.pill} data-kind={checkable?'check':''} data-good={!!row.input||isSubmitted(job)}>{label}</span>
-      <button className={s.link} disabled={disabled} onClick={()=>open(job)}>{isSubmitted(job)?'Record':job.status==='Approved'?'Open':'Edit'}</button>
+      <button className={s.link} disabled={disabled} onClick={()=>open(job)}>{isSubmitted(job)?'View Application':job.status==='Approved'?'Review Application':'Edit Draft'}</button>
     </div>
     <div className={q.itemBody}>
       {issue&&<p className={isSubmitted(job)?q.good:q.warn}>{issue}</p>}

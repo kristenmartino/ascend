@@ -39,7 +39,7 @@ function Submission({row:r,hub,ui,close,open}:any){
       'No copy of the screening answers was found. Current saved answers are excluded.':
       'Ascend found no additional screening questions on this form.'}</p>}
     <Copy label="Contact fields sent" text={r.contact}/>
-    {r.docs.map(([label,text])=><details className={s.copy} key={label}><summary>{label}</summary><p>{text}</p></details>)}
+    {r.docs.map(([label,text],i)=><details className={s.copy} key={label+i}><summary>{label}</summary><p>{text}</p></details>)}
     {!r.hasAnswers&&r.availability==='Unavailable'&&<details className={s.copy}><summary>Add a private copy</summary>
       <label>Questions and answers you submitted<textarea value={text} onChange={e=>set(e.target.value)} maxLength={30000} rows={5}/></label>
       <p>Use a copy of the submitted form. Omit sensitive identifiers. This stays separate from reusable answers.</p>
@@ -58,7 +58,7 @@ export default function SubmittedArchive({hub,go,open,upload,ui}:any){
   const [order,change]=useState('-Applied')
   const all=useMemo(()=>archiveRows(hub),[hub.roles])
   const matches=orderRows(findSubmissions(all,q,filter,source),order,fields)
-  const current=all.find(x=>x.key===key)
+  const current=all.find(x=>x.key===key||x.historyKey===key)
   return <>
     <div className={s.head}>
       <div><button className={s.link} onClick={()=>go('Applications')}>← Applications</button>
@@ -76,7 +76,7 @@ export default function SubmittedArchive({hub,go,open,upload,ui}:any){
       <Paged key={JSON.stringify([q,filter,source])} rows={matches} headers={Object.keys(fields)} order={order} change={change}
         render={r=><tr key={r.key}>
           <td><button className={s.link} onClick={()=>select(r.key)}>{r.company}</button></td>
-          <td>{r.title}<Match row={r} query={q}/></td><td>{dateLabel(r.applied)}</td><td>{r.source}</td>
+          <td>{r.title}{r.linkConflict&&<small className={s.warn}>Review matching ID</small>}<Match row={r} query={q}/></td><td>{dateLabel(r.applied)}</td><td>{r.source}</td>
           <td>{r.hasAnswers?<span className={s.badge}>{r.availability}</span>:r.availability}</td>
         </tr>}/>
     </section>

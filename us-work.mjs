@@ -3,16 +3,54 @@
 const normalize=value=>String(value||'').normalize('NFKC').replace(/[‘’]/g,"'").replace(/[–—]/g,'-')
   .replace(/\b(?:united states(?: of america)?|u\.s\.?(?:a\.?)?|usa)\b\.?/gi,'USA')
   .replace(/\bUS\b/g,'USA').toLowerCase().replace(/\s+/g,' ').trim()
-const state=/,\s*(?:AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)\b/
-const foreign=/\b(?:canada|canadian|ontario|toronto|mexico|latam|north america|global|worldwide|anywhere in the world|international|emea|apac|uk|united kingdom|europe|australia|india|germany|ireland|france|brazil|japan|singapore|non[- ]usa|outside (?:the )?usa)\b/i
+// A state name is useful evidence. Some postal abbreviations are also
+// country codes, and Georgia can be a country. Require corroboration there.
+const states=new Set(('alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|district of columbia|'+
+  'florida|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|'+
+  'louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|'+
+  'new hampshire|new jersey|new mexico|new york|north carolina|north dakota|'+
+  'ohio|oklahoma|oregon|pennsylvania|rhode island|south carolina|tennessee|texas|utah|'+
+  'vermont|virginia|washington|west virginia|wisconsin|wyoming').split('|'))
+const postal=/^(?:AK|AZ|AR|AL|CA|CO|CT|DC|DE|FL|GA|HI|IA|ID|IL|IN|KS|KY|LA|MA|MD|ME|MI|MN|MO|MS|MT|NC|ND|NE|NH|NJ|NM|NV|NY|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VA|VT|WA|WI|WV|WY)$/
+const ambiguous=/^(?:AL|AR|AZ|CA|CO|DE|GA|ID|IL|IN|KY|LA|MA|MD|ME|MN|MO|MS|MT|NC|NE|PA|SC|SD|TN|VA|WA)$/
+const foreign=/\b(?:canada|canadian|ontario|toronto|(?<!new )mexico|latam|north america|global|worldwide|anywhere in the world|international|emea|apac|uk|united kingdom|europe|australia|india|new zealand|portugal|spain|netherlands|germany|ireland|france|brazil|japan|singapore|non[- ]usa|outside (?:the )?usa)\b/i
 
 function usLocation(job,explicit){
-  const location=normalize(job?.location)
-  if(foreign.test(location)||job?.country&&normalize(job.country)!=='usa')return false
-  if(/\busa\s*(?:or|and|\/|&)\s*(?!usa\b|us hub\b|remote\b|hybrid\b)[a-z]/.test(location))return false
-  if(explicit)return true
-  if(/\busa (?:eastern|central|pacific|mountain|business|time|working|office|hours)\b/.test(location))return false
-  return /\busa\b/.test(location)||state.test(job?.location||'')||normalize(job?.country)==='usa'
+  const country=normalize(job?.country)
+  if(country&&country!=='usa'&&country!=='us')return false
+  const location=String(job?.location||'').normalize('NFKC').replace(/[–—]/g,'-').trim()
+  if(foreign.test(normalize(location)))return false
+  // Check each side of mixed locations independently. "Remote" is
+  // neutral, while an unknown second geography requires manual review.
+  const places=location.split(/\s+(?:or|and)\s+|[|·;/&]/i)
+  let known=!!country,uncertain=false,regions=0,stateNote=false
+  for(const place of places){
+    const part=normalize(place).replace(/\b(?:remote|hybrid|on[- ]?site|in[- ]office|fully remote)\b/g,' ')
+      .replace(/[()]/g,' ').replace(/^[,\s-]+|[,\s-]+$/g,'').replace(/\s+/g,' ')
+    if(!part)continue
+    // A state eligibility annotation can corroborate a US posting, but
+    // it is not a job location by itself.
+    if(part.endsWith(' eligibility unconfirmed')){
+      if(!states.has(part.slice(0,-' eligibility unconfirmed'.length)))return false
+      stateNote=true
+      continue
+    }
+    regions++
+    if(/\busa[- ](?:eastern|central|pacific|mountain|business|time|working|office|hours|[ecpm][ds]?t)\b/.test(part))return false
+    if(/^(?:usa|usa only|anywhere in (?:the )?usa)$|(?:,| -)\s*usa$/.test(part)){known=true;continue}
+    const region=part.split(',').at(-1).trim()
+    if(states.has(region)||/^washington,? d\.?c\.?$/.test(part)){known=true;continue}
+    const code=place.replace(/\b(?:remote|hybrid|on[- ]?site)\b/gi,'').trim().replace(/[)\s,-]+$/,'').match(/(?:^|[,\s(-])([A-Z]{2})$/)?.[1]
+    if(region==='georgia'||postal.test(code)){
+      if(region==='georgia'||ambiguous.test(code))uncertain=true
+      else known=true
+      continue
+    }
+    // A country field also supports city-only locations.
+    if(!country||places.length>1||part.includes(','))return false
+  }
+  if(uncertain&&!country)return regions===1&&stateNote
+  return known||(explicit&&!stateNote)
 }
 
 // Strip only recognized examples and informational notes. Keep conditions,
@@ -36,6 +74,9 @@ export function usQuestion(job,q){
     .replace(/\b(?:employment based|employment-based) sponsorship\b/,'employment sponsorship')
   if(foreign.test(t)||!usLocation(job,/\busa\b/.test(t)))return ''
   if(auth.test(t))return 'workUS'
+  // Unrestricted work is a separate saved fact from basic eligibility.
+  const anyEmployer=t.replace(/ for any employer(?= in (?:the )?usa$|$)/,'')
+  if(anyEmployer!==t&&auth.test(anyEmployer))return 'workFreeUS'
   const plain=t.replace(/^can you work /,'can you legally work ').replace(/ without (?:any restrictions|(?:the need for |requiring |the need of )?(?:any |employer |visa |immigration )?sponsorship(?: now or in the future)?)$/,'')
   if(job&&t.includes(' without ')&&auth.test(plain))return 'workFreeUS'
   const employer=normalize(job?.company)
@@ -46,13 +87,17 @@ export function usQuestion(job,q){
     prompt=prompt.replace(' to work for '+employer+' in ',' to work for the employer in ')
       .replace(' or work authorization support from '+employer+' to legally work ',' to legally work ')
   }
-  prompt=prompt.replace(/^(will|would|do) you (require|need) (.+) (now or in the future|in the future|now|currently)$/,'$1 you $4 $2 $3')
+  // Match the longest time qualifier before moving it ahead of the verb.
+  prompt=prompt.replace(/ to work for (?:our company|this company)(?= in |$)/,' to work for the employer')
+    .replace(/^(will|would|do) you (require|need) (.+?) (now or in the future|in the future|now|currently)$/,'$1 you $4 $2 $3')
   if(!need.test(prompt))return ''
   if(/\b(?:now|currently)\b/.test(prompt)&&/\b(?:future|ever)\b/.test(prompt))return 'sponsorUS'
-  if(/\b(?:now|currently)\b/.test(prompt)||/^do you /.test(prompt)&&!/\bfuture\b/.test(prompt))return 'sponsorNowUS'
-  return 'sponsorFutureUS'
+  if(/\b(?:now|currently)\b/.test(prompt))return 'sponsorNowUS'
+  if(/\b(?:future|ever)\b/.test(prompt))return 'sponsorFutureUS'
+  // “Do” and “will” alone do not specify a sponsorship period.
+  return 'sponsorGeneralUS'
 }
-export const workKeys=new Set(['workUS','workFreeUS','sponsorUS','sponsorNowUS','sponsorFutureUS'])
+export const workKeys=new Set(['workUS','workFreeUS','sponsorUS','sponsorGeneralUS','sponsorNowUS','sponsorFutureUS'])
 export function binaryAnswer(key,value){
   const t=normalize(value)
   if(t==='yes'||t==='no')return t==='yes'?'Yes':'No'

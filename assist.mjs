@@ -25,6 +25,10 @@ export function browserPath(job){
   return {...route,url:target,scan:true,label:personal?'Review consent':'Check form',text}
 }
 export const formMessages={
+  letter:'A cover letter is required. Add it in Materials, save the new version and review it before applying.',
+  prior:'The page mentions a previous application. Check your history and the employer portal before proceeding. Do not submit twice.',
+  closed:'This opening appears closed. Verify the deadline and requisition on the original posting.',
+  unsupported:'Ascend cannot submit to this destination. Verify the posting, use the approved files on the employer site and record submission only after receipt.',
   login:'Continue in your own signed-in browser. Ascend has no access to your passwords.',
   consent:'The site asks for a choice or agreement. Read the terms and decide on the employer site.',
   assessment:'Complete the assessment or interview in your own browser.',

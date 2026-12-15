@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {drive} from './employer-browser.mjs'
+import {drive,inspectForm} from './employer-browser.mjs'
 import {screenPage} from './employer-questions.mjs'
 import {inspectJob} from './check-form.mjs'
 import {reviewRow,checkSelection,candidates} from './daily.mjs'
@@ -63,7 +63,7 @@ test('recheck, answer and submit on private Greenhouse and Lever fixtures only',
   const b=await puppeteer.launch({executablePath:process.env.ASCEND_TEST_CHROME,pipe:true,headless:true,
     args:process.env.ASCEND_TEST_SINGLE_PROCESS==='1'?['--no-sandbox','--single-process','--disable-gpu','--no-zygote']:['--disable-gpu']})
   try{
-    for(const provider of ['greenhouse','lever']){
+    for(const [provider,native] of [['greenhouse',false],['lever',false],['lever',true]]){
       const page=await b.newPage(),url='https://fixture.invalid/job/'
       const meta={provider,url,title:'Analyst'}
       const lever=provider==='lever'
@@ -74,17 +74,24 @@ test('recheck, answer and submit on private Greenhouse and Lever fixtures only',
        '<div id="opts" hidden><div role="option">United States+1</div></div><label>Dashboard example*<textarea id="question_1" required></textarea></label>'
       const html=(lever?'<h2>Analyst</h2>':'<h1>Analyst</h1>')+'<form id="application-form" method="post" action="/job/">'+name+
        '<input name="email" id="email" required><input name="phone" id="phone" required><input type="file" name="resume" id="resume" required>'+extra+
-       '<button id="btn-submit" type="submit">Submit application</button></form><script>'+
+       (native?'<input id="btn-submit" type="submit" value="Submit application">':
+         '<button id="btn-submit" type="submit">Submit application</button>')+'</form><script>'+
        'if(document.querySelector("#country")){country.onkeydown=e=>{opts.hidden=e.key!=="ArrowDown"};opts.firstChild.onclick=()=>{document.querySelector(".chosen").textContent=opts.firstChild.innerText;document.querySelector(".select-shell input[required]").value="1"; opts.hidden=true}}'+
        'document.forms[0].onsubmit=async e=>{e.preventDefault();if(!document.querySelector("#resume").files.length)return;const value=document.querySelector("#question_1")?.value||document.querySelector("input:checked")?.value;if(value!=="Example"&&value!=="No")return;const r=await fetch("/job/",{method:"POST",body:"fixture"});document.body.innerHTML=await r.text()}</script>'
-      let posts=0
+      let posts=0,body=html
       await page.setRequestInterception(true)
       page.on('request',r=>{
         if(r.url()!==url)return void r.abort()
         if(r.method()==='POST')posts++
-        void r.respond({contentType:'text/html',body:posts?'<main>Thank you for applying!</main>':html})
+        void r.respond({contentType:'text/html',body:posts?'<main>Thank you for applying!</main>':body})
       })
       await page.goto(url,{waitUntil:'domcontentloaded'})
+      assert.deepEqual(await page.evaluate(inspectForm,{...meta,screened:true}),{letter:false})
+      if(!lever){
+        await page.evaluate(()=>document.forms[0].insertAdjacentHTML('beforeend','<input type="file" id="cover_letter" required>'))
+        assert.equal((await page.evaluate(inspectForm,{...meta,screened:true})).reason,'letter')
+        await page.evaluate(()=>document.querySelector('#cover_letter').remove())
+      }
       const scan=await screenPage(page,meta)
       assert.equal(scan.questions.length,2,JSON.stringify(scan))
       const answers=lever?['Example','No']:['United States +1','Example']
@@ -95,11 +102,47 @@ test('recheck, answer and submit on private Greenhouse and Lever fixtures only',
       assert.equal((await drive(page,{...meta,screen:{...screen,digest:'1'.repeat(64)}},docs,noop)).reason,'changed')
       assert.equal(await page.evaluate(()=>document.querySelector('#email').value),'')
       assert.equal(posts,0)
+      if(native){
+        const load=async markup=>{body=markup;await page.goto(url,{waitUntil:'domcontentloaded'})}
+        const inspect=()=>page.evaluate(inspectForm,{...meta,screened:true})
+        for(const [markup,reason] of [
+          ['Sign in to apply','login'],['Verify you are human','verification'],
+          ['You have already applied','prior'],['No longer accepting applications','closed'],
+          [html.replace('</form>','By submitting, you agree to our terms</form>'),'consent'],
+          [html.replace('type="submit"','type="text"'),'changed'],
+          [html.replace('type="submit"','type="submit" formaction="/other"'),'changed'],
+          [html.replace('type="submit"','type="submit" formmethod="get"'),'changed'],
+          [html.replace('Submit application','Next'),'changed']
+        ]){
+          await load(markup)
+          assert.equal((await inspect()).reason,reason)
+        }
+        await load(html.replace('Current company','Previous company'))
+        assert.equal((await drive(page,{...meta,screen},docs,noop)).reason,'changed')
+        assert.equal(await page.evaluate(()=>document.querySelector('#email').value),'')
+        assert.equal(posts,0)
+        await load(html)
+      }
       const result=await drive(page,{...meta,screen},docs,noop)
       assert.equal(result.reason,'confirmed',provider+' '+JSON.stringify(result))
       assert.deepEqual(result.responses,scan.questions.map((q,i)=>({question:q.label,answer:answers[i]})))
       assert(result.contact.some(p=>p.answer===email))
       assert.equal(posts,1)
+      if(native){
+        // A pre-click upload and receipt-like text alone are not proof.
+        posts=0
+        await page.goto(url,{waitUntil:'domcontentloaded'})
+        await page.evaluate(()=>{
+          document.forms[0].onsubmit=e=>{
+            e.preventDefault()
+            document.body.innerHTML='<main>Thank you for applying!</main>'
+          }
+        })
+        const upload=()=>page.evaluate(async()=>{await fetch('/job/',{method:'POST',body:'upload'})})
+        const held=await drive(page,{...meta,screen},docs,upload)
+        assert.equal(held.reason,'uncertain')
+        assert.equal(posts,1)
+      }
       await page.close()
     }
   }finally{await b.close()}

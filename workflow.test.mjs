@@ -223,3 +223,29 @@ test('external recording validates date, submitter and identity and never bypass
   const forged=saveJob(workspace(),{...role(),externalSubmission:{appliedBy:'Forged'}},a)
   assert.equal(forged.jobs[0].externalSubmission,undefined)
 })
+
+test('linked external submissions keep both private copies and shared attribution without counting twice',async()=>{
+  const {joinCareer,insights}=await import('./career.mjs')
+  const {archiveRows,findSubmissions}=await import('./archive.mjs')
+  const day=today(),result=saveJob(workspace(),{...role(),source:'Example',appliedOn:day},b,'recordExternal','Original response','Helper')
+  const [job]=result.jobs
+  const privateRecords=[
+    {key:'h:prior',data:{source:job.source,recordId:job.id,applied:day,company:job.company,title:job.title,portal:'Submitted',responseText:'Export evidence'}},
+    {key:'n:reported:h:prior',data:{text:'History copy'}},
+    {key:'n:reported:a:'+job.id,data:{text:'Tracker copy'}}
+  ]
+  const hub=joinCareer(privateRecords,result.jobs,result.weights,day)
+  const rows=archiveRows(hub)
+  assert.equal(rows.length,1)
+  assert.equal(insights(hub.roles,[]).submitted,1)
+  assert.equal(weekCount(result.jobs,day),1)
+  assert.equal(rows[0].answers,'')
+  assert.equal(rows[0].historyKey,'h:prior')
+  assert.match(rows[0].evidence,/Applied by Helper/)
+  for(const term of ['Original response','History copy','Tracker copy','Helper',b])
+    assert.equal(findSubmissions(rows,term,'Recorded').length,1,term)
+  assert.equal(findSubmissions(rows,'Export evidence','Recovered').length,1)
+  const [shared]=archiveRows(joinCareer([],result.jobs,result.weights,day))
+  assert.equal(shared.reported,'Original response')
+  assert.equal(shared.recorded,'')
+})
