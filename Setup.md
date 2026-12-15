@@ -50,7 +50,13 @@ Use Answer profile in Review to load a career profile before or after checking t
 
 An available on-device language model can rank relevant examples. Otherwise Ascend matches the question to existing evidence locally. The model can select an example, never submit an application. Suggestions appear with their sources. Check the wording, especially skill levels. Work eligibility, sponsorship, salary and consent are left for you. A recheck preserves edits only when the job and question set still match. Suggestions already shown stay visible after disconnecting a profile until you leave Review.
 
-Only a separate Apply action sends confirmed answers along with the selected documents. The server checks the saved version, posting, destination, required fields and choices again before filling. The shared delivery record keeps a form fingerprint and answer count. Only the separate save controls add answers to the workspace answer book.
+Only a separate Apply action sends confirmed answers along with the selected documents. The server checks the saved version, posting, destination, required fields and choices again before filling. For screened forms, the delivery record includes a form fingerprint and answer count. On confirmed delivery, the shared submitted version also retains the verified questions and answers and available contact fields. Both workspace members can see the shared version. Only the separate save controls add answers to the workspace answer book.
+
+### Submitted archive
+
+Open Applications or Review and choose Submitted archive. Search for a company, role, question, answer or document keyword. Captured answers come from confirmed deliveries. Recovered responses can be partial and include pre-submission reviews. Recorded answers are supplied by a user. Missing answers stay unavailable even when the answer book contains a matching preference.
+
+The optional response text entered when recording an external submission stays with the shared version. Imported history and the archive’s Add a private copy action use the signed-in user’s private career records. Keep sensitive identifiers out of both. The archive can show shared and private information together, with visibility determined by the underlying record.
 
 ## Browser applications
 
