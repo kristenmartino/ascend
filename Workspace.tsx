@@ -1,3 +1,4 @@
+import ApplicationChat from './ApplicationChat'
 import {SortHeading,SortMenu} from './SortControls'
 import {opportunities,orderRows} from './table-order.mjs'
 import CareerHub,{useCareer,Coach} from './CareerHub'
@@ -59,6 +60,7 @@ export default function Workspace({data,careerAccess,actor,preview,busy,error,sa
   const tabs = careerAccess ? ['Today',...(planAccess?['Planner','Activity']:[]),'Applications','Network','Insights','Review'] : planAccess ? ['Today','Planner','Activity','Pipeline','Review'] : tabNames
   const [preparing,prepare]=useState(false)
   const lockedUI=busy||preparing
+  const [threads,setThreads]=useState<any>({})
   const [profile,setProfile]=useState<any>(null)
   const [page, pageTo] = useState(0)
   const [view, setView] = useState(()=>{
@@ -221,7 +223,7 @@ export default function Workspace({data,careerAccess,actor,preview,busy,error,sa
       </section>}
       {view==='Today'&&planAccess&&<TodayGuide data={data} day={day} history={planHistory} disabled={lockedUI} go={()=>go('Planner')}/>}
       {view==='Today'&&careerAccess&&<Coach {...{hub,day,toHub}}/>}
-      {view==='Review' && <DailyQueue key={day} {...{data,actor,profile,setProfile,day,save,open,readPosting,applySelected,checkForm,busy,prepare}}/>}
+      {view==='Review' && <DailyQueue key={day} {...{threads,setThreads,data,actor,profile,setProfile,day,save,open,readPosting,applySelected,checkForm,busy,prepare}}/>}
       {(view!=='Review'||counts.review>0)&&<section ref={shell} inert={view==='Review'&&lockedUI} tabIndex={-1} className={s.list} aria-label="Opportunities">
         <div className={s.listTop}>
           <h2>{view==='Today'?'Action queue':view==='Review'?'All drafts':'Roles'} <span>{number(list.length)}</span></h2>
@@ -292,7 +294,7 @@ export default function Workspace({data,careerAccess,actor,preview,busy,error,sa
     </main>
     {modal==='settings' && <Settings {...props} preview={preview}/>}
     {modal==='import' && <Import {...props}/>}
-    {modal==='role' && <Role {...props} revision={revision} checkForm={checkForm} readPosting={readPosting} profile={profile} setProfile={setProfile} original={role} applyNow={applyNow} initialTab={revision?'Materials':role?.status==='Approved'?'Apply':view==='Review'?'Materials':'Role'}/>}
+    {modal==='role' && <Role {...props} threads={threads} setThreads={setThreads} revision={revision} checkForm={checkForm} readPosting={readPosting} profile={profile} setProfile={setProfile} original={role} applyNow={applyNow} initialTab={revision?'Materials':role?.status==='Approved'?'Apply':view==='Review'?'Materials':'Role'}/>}
   </div>
 }
 
@@ -422,7 +424,7 @@ function Posting({url}) {
   return href?<a className={s.link} href={href} target="_blank" rel="noopener noreferrer">Open posting <Icon name="out" size={15}/></a>:null
 }
 
-function Role({revision,data,actor,busy,error,save,close,done,original,initialTab,profile,setProfile,readPosting,applyNow,checkForm}:any) {
+function Role({threads,setThreads,revision,data,actor,busy,error,save,close,done,original,initialTab,profile,setProfile,readPosting,applyNow,checkForm}:any) {
   const [job,edit]=useState<any>(()=>({
     ...blankJob(),...original,...revision,
     ...(revision&&original?.tailoring?{tailoring:{...original.tailoring,edited:true}}:{}),
@@ -609,6 +611,7 @@ function Role({revision,data,actor,busy,error,save,close,done,original,initialTa
       useDraft={delta=>{patch(delta);move('Materials')}}/>}
     {section==='Materials'&& <>
       {allowTailor&&<div className={s.inline}><h3>Application materials</h3><button className={s.link} disabled={pending||busy} onClick={()=>move('Tailor')}>Tailor application <Icon name="arrow"/></button></div>}
+      {allowTailor&&job.id&&(job.resume||job.coverLetter)&&<ApplicationChat {...{job,threads,setThreads,profile,setProfile,readPosting}} disabled={busy||pending} onUse={patch}/>}
       {revision&&<p className={s.notice}>Your revision is in the editor. Check it before saving. Cancel to keep the previous version.</p>}
       <Trace trace={job.tailoring}/>
       {submitted ? <p className={s.notice}>{hasText(job)?'Submitted materials are locked.':'There are no materials attached to this historical record.'}</p> :

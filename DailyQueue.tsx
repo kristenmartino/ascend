@@ -1,3 +1,4 @@
+import ApplicationChat from './ApplicationChat'
 import ReviewAI from './ReviewAI'
 import {SavedAnswers,SaveAnswers} from './SavedAnswers'
 import c from './ReviewTools.module.css'
@@ -52,7 +53,7 @@ export function SingleDelivery({job,data,profile,applyNow,busy,done}:any){
   </div>
 }
 
-function ReviewItem({readPosting,row,checked,toggle,disabled,open,note,step,forms,inspect}:any){
+function ReviewItem({threads,setThreads,setProfile,readPosting,row,checked,toggle,disabled,open,note,step,forms,inspect}:any){
   const {job,docs,version}=row
   const status=row.screen&&recoverable(job)?'':receipt(job)
   const issue=step?.error||reasons[step?.state]||(!isSubmitted(job)&&(status?reasons[job.dispatch?.reason]:row.issue))
@@ -77,6 +78,9 @@ function ReviewItem({readPosting,row,checked,toggle,disabled,open,note,step,form
       {issue&&<p className={isSubmitted(job)?q.good:q.warn}>{issue}</p>}
       {note&&!isSubmitted(job)&&!row.input&&<p>{note}</p>}
       {row.input&&<div className={q.meta}><Destination row={row}/><span>{row.target.letter?'Résumé + cover letter':row.target.provider==='greenhouse'&&docs.coverLetter?'Résumé + letter if accepted':'Résumé only'}</span></div>}
+      {!isSubmitted(job)&&!lockedRun(job)&&job.status!=='Closed'&&(job.resume||job.coverLetter)&&
+        <ApplicationChat {...{job,threads,setThreads,setProfile,readPosting,disabled}} profile={forms.profile} check={row.check}
+          stage onUse={patch=>open(job,patch)}/>}
       {screening&&<Questions {...{readPosting,row,forms,disabled}} inspect={()=>inspect([job])}/>}
       {row.route&&!status&&<FormAssist job={job} route={row.route} check={row.check} eligible={!!row.input}
         inspect={forms.inspect?()=>inspect([job]):null} disabled={disabled} running={reading}/>}
@@ -97,7 +101,7 @@ function ReviewItem({readPosting,row,checked,toggle,disabled,open,note,step,form
   </article>
 }
 
-export default function DailyQueue({data,actor,profile,setProfile,day,open,save,readPosting,applySelected,checkForm,busy,prepare}:any){
+export default function DailyQueue({threads,setThreads,data,actor,profile,setProfile,day,open,save,readPosting,applySelected,checkForm,busy,prepare}:any){
   const pool=useMemo(()=>candidates(data),[data])
   const pace=dailyCount(data,day)
   const batch=data.dailyBatch?.date===day?data.dailyBatch:null
@@ -273,7 +277,7 @@ export default function DailyQueue({data,actor,profile,setProfile,day,open,save,
               {retryChecks.length!==scans.length&&<button className={s.btn} disabled={working} onClick={()=>inspect(scans.map(r=>r.job))}>Check {scans.length} {scans.length===1?'form':'forms'}</button>}</>}
       </div>}
       {saveable.length>1&&<div className={c.batch}><SaveAnswers batch rows={saveable} forms={forms} disabled={working}/></div>}
-      <div className={q.cards}>{rows.map(row=><ReviewItem key={row.job.id} {...{readPosting,row,open,forms,inspect}} step={steps[row.job.id]} note={notices.get(row.job.id)}
+      <div className={q.cards}>{rows.map(row=><ReviewItem key={row.job.id} {...{threads,setThreads,setProfile,readPosting,row,open,forms,inspect}} step={steps[row.job.id]} note={notices.get(row.job.id)}
         disabled={working||!applySelected} checked={!!row.input&&selected.includes(row.signature)}
         toggle={()=>select(v=>v.includes(row.signature)?v.filter(x=>x!==row.signature):[...v,row.signature])}/>)}</div>
       <div className={q.send}>
