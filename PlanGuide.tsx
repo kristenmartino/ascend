@@ -62,20 +62,21 @@ export function TodayGuide({data,day,history,go,disabled}:any){
   },[recent.value,data,day,now])
   if(!plan)return <div className={s.today}>{recent.error?<><span>Unable to check today’s plan.</span><button className={s.text} onClick={recent.retry}>Try again</button></>:<span>Checking your day…</span>}</div>
   const {first,task,saved,report,proposed}=plan
+  const review=calendarSummary(saved)?.events.find(e=>!e.choice)
   const item=task||first
-  const title=report.hold&&!saved?.items?.some(t=>t.type==='task')?report.hold:item?timeLabel(item.start)+' · '+item.title:
+  const title=review?(review.title?'Should “'+review.title+'” block your day?':'What’s this all-day event on '+review.calendar+'?'):report.hold&&!saved?.items?.some(t=>t.type==='task')?report.hold:item?timeLabel(item.start)+' · '+item.title:
     now>=1080?'Workday complete. Review anything unfinished.':'No upcoming blocks.'
   return <section className={s.today} aria-label="Today's plan">
     <div className={s.next}>
-      <div className={s.label}>{proposed?'Suggested first task':item&&item.start<=now?'In progress':task?'Next work block':'Day plan'}</div>
+      <div className={s.label}>{review?'All-day event':proposed?'Suggested first task':item&&item.start<=now?'In progress':task?'Next work block':'Day plan'}</div>
       <strong>{title}</strong>
       <div className={s.sub}>
-        {first&&first!==task&&task&&<span>{timeLabel(first.start)} · {first.title}</span>}
-        {report.hold&&saved?<span>{report.hold}</span>:<span>{report.completed} of {report.kept} saved tasks done</span>}
+        {!review&&first&&first!==task&&task&&<span>{timeLabel(first.start)} · {first.title}</span>}
+        {review?<span>{review.calendar} · Decide in Planner</span>:report.hold&&saved&&title!==report.hold?<span>{report.hold}</span>:<span>{report.completed} of {report.kept} saved tasks done</span>}
         {!saved?.adaptive&&report.changes.length>0&&<span>{report.changes.length} suggestions</span>}
       </div>
     </div>
-    <button className={s.primary} onClick={go} disabled={disabled}>{saved?.adaptive?'View plan':'Review plan'}</button>
+    <button className={s.primary} onClick={go} disabled={disabled}>{review?'Review event':saved?.adaptive?'View plan':'Review plan'}</button>
   </section>
 }
 

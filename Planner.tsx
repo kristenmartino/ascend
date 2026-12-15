@@ -14,7 +14,7 @@ type Props={
   studyLinks:()=>Promise<any>
   owner:string
   data:any
-  access:(date:string,change?:{data:Snapshot['data'],expected:number})=>Promise<Snapshot|null>
+  access:(date:string,change?:{data:Snapshot['data'],expected:number,matchReminders?:boolean})=>Promise<Snapshot|null>
   openJob:(job:any)=>void
   preview:boolean
   onDirty:(dirty:boolean)=>void
@@ -134,7 +134,8 @@ export default function Planner({data,access,openJob,preview,onDirty,activity,sh
     }catch(e){fail(explain(e));return false}
     saving.current=true;setBusy(true)
     try{
-      const saved=await access(date,{data:next,expected:row?.revision??0})
+      const matchReminders=cmd.kind==='calendar'&&calendarSummary(next).events.some(e=>e.title)
+      const saved=await access(date,{data:next,expected:row?.revision??0,matchReminders})
       if(!saved)throw Error('Could not confirm this save. Reload the plan.')
       remember(['undo','calendar','log','unlog'].includes(cmd.kind)?null:day||(cmd.kind==='adaptive'?createDay(false):null))
       setRow(saved);tell(logging?(cmd.kind==='log'?'Time saved.':'Entry removed.'):describe(day,next,cmd.kind))
@@ -155,7 +156,7 @@ export default function Planner({data,access,openJob,preview,onDirty,activity,sh
     guide={<PlanGuide {...shared} data={data} now={clock(instant)} timestamp={instant.getTime()} blocked={blocked} history={history}
       dirty={panelDirty} reloadId={load} key={date+'-'+load+'-'+(row?.revision??0)}/>}
     calendar={calendarSummary(day)} timestamp={instant.getTime()}
-    decide={choice=>apply({kind:'hold',choice})}
+    decide={decision=>apply({kind:'hold',...decision})}
     updateCalendar={text=>apply({kind:'calendar',text})} draft={()=>apply({kind:'draft'})}
      today={today(instant)} now={clock(instant)}
     day={day??null} rows={day?timeline(day):[]} backlog={day?.items.filter(b=>b.start===null)??[]}
