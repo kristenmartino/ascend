@@ -164,8 +164,8 @@ test('pay lookup reads the footer beyond model context without picking benefits 
   const role={...job,description:'Build products from $10M to $100M ARR. '+'Responsibilities. '.repeat(220)+footer+' Benefits include $3,000 wellness. '+'More details. '.repeat(120)}
   const input=reviewInput({job:role,q:pay,text:'123456',request:'What is the posted salary band?',turns:[]})
   assert.equal(lookupKind(input),'pay')
-  assert.equal(input.excerpt,true)
-  assert.deepEqual(input.pay,[footer])
+  assert.equal(input.posting,role.description.trim())
+  assert.deepEqual(payPassages(input.posting),[footer])
   const result=await postingReply(input,role,null,new AbortController().signal)
   assert.equal(result.draft,'')
   assert.ok(result.feedback.includes(footer))
@@ -180,7 +180,55 @@ test('summary lookup verifies role and only sends the public URL and signal',asy
   const live={...job,description:'Base pay $120k to $140k.'}
   const result=await postingReply(input,role,async(...args)=>{assert.deepEqual(args,[job.url,signal]);return live},signal)
   assert.match(result.feedback,/\$120k/)
-  for(const read of [null,async()=>{throw Error()},async()=>({...live,title:'Wrong'}),async()=>job]){
+  for(const read of [null,async()=>{throw Error()},async()=>({...live,title:'Wrong'}),async()=>({...job,description:""})]){
     assert.match((await postingReply(input,role,read,signal)).feedback,/summary.*don’t know/)
   }
+})
+
+import {resolvePosting} from './review-ai.mjs'
+test('every review mode gets the beginning, middle and end of the verified public description',async()=>{
+  const partial={...job,descriptionKind:'summary'}
+  const description='Opening. '+'a '.repeat(2400)+'Travel once a quarter. '+'b '.repeat(2200)+'Closing.'
+  const signal=new AbortController().signal
+  const role=await resolvePosting(partial,async(...args)=>{
+    assert.deepEqual(args,[job.url,signal])
+    return {...job,description}
+  },signal)
+  assert.equal(partial.description,job.description)
+  for(const q of [essay,work,pay,undefined]){
+    const input=reviewInput({job:role,q,text:'',request:'Using the entire job posting, how often is travel required?',turns:[]})
+    assert.equal(lookupKind(input),'')
+    const model={create:async()=>({destroy(){},prompt:async body=>{
+      assert.equal(JSON.parse(body).posting,description)
+      return JSON.stringify({feedback:'Once a quarter.',draft:''})
+    }})}
+    assert.equal((await askReview(model,input,signal,()=>{})).feedback,'Once a quarter.')
+  }
+  const mismatch=await resolvePosting(partial,async()=>({...job,company:'Elsewhere',description}),signal)
+  assert.equal(mismatch.description,job.description)
+  assert.equal(mismatch.reviewUnavailable,true)
+  assert.equal(await resolvePosting(role,null,signal),role)
+})
+test('oversized review scans every section and passes the relevant original text to the editor',async()=>{
+  const description='Start. '+'alpha '.repeat(2800)+'RELOCATION required. '+'omega '.repeat(2700)+'End.'
+  const input=reviewInput({job:{...job,description},q:essay,text:'',request:'Is relocation required?',turns:[]})
+  let seen='',created=0,destroyed=0
+  const model={create:async()=>{
+    created++
+    return {contextWindow:4200,contextUsage:100,measureContextUsage:async body=>body.length,
+      destroy(){destroyed++},prompt:async body=>{
+        assert.ok(body.length<4200)
+        const data=JSON.parse(body)
+        if(data.passages){
+          seen+=data.passages.map(p=>p.text).join('')
+          return JSON.stringify({indices:data.passages.filter(p=>p.text.includes('RELOCATION')).map(p=>p.index)})
+        }
+        assert.match(data.posting,/RELOCATION required/)
+        return JSON.stringify({feedback:'Yes.',draft:''})
+      }}
+  }}
+  const result=await askReview(model,input,new AbortController().signal,()=>{})
+  assert.equal(result.sectioned,true)
+  assert.equal(seen,description)
+  assert.equal(created,destroyed)
 })
