@@ -565,7 +565,7 @@ function Role({threads,setThreads,revision,data,actor,busy,error,save,close,done
     </section>
   const footer=<>
     {section==='Apply'?<button className={s.btn} disabled={busy} onClick={()=>move('Role')}>Role details</button>:section==='Tailor' ? <>{staged&&<button className={s.btn} disabled={busy||pending} onClick={()=>commit()}>Save role</button>}<button className={s.btn} disabled={busy||pending} onClick={()=>move('Materials')}>Back to materials</button></> : section==='Submission' ?
-      <button className={s.primary} disabled={busy||pending||!confirmed||!date} onClick={()=>commit('submit')}>Record submission</button> :
+      <button className={s.primary} disabled={busy||pending||!confirmed||!date} onClick={()=>commit('submit')}>Mark as Applied</button> :
       <>
         <button className={section==='Materials'&&canApprove||canSubmit?s.btn:s.primary} disabled={busy||pending} onClick={()=>commit()}>{newMatch?'Save anyway':'Save'}</button>
         {section==='Materials' && canApprove && <button className={s.primary} disabled={busy||pending||!hasText(job)} onClick={()=>commit('approve')}>{newMatch?'Approve despite match':'Approve only'}</button>}
