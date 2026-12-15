@@ -92,10 +92,12 @@ export function usQuestion(job,q){
     .replace(/^(will|would|do) you (require|need) (.+?) (now or in the future|in the future|now|currently)$/,'$1 you $4 $2 $3')
   if(!need.test(prompt))return ''
   if(/\b(?:now|currently)\b/.test(prompt)&&/\b(?:future|ever)\b/.test(prompt))return 'sponsorUS'
-  if(/\b(?:now|currently)\b/.test(prompt)||/^do you /.test(prompt)&&!/\bfuture\b/.test(prompt))return 'sponsorNowUS'
-  return 'sponsorFutureUS'
+  if(/\b(?:now|currently)\b/.test(prompt))return 'sponsorNowUS'
+  if(/\b(?:future|ever)\b/.test(prompt))return 'sponsorFutureUS'
+  // “Do” and “will” alone do not specify a sponsorship period.
+  return 'sponsorGeneralUS'
 }
-export const workKeys=new Set(['workUS','workFreeUS','sponsorUS','sponsorNowUS','sponsorFutureUS'])
+export const workKeys=new Set(['workUS','workFreeUS','sponsorUS','sponsorGeneralUS','sponsorNowUS','sponsorFutureUS'])
 export function binaryAnswer(key,value){
   const t=normalize(value)
   if(t==='yes'||t==='no')return t==='yes'?'Yes':'No'

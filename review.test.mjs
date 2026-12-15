@@ -480,3 +480,28 @@ test('sponsorship at the end of a question retains its time period and answer sc
   }
   assert.equal(restoreAnswers({...usRole,location:'Bengaluru, IN'},form,usIndex).answers[0],'')
 })
+
+test('sponsorship without a time period never guesses from one period or conflicting facts',()=>{
+  const facts=(now,future,both)=>new Map([
+    ['common:sponsorNowUS',{value:now}],['common:sponsorFutureUS',{value:future}],['common:sponsorUS',{value:both}]
+  ].filter(([,entry])=>entry.value))
+  const current='Do you currently require sponsorship?',later='Will you require sponsorship in the future?'
+  const mixed=facts('No','Yes')
+  for(const label of ['Do you require sponsorship?','Do you require visa sponsorship?','Will you require visa sponsorship?']){
+    for(const book of [mixed,facts('Yes','No'),facts('No'),facts(null,'No'),facts('No','Yes','No'),facts('No','No','Yes')])
+      assert.equal(matchWork(label,usRole,['Yes','No'],book),'',label)
+    assert.equal(matchWork(label,usRole,['Yes','No'],facts('No','No')),'No')
+    assert.equal(matchWork(label,usRole,['YES','NO'],facts(null,null,'No')),'NO')
+    assert.equal(matchWork(label,{...usRole,location:'Canada'}),'')
+  }
+  assert.equal(matchWork(current,usRole,['Yes','No'],mixed),'No')
+  assert.equal(matchWork(later,usRole,['Yes','No'],mixed),'Yes')
+  const general='Do you require visa sponsorship?'
+  const form={...blank,questions:[{...work,label:general}],answers:['No']}
+  const book=answerIndex(withAnswers({},collectAnswers([{job:usRole,check:form}],new Map())))
+  assert.equal(matchWork(general,usRole,['Yes','No'],book),'No')
+  for(const label of [current,later,'Will you now or in the future require sponsorship?'])
+    assert.equal(matchWork(label,usRole,['Yes','No'],book),'')
+  const old=new Map([['common:sponsorNowUS',{value:'No',label:general}]])
+  assert.equal(matchWork(current,usRole,['Yes','No'],old),'')
+})
