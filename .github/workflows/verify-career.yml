@@ -1,0 +1,26 @@
+name: Check career workspace
+on:
+  push:
+    branches: [private-network-and-applications]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      NEXT_PUBLIC_SUPABASE_URL: https://ascend-test.invalid
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: example-only
+      VERCEL_ENV: preview
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: node --test career.test.mjs
+      - run: npm run build
+      - run: npm test
