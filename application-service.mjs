@@ -1,3 +1,4 @@
+import {workspacePaused,pauseMessage} from './submission-pause.mjs'
 import {reserve,finish} from './delivery.mjs'
 
 // Compare-and-swap before opening the employer page. Only reconciliation of
@@ -5,6 +6,7 @@ import {reserve,finish} from './delivery.mjs'
 export async function deliver(store,input,actor,send){
   const row=await store.read()
   if(!row||!Number.isInteger(input.revision)||row.revision!==input.revision)return {status:409}
+  if(workspacePaused(row.data))return {status:423,error:pauseMessage}
   let reserved
   try{reserved=reserve(row.data,input,actor)}catch(e){return {status:422,error:e.message}}
   if(!await store.write(row.revision,reserved.data))return {status:409}
@@ -16,19 +18,30 @@ export async function deliver(store,input,actor,send){
     same(job,before,[...fields,'description','descriptionKind','appliedOn','submittedAt'])&&
     same(job.versions?.at(-1),before.versions.at(-1),[...fields,'number','approvedAt','approvedBy','submittedAt'])&&
     same(job.dispatch,run,['id','state','url','version','at','email','by'])
+  let stoppedBeforeSubmit=false
   const guard=async()=>{
     const current=await store.read()
     const job=current?.data.jobs.find(j=>j.id===input.id)
+    if(current?.data&&workspacePaused(current.data)){
+      stoppedBeforeSubmit=true
+      throw Error(pauseMessage)
+    }
     if(!unchanged(job)||Date.now()-Date.parse(run.at)>70000)throw Error('Application changed')
   }
   let outcome
   try{outcome=await send({target:reserved.target,docs:reserved.docs},guard)}
   catch{outcome={reason:'uncertain'}}
+  // The guard runs before the click. Never discard a confirmed outcome
+  // just because someone paused while the receipt was in flight.
+  if(stoppedBeforeSubmit&&outcome.reason!=='confirmed')outcome={reason:'paused'}
   for(let attempt=0;attempt<3;attempt++){
     const fresh=await store.read()
     if(!unchanged(fresh?.data.jobs.find(j=>j.id===input.id)))return {status:409}
     const data=finish(fresh.data,run,outcome)
-    if(await store.write(fresh.revision,data))return {status:200,reason:outcome.reason}
+    if(await store.write(fresh.revision,data)){
+      if(outcome.reason==='paused')return {status:423,error:pauseMessage}
+      return {status:200,reason:outcome.reason}
+    }
   }
   return {status:409}
 }

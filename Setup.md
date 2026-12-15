@@ -22,6 +22,10 @@ Only new roles are preselected. Review holds and possible matches manually. Exac
 
 ## Daily applications
 
+**Workspace settings → Pause automated submissions** applies to both members. The server blocks new single and batch sends. You can still prepare materials, check questions, save answers, approve without sending, download files and record completed applications. A request already past its final check may finish. Check for a receipt before trying again.
+
+The release hold in `submission-pause.mjs` locks this switch on until #42, #43 and #44 have been integrated and verified together. Keep the server check in place when integrating receipt recovery. After verification, release the hold in a reviewed deployment. Only an explicit `automatedSubmissionsPaused: false` in the shared pipeline enables sending. Missing or invalid values keep it paused. To resume, turn the switch off, save settings and confirm. This never sends a saved application or restarts a batch.
+
 From Today, choose Daily applications, or open Review. The suggested count divides the remaining weekly minimum by the weekdays left, up to 20 roles per set. Weekends are optional. Choose roles lets you swap jobs from the current pipeline. Prior approvals and drafts come first, then priority, browser support and score. A new set replaces the day's selection, keeping all previous drafts in the pipeline.
 
 Choose the private profile in this tab and click Prepare. Ascend checks supported public links for missing or summarized postings, matches profile evidence and builds a résumé and cover letter per new role. The workspace stores the resulting drafts, sources, review notes and set. The profile file stays in this tab. Preparation runs on request. Existing drafts and approvals stay intact. It does not search for new openings or send applications.

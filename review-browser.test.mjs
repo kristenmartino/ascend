@@ -4,6 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {launchBrowser} from './employer-browser.mjs'
+import {submissionHold} from './submission-pause.mjs'
 import {workspace,blankJob,saveJob,today} from './workflow.mjs'
 
 test('review, edit, save, reopen, and stage an AI revision without applying',{skip:process.env.ASCEND_REVIEW_TEST!=='1'},async()=>{
@@ -78,6 +79,17 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
       await p.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='Ask'&&!b.disabled).click())
     }
     await open()
+    await click('View settings')
+    const pause=await p.waitForSelector('dialog[open] input[role=switch]')
+    assert.deepEqual(await pause.evaluate(e=>[e.checked,e.disabled]),[true,submissionHold])
+    await p.click('dialog button[aria-label="Close dialog"]')
+    assert.equal(await p.$eval('article input[type=checkbox]',el=>el.disabled),true)
+    assert.equal(await p.evaluate(()=>document.body.innerText.includes('Select all ready')),false)
+    await click('Review Application')
+    await p.waitForFunction(()=>document.querySelector('dialog[open]')?.innerText.includes('Already applied? Mark as Applied'))
+    assert.match(await p.$eval('dialog',e=>e.innerText),/Automated submissions are paused/)
+    assert.equal(await p.evaluate(()=>[...document.querySelectorAll('button')].some(e=>/^(Apply now|Approve & apply)/.test(e.textContent.trim()))),false)
+    await p.click('dialog button[aria-label="Close dialog"]')
     const before=await value(answer)
     await click('Ask AI')
     await ask('Make it shorter')

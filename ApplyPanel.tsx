@@ -1,3 +1,4 @@
+import {submissionsPaused,pauseMessage} from './submission-pause.mjs'
 import {SavedAnswers} from './SavedAnswers'
 import {Questions} from './Questions'
 import {needsScreen,recoverable} from './screening.mjs'
@@ -10,6 +11,7 @@ import s from './Workspace.module.css'
 
 export default function ApplyPanel({readPosting,job,profile,data,busy,dirty,applyNow,checkForm,move,done,save,actor}:any){
   const run=job.dispatch
+  const paused=submissionsPaused(data)
   const locked=lockedRun(job)
   const direct=destination(job)
   const [email,change]=useState(()=>(locked&&run?.email)||data.applicationEmail||emailIn(profile?.contact)||emailIn(job.resume))
@@ -39,7 +41,7 @@ export default function ApplyPanel({readPosting,job,profile,data,busy,dirty,appl
     }catch{warn('Check for unsupported characters or an unusually long document before exporting.')}
   }
   async function start(){
-    if(forms.reading||running.current||!applyNow||!docs||busy||dirty||locked||!target)return
+    if(paused||forms.reading||running.current||!applyNow||!docs||busy||dirty||locked||!target)return
     running.current=true;wait(true);warn('')
     try{
       const reason=await applyNow(row?.input||{id:job.id,version:docs.version,email:docs.email,destination:target.url,intent:'apply-now'})
@@ -79,7 +81,8 @@ export default function ApplyPanel({readPosting,job,profile,data,busy,dirty,appl
     </>}
     {dirty&&<p className={s.caution}>Save your edits and reopen the role before applying.</p>}
     {error&&<p className={s.caution} role="alert">{error}</p>}
-    {target&&!locked&&<div className={s.posting}>
+    {paused&&applyNow&&<p className={s.notice}>{pauseMessage} You can download your files and record an application you completed on the employer’s site.</p>}
+    {target&&!locked&&!paused&&<div className={s.posting}>
       <b>Submit this application</b>
       <p>Apply now authorizes one submission to {job.company}. Ascend opens a browser on its server and sends your contact details, any confirmed answers and résumé{target.letter?' and approved letter':target.provider==='greenhouse'&&job.coverLetter?' plus the approved letter if the form accepts it':''}. It remembers this email for future applications.</p>
       <p>Extra required questions or personal verification can require a manual finish.</p>
