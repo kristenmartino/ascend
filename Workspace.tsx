@@ -50,13 +50,13 @@ const pageSize = 20
 const filters = {q:'', stage:'', source:'', track:'', sort:'Priority'}
 const tabNames = ['Today','Pipeline','Review']
 
-export default function Workspace({data,actor,preview,busy,error,save,refresh,lock,readPosting,applyNow,planAccess,applySelected}:any) {
-  const tabs = planAccess ? ['Today','Planner','Pipeline','Review'] : tabNames
+export default function Workspace({data,actor,preview,busy,error,save,refresh,lock,readPosting,applyNow,planAccess,studyLinks,planHistory,owner,applySelected}:any) {
+  const tabs = planAccess ? ['Today','Planner','Activity','Pipeline','Review'] : tabNames
   const [preparing,prepare]=useState(false)
   const lockedUI=busy||preparing
   const [profile,setProfile]=useState<any>(null)
   const [page, pageTo] = useState(0)
-  const [view, setView] = useState('Today')
+  const [view, setView] = useState(()=>planAccess && typeof window!=='undefined' && window.location.hash==='#activity'?'Activity':'Today')
   const [plannerDirty, setPlannerDirty] = useState(false)
   const leavePlanner = () => !plannerDirty || window.confirm('Discard unsaved planner edits?')
   useEffect(()=>{
@@ -74,7 +74,8 @@ export default function Workspace({data,actor,preview,busy,error,save,refresh,lo
   const change = (patch) => { update(f=>({...f,...patch})); pageTo(0) }
   function go(next, patch={}) {
     if(lockedUI)return
-    if(view==='Planner' && next!==view && !leavePlanner())return
+    if(['Planner','Activity'].includes(view)&&next!==view&&!leavePlanner())return
+    if(next==='Activity'||window.location.hash==='#activity')window.history.replaceState(null,'',window.location.pathname+window.location.search+(next==='Activity'?'#activity':''))
     setView(next)
     update({...filters, sort: next === 'Pipeline' ? 'Latest' : 'Priority', ...patch})
     pageTo(0)
@@ -158,9 +159,10 @@ export default function Workspace({data,actor,preview,busy,error,save,refresh,lo
     </header>
     <main className={s.frame}>
       {preview && <div className={s.preview}>Local preview · Fictional data only. Changes stay in this browser.</div>}
-      {view==='Planner' && planAccess ? <>
+      {(view==='Planner'||view==='Activity') && planAccess ? <>
         {error && !modal && <div className={s.error} role="alert">{error}</div>}
-        <Planner onDirty={setPlannerDirty} data={data} access={planAccess} openJob={open} preview={preview}/>
+        <Planner activity={view==='Activity'} showActivity={(show:boolean)=>go(show?'Activity':'Planner')}
+          history={planHistory} studyLinks={studyLinks} owner={owner} onDirty={setPlannerDirty} data={data} access={planAccess} openJob={open} preview={preview}/>
       </> : <>
       <div className={s.heading}>
         <div>

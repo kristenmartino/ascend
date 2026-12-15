@@ -3,7 +3,7 @@ import s from './PlanPanel.module.css'
 
 type Item = {
   id: string, title: string, minutes: number, start: number | null,
-  type: 'task' | 'calendar' | 'fixed' | 'routine' | 'open', done: boolean, jobId?: string
+  type: 'task' | 'calendar' | 'fixed' | 'routine' | 'open', done: boolean, jobId?: string, resource?:string
 }
 type Job = {id: string, title: string, minutes: number}
 const start = 9 * 60, finish = 18 * 60, gymStart = 15 * 60 + 15
@@ -129,6 +129,8 @@ export default function PlanPanel(props:any) {
     const removable=!past && !r.done && (r.type==='task'||r.type==='fixed') &&
       (unscheduled || r.start===null || !current || r.start>=now)
     return <>
+      {r.resource && props.renderResource(r.resource)}
+      {r.type==='task'&&date<=today&&<button className={s.link} disabled={readOnly} onClick={()=>props.edit({task:r})}>Log time</button>}
       {r.jobId && <button className={s.link} type="button" disabled={busy} onClick={()=>openJob(r.jobId)} aria-label={'Open role for '+r.title}>Role <Icon name="out" size={13}/></button>}
       {current && r.type==='task' && <button className={s.tool} type="button" disabled={readOnly} aria-label={'Mark '+r.title+(r.done?' incomplete':' done')}
         title={r.done?'Mark incomplete':'Mark done'} aria-pressed={r.done} onClick={()=>toggleDone(r.id)}><Icon name="check"/></button>}
@@ -154,6 +156,7 @@ export default function PlanPanel(props:any) {
     {error && <div ref={alert} className={s.error} role="alert">{error}</div>}
     {notice && !error && <div className={s.notice} role="status">{notice}</div>}
     {props.syncWarning && <p className={s.error} role="status">{props.syncWarning}</p>}
+    {props.tools}
     {day && <div className={s.calendar}>
       <div>
         <strong>{calendar?'3 calendars checked · '+checked:'No calendar snapshot'}</strong>

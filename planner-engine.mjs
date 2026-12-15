@@ -1,3 +1,4 @@
+import {changeLog,checkActivities} from './activity-model.mjs'
 import { isSubmitted, scoreJob } from './workflow.mjs'
 
 import { lockedRun } from './delivery.mjs'
@@ -64,6 +65,7 @@ export function checkDay(day){
   const expected=createDay(day.gym).items
   if(day.items.filter(b=>b.type==='routine').length!==expected.length||
     expected.some(r=>!day.items.some(b=>b.type==='routine'&&b.id===r.id&&b.start===r.start&&b.minutes===r.minutes)))invalid()
+  checkActivities(day)
   timeline(day)
   return day
 }
@@ -116,7 +118,7 @@ function addAnchor(day,b,now,away=false){
     if(old.start<now){
       // Preserve elapsed work and requeue only the remaining minutes.
       const elapsed=now-old.start
-      day.items.push({...block(newId(),old.title,old.start,elapsed,'task'),done:true})
+      day.items.push({...old,id:newId(),jobId:undefined,minutes:elapsed,done:true})
       old.minutes-=elapsed
     }
     old.start=null
@@ -128,6 +130,15 @@ export function changeDay(existing,cmd,now){
   const day=structuredClone(checkDay(existing))
   const item=day.items.find(b=>b.id===cmd.id)
   switch(cmd.kind){
+    case 'log':
+    case 'unlog': {
+      changeLog(day,cmd)
+      if(cmd.kind==='log'&&cmd.complete&&cmd.entry.taskId){
+        const task=day.items.find(t=>t.id===cmd.entry.taskId&&t.type==='task')
+        if(task&&!task.done)return changeDay(day,{kind:'toggle',id:task.id},now)
+      }
+      return checkDay(day)
+    }
     case 'calendar': {
       const incoming=calendarSnapshot(cmd.input,cmd.date)
       if(day.calendar&&Date.parse(day.calendar.checkedAt)>=Date.parse(incoming.checkedAt))throw Error('This calendar check is already saved or a newer check exists.')
@@ -146,6 +157,8 @@ export function changeDay(existing,cmd,now){
       if(!validDuration(minutes))throw Error('Enter a duration between 1 and 540 minutes.')
       if(day.items.length>=200)throw Error('This day is full. Choose another date.')
       const b=block(newId(),title.trim(),kind==='fixed'?start:null,minutes,kind)
+      if(kind==='task'&&cmd.area)b.area=cmd.area
+      if(kind==='task'&&cmd.resource)b.resource=cmd.resource
       if(jobId){
         if(day.items.some(t=>t.jobId===jobId))throw Error('This job is already in this plan.')
         b.jobId=jobId

@@ -7,3 +7,5 @@ next-env.d.ts
 *Profile*.json
 *profile*.json
 *.env
+/pages/api/study.ts
+/pages/activity-sample.tsx

@@ -1,10 +1,16 @@
 import {useEffect,useMemo,useRef,useState} from 'react'
 import {today} from './workflow.mjs'
 import {calendarSummary,draftWork,changeDay,clock,createDay,suggestions,timeline,validDate} from './planner-engine.mjs'
+import Activity,{EntryForm,PlannerActivity,ResourceLink} from './Activity'
 import PlanPanel from './PlanPanel'
 
 type Snapshot={plan_date:string,revision:number,data:ReturnType<typeof createDay>}
 type Props={
+  activity:boolean
+  showActivity:(show:boolean)=>void
+  history:(dates:string[])=>Promise<any>
+  studyLinks:()=>Promise<any>
+  owner:string
   data:any
   access:(date:string,change?:{data:Snapshot['data'],expected:number})=>Promise<Snapshot|null>
   openJob:(job:any)=>void
@@ -24,7 +30,17 @@ function describe(before,after,command){
     moved.length>1&&('Also moved '+(moved.length-1)+' more.'),
     pending.length>0&&(pending.length+' waiting for open time.')].filter(Boolean).join(' ')
 }
-export default function Planner({data,access,openJob,preview,onDirty}:Props){
+export default function Planner({data,access,openJob,preview,onDirty,activity,showActivity,history,studyLinks,owner}:Props){
+  const [mode,setMode]=useState('Week')
+  const [modal,edit]=useState<any>(null)
+  const [links,setLinks]=useState<any>(null)
+  const [panelDirty,mark]=useState(false)
+  const linkReader=useRef(studyLinks)
+  useEffect(()=>{
+    let alive=true
+    linkReader.current().then(value=>{if(alive)setLinks(value)}).catch(()=>{if(alive)setLinks({})})
+    return ()=>{alive=false}
+  },[])
   const [instant,tick]=useState(()=>new Date())
   const [date,setDate]=useState(()=>today())
   const [load,reload]=useState(0)
@@ -37,7 +53,9 @@ export default function Planner({data,access,openJob,preview,onDirty}:Props){
   const [blocked,block]=useState(false)
   const saving=useRef(false)
   const editing=useRef(false)
-  const updateDirty=useRef((value:boolean)=>{editing.current=value;onDirty(value)})
+  editing.current=panelDirty||!!modal||busy
+  useEffect(()=>{onDirty(panelDirty||!!modal||busy)},[panelDirty,modal,busy,onDirty])
+  useEffect(()=>()=>onDirty(false),[onDirty])
   const version=useRef(0)
   version.current=row?.revision??0
   const [syncWarning,setSyncWarning]=useState('')
@@ -90,7 +108,9 @@ export default function Planner({data,access,openJob,preview,onDirty}:Props){
     if(saving.current||!ready||blocked)return false
     const at=new Date()
     const current=today(at)
-    if(date<current||cmd.kind==='toggle'&&date!==current){
+    const logging=['log','unlog'].includes(cmd.kind)
+    if(logging&&date>current){fail('Log time on or after the day you do the work.');return false}
+    if(date<current&&!logging||cmd.kind==='toggle'&&date!==current||cmd.complete&&date!==current){
       fail('Only today’s tasks can be marked done. Past dates are read-only.')
       return false
     }
@@ -99,6 +119,7 @@ export default function Planner({data,access,openJob,preview,onDirty}:Props){
     try{
       if(cmd.kind==='undo'&&prior)next=prior
       else if(cmd.kind==='create'&&!day)next=createDay(cmd.gym)
+      else if(!day&&(cmd.kind==='log'||cmd.kind==='task'))next=changeDay(createDay(false),cmd,date===current?clock(at):0)
       else if(day&&cmd.kind==='draft')next=draftWork(day,data,date,date===current?clock(at):0)
       else if(day&&cmd.kind==='calendar'){
         let input
@@ -112,8 +133,8 @@ export default function Planner({data,access,openJob,preview,onDirty}:Props){
     try{
       const saved=await access(date,{data:next,expected:row?.revision??0})
       if(!saved)throw Error('Could not confirm this save. Reload the plan.')
-      remember(['undo','calendar'].includes(cmd.kind)?null:day||null)
-      setRow(saved);tell(describe(day,next,cmd.kind))
+      remember(['undo','calendar','log','unlog'].includes(cmd.kind)?null:day||null)
+      setRow(saved);tell(logging?(cmd.kind==='log'?'Time saved.':'Entry removed.'):describe(day,next,cmd.kind))
       return true
     }catch(e){
       fail(explain(e));block(true)
@@ -121,8 +142,13 @@ export default function Planner({data,access,openJob,preview,onDirty}:Props){
     }finally{saving.current=false;setBusy(false)}
   }
   if(!ready)return <p role="status" style={{paddingTop:32}}>Loading private plan…</p>
-  return <PlanPanel key={date+'-'+load}
-    {...{date,choose,busy,error,notice,preview,blocked,syncWarning}} onDirty={updateDirty.current}
+  const shared={mode,setMode,date,today:today(instant),day,edit,links,preview,open:showActivity,busy:busy||blocked,apply}
+  const resource=(id:string)=><ResourceLink id={id} links={links} preview={preview}/>
+  return <>
+    {modal&&<EntryForm {...shared} spec={modal} owner={owner} error={error} saving={busy} dismiss={()=>{fail('');edit(null)}}/>}
+    {activity?<Activity {...shared} revision={row?.revision||0} history={history} choose={choose} error={error||syncWarning} notice={notice} refresh={()=>reload(n=>n+1)}/>:
+    <PlanPanel key={date+'-'+load}
+    {...{date,choose,busy,error,notice,preview,blocked,syncWarning}} onDirty={mark} renderResource={resource} edit={edit} tools={<PlannerActivity {...shared}/>}
     calendar={calendarSummary(day)} timestamp={instant.getTime()}
     decide={choice=>apply({kind:'hold',choice})}
     updateCalendar={text=>apply({kind:'calendar',text})} draft={()=>apply({kind:'draft'})}
@@ -146,5 +172,6 @@ export default function Planner({data,access,openJob,preview,onDirty}:Props){
       if(job)openJob(job)
       else fail('This role is unavailable. Refresh the workspace to check the pipeline.')
     }}
-  />
+  />}
+  </>
 }
