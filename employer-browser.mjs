@@ -26,6 +26,11 @@ export function inspectForm(meta,values=null,verify=false){
   const norm=s=>String(s||'').toLowerCase().replace(/\bsr\.?\b/g,'senior').replace(/[^a-z0-9]+/g,' ').trim()
   const clean=u=>{const x=new URL(u,location.href);return x.origin+x.pathname.replace(/\/$/,'')}
   const visible=el=>!!el&&el.getClientRects().length>0&&getComputedStyle(el).visibility!=='hidden'
+  const pageText=document.body?.innerText||''
+  if(/you(?: have|.ve)? already (?:applied|submitted)/i.test(pageText))return {reason:'prior'}
+  if(/application (?:is )?closed|no longer accepting applications|job (?:has been |is )(?:closed|expired|filled)/i.test(pageText))return {reason:'closed'}
+  if(/(?:sign in|log in|login|create an account) to apply/i.test(pageText)||visible(document.querySelector('input[type=password]')))return {reason:'login'}
+  if(/verify (?:you are|you're) human|complete the captcha|security verification/i.test(pageText))return {reason:'verification'}
   if(clean(location.href)!==clean(meta.url))return {reason:'changed'}
   const brook=meta.provider==='brooksource',lever=meta.provider==='lever'
   const form=document.querySelector(brook?'form#gform_8':'form#application-form')
@@ -37,17 +42,24 @@ export function inspectForm(meta,values=null,verify=false){
     if(!heading||norm(heading.innerText)!==norm(meta.title))return {reason:'changed',liveTitle:heading?.innerText?.trim().slice(0,300)}
   }
   const text=form.innerText
-  if(/already applied|already submitted|application (is )?closed|no longer accepting/i.test(text))return {reason:'changed'}
-  if(/verify (you are|you're) human|sign in to apply|complete the captcha|security verification/i.test(text)||
-    [...form.querySelectorAll('iframe[title*="challenge" i],iframe[title*="captcha" i]')].some(el=>visible(el)&&el.clientHeight>64))return {reason:'verification'}
+  if(/already (?:applied|submitted)/i.test(text))return {reason:'prior'}
+  if(/no longer accepting/i.test(text))return {reason:'closed'}
+  if(/by (?:clicking|applying|submitting).{0,100}(?:agree|accept|consent|authorize)/i.test(pageText.replace(/\s+/g,' ')))return {reason:'consent'}
+  if([...form.querySelectorAll('iframe[title*="challenge" i],iframe[title*="captcha" i]')].some(el=>visible(el)&&el.clientHeight>64))return {reason:'verification'}
   const fields=brook?{first:'#input_8_1_3',last:'#input_8_1_6',email:'#input_8_2',phone:'#input_8_3'}:
     lever?{name:'input[name="name"]',email:'input[name="email"]',phone:'input[name="phone"]'}:
     {first:'#first_name',last:'#last_name',email:'#email',phone:'#phone'}
   const resume=form.querySelector(brook?'#input_8_5':lever?'input[type="file"][name="resume"]':'input#resume')
   const cover=!brook&&!lever?form.querySelector('input#cover_letter[type=file]'):null
   const submit=form.querySelector(brook?'#gform_submit_button_8':lever?'#btn-submit':'button[type="submit"]')
-  if(!submit||!visible(submit)||!/^submit (your )?application$/i.test(submit.innerText.trim())||
-     submit.hasAttribute('formaction')||submit.form!==form)return {reason:'changed'}
+  // Native inputs render their value. Never treat a text field or an
+  // override of the reviewed form action as a submit control.
+  if(!submit||!visible(submit)||submit.form!==form||submit.hasAttribute('formaction'))return {reason:'changed'}
+  const native=submit instanceof HTMLInputElement
+  if(native&&(!lever||submit.type!=='submit'||form.method!=='post'||form.action!==meta.url||
+    form.noValidate||form.target||['formmethod','formtarget','formenctype','formnovalidate'].some(a=>submit.hasAttribute(a))))return {reason:'changed'}
+  const caption=native?submit.value:submit.innerText
+  if(!/^submit (your )?application$/i.test(caption.trim()))return {reason:'changed'}
   if(!resume||resume.type!=='file'||resume.disabled||resume.form!==form)return {reason:'changed'}
   if(brook&&form.querySelector('#input_8_4')?.value!=='Yes')return {reason:'questions'}
   const known=new Set([resume,cover,brook&&form.querySelector('#input_8_4')])
@@ -61,7 +73,7 @@ export function inspectForm(meta,values=null,verify=false){
     (el.required||el.getAttribute('aria-required')==='true'||(visible(el)&&[...(el.labels||[])].some(x=>/\*\s*$/.test(x.innerText))))))return {reason:'questions'}
   if([...form.querySelectorAll('input[type=checkbox]:checked,input[type=radio]:checked')].some(el=>visible(el)&&
     !(meta.screened&&['radio','checkbox'].includes(el.type)&&meta.radioNames?.includes(el.name))))return {reason:'questions'}
-  if(cover?.required&&!meta.withLetter)return {reason:'questions'}
+  if(cover?.required&&!meta.withLetter)return {reason:'letter'}
   const letter=!!(meta.withLetter&&cover&&!cover.disabled)
   if(!values)return {letter}
   const contact=[]
@@ -130,12 +142,6 @@ export async function drive(page,meta,docs,beforeSubmit,guard=async()=>{}){
   const filled=await inspect(values,false)
   if(filled.reason||filled.letter!==check.letter)return {reason:filled.reason||'changed'}
   await wait(750)
-  let accepted=false
-  page.on('response',response=>{
-    const r=response.request()
-    if(r.method()==='POST'&&response.status()>=200&&response.status()<400&&
-      new URL(response.url()).origin===new URL(meta.url).origin)accepted=true
-  })
   if(answers){
     await guard()
     if(!await checkDropdowns(page,answers))return {reason:'questions'}
@@ -143,6 +149,15 @@ export async function drive(page,meta,docs,beforeSubmit,guard=async()=>{}){
     if(!verified?.ok)return {reason:verified?.reason||'questions'}
   }
   await beforeSubmit()
+  // Ignore uploads and other requests that started during preparation.
+  const pending=new Set()
+  let accepted=false
+  page.on('request',r=>{
+    if(r.method()==='POST'&&new URL(r.url()).origin===new URL(meta.url).origin)pending.add(r)
+  })
+  page.on('response',response=>{
+    if(pending.delete(response.request())&&response.status()>=200&&response.status()<400)accepted=true
+  })
   const click=await inspect(values,true)
   if(click.reason)return click
   for(let n=0;n<22;n++){
@@ -191,8 +206,15 @@ async function runDirect(target,job,docs,guard){
       void (allowed?req.continue():req.abort()).catch(()=>{})
     })
     const response=await page.goto(target.url,{waitUntil:'domcontentloaded',timeout:14000})
+    if(response?.status()===410)return {reason:'closed'}
+    if(response?.status()===401)return {reason:'login'}
     if(!response?.ok())return {reason:'unavailable'}
-    await page.waitForSelector(target.provider==='brooksource'?'#gform_8':'#application-form',{timeout:4500})
+    const found=await page.waitForSelector(target.provider==='brooksource'?'#gform_8':'#application-form',{timeout:4500}).catch(()=>null)
+    if(!found){
+      // Login or challenge pages may never render an application form.
+      const stop=await page.evaluate(inspectForm,{provider:target.provider,url:target.url,title:job.title})
+      return {reason:['login','verification','prior','closed'].includes(stop.reason)?stop.reason:'unavailable'}
+    }
     if(target.provider==='greenhouse'){
       await page.waitForFunction(()=>document.readyState==='complete',{timeout:4000}).catch(()=>{})
     }
