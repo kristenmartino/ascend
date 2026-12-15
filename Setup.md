@@ -42,6 +42,8 @@ Open Ask AI beside a question, résumé, cover letter or saved application text.
 
 A compatible browser runs the model on the device. The first request can require a model download. When unavailable, use the matching examples and manual editor. The assistant receives a posting excerpt, the current passage, up to four relevant examples and recent turns for this field. Chats stay in memory and are discarded when the panel closes. Pay and eligibility prompts are explanation-only. Personal and blocked fields stay on the employer site.
 
+For a network-isolated UI check, build locally with NEXT_PUBLIC_SUPABASE_URL=https://ascend-test.invalid and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=fixture, then run `ASCEND_REVIEW_TEST=1 node --test review-browser.test.mjs`. Use a separate build directory from the live workspace. The browser intercepts requests and uses fictional answers and a mock model.
+
 ### Answer drafts
 
 Use Answer profile in Review to load a career profile before or after checking the forms. When no matching file is connected, Ascend uses the role’s own résumé. During a form check it can suggest a phone country, city, LinkedIn link and written examples. An optional screeningDrafts list in the private profile matches the employer, normalized posting URL, full question, source IDs and any applicable menu choice. Keep that file out of version control.
