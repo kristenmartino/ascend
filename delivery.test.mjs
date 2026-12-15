@@ -283,3 +283,43 @@ test('delayed durable confirmation wins over a stale non-delivery choice',async(
   assert.equal(store.log.events.length,2)
   assert.equal(sends,1)
 })
+
+test('one monotonic budget includes authentication, reservation, final check, receipt and storage',async()=>{
+  const {requestBudget}=await import('./delivery-budget.mjs')
+  for(const stage of ['auth','reservation','last-check','receipt','storage']){
+    let elapsed=0,sends=0
+    const budget=requestBudget(()=>elapsed)
+    const store=memory(),insert=store.log.insert
+    if(stage==='auth')elapsed=46000
+    store.log.insert=async event=>{
+      if(stage==='reservation')elapsed=47000
+      if(stage==='storage'&&event.kind==='result'){
+        elapsed=88000
+        budget.timeout(4000)
+      }
+      return insert(event)
+    }
+    const attempt=deliver(store,input,actor,async(_,guard)=>{
+      elapsed=44000
+      await guard()
+      if(stage==='last-check')elapsed+=2000
+      await guard()
+      sends++
+      elapsed+=12000
+      assert.equal(budget.canSend(),false)
+      assert.equal(budget.canObserve(),true)
+      return {reason:'confirmed'}
+    },budget)
+    if(stage==='storage'){
+      await assert.rejects(attempt,/Receipt storage unavailable/)
+      assert.throws(()=>budget.timeout(4000))
+      const held=await store.read()
+      assert.ok(lockedRun(held.data.jobs[0]))
+      assert.equal(store.log.events.length,1)
+    }else{
+      await attempt
+      assert.equal(weekCount((await store.read()).data.jobs),stage==='receipt'?1:0)
+    }
+    assert.equal(sends,['receipt','storage'].includes(stage)?1:0)
+  }
+})
