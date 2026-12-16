@@ -5,6 +5,9 @@ import {opportunities,orderRows} from './table-order.mjs'
 import CareerHub,{useCareer,Coach} from './CareerHub'
 import ReviewAI from './ReviewAI'
 import DailyQueue,{SingleDelivery} from './DailyQueue'
+import JobLinks,{LinkPreferences,FitExplanation} from './JobLinks'
+import {defaultCriteria} from './link-fit.mjs'
+import {updateCriteria,withFit} from './job-links.mjs'
 import Planner from './Planner'
 import {TodayGuide} from './PlanGuide'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -84,6 +87,7 @@ export default function Workspace({data,careerAccess,actor,preview,busy,error,sa
     return ()=>window.removeEventListener('beforeunload',warn)
   },[plannerDirty])
   const [filter, update] = useState(filters)
+  const [queueLinks,focusLinks]=useState<string[]>([])
   const [modal, setModal] = useState('')
   const [role, setRole] = useState<any>(null)
   const [revision,stageRevision]=useState<any>(null)
@@ -99,6 +103,7 @@ export default function Workspace({data,careerAccess,actor,preview,busy,error,sa
     if(['Planner','Activity'].includes(view)&&next!==view&&!leavePlanner())return
     if(careerAccess||['Planner','Activity'].includes(next)||['#activity','#planner'].includes(window.location.hash))
       window.history.replaceState(null,'',window.location.pathname+window.location.search+(next==='Today'?'':'#'+next.toLowerCase()))
+    focusLinks([])
     setView(next)
     focusOn(null)
     update({...filters, sort: next === 'Pipeline' ? 'Latest' : 'Priority', ...patch})
@@ -210,7 +215,8 @@ export default function Workspace({data,careerAccess,actor,preview,busy,error,sa
           {view==='Review'&&careerAccess&&<button className={s.btn} disabled={lockedUI} onClick={()=>go('Archive')}>Submitted archive</button>}
           {view==='Today'&&<button className={s.btn} onClick={()=>go('Review')} disabled={lockedUI}>Daily applications <Icon name="arrow"/></button>}
           <button className={s.btn} onClick={()=>setModal('import')} disabled={lockedUI}><Icon name="upload"/>Import</button>
-          <button className={s.primary} onClick={()=>open()} disabled={lockedUI}><Icon name="plus"/>Add role</button>
+          <button className={s.btn} onClick={()=>open()} disabled={lockedUI}>Add role</button>
+          <button className={s.primary} onClick={()=>setModal('links')} disabled={lockedUI}><Icon name="plus"/>Add job links</button>
         </div>
       </div>
       {error && !modal && <div className={s.error} role="alert">{error}</div>}
@@ -228,7 +234,7 @@ export default function Workspace({data,careerAccess,actor,preview,busy,error,sa
       </section>}
       {view==='Today'&&planAccess&&<TodayGuide data={data} day={day} history={planHistory} disabled={lockedUI} go={()=>go('Planner')}/>}
       {view==='Today'&&careerAccess&&<Coach {...{hub,day,toHub}}/>}
-      {view==='Review' && <DailyQueue key={day} {...{threads,setThreads,data,actor,profile,setProfile,day,save,open,readPosting,applySelected,checkForm,busy,prepare}}/>}
+      {view==='Review' && <DailyQueue key={day} linkIds={queueLinks} {...{threads,setThreads,data,actor,profile,setProfile,day,save,open,readPosting,applySelected,checkForm,busy,prepare}}/>}
       {(view!=='Review'||counts.review>0)&&<section ref={shell} inert={view==='Review'&&lockedUI} tabIndex={-1} className={s.list} aria-label="Opportunities">
         <div className={s.listTop}>
           <h2>{view==='Today'?'Action queue':view==='Review'?'All drafts':'Roles'} <span>{number(list.length)}</span></h2>
@@ -297,13 +303,15 @@ export default function Workspace({data,careerAccess,actor,preview,busy,error,sa
       </>}
       <div role="status" className={(message||busy)&&!modal?s.toast:''}>{!modal&&(busy?'Updating workspace…':message)}</div>
     </main>
-    {modal==='settings' && <Settings {...props} preview={preview}/>}
+    {modal==='settings' && <Settings {...props} preview={preview} profile={profile}/>}
+    {modal==='links' && <JobLinks {...props} Dialog={Dialog} hasHistory={!!careerAccess} hub={hub} readPosting={readPosting}
+      viewQueue={ids=>{if(go('Review')){setModal('');focusLinks(ids)}}}/>}
     {modal==='import' && <Import {...props}/>}
     {modal==='role' && <Role {...props} threads={threads} setThreads={setThreads} revision={revision} checkForm={checkForm} readPosting={readPosting} profile={profile} setProfile={setProfile} original={role} applyNow={applyNow} initialTab={revision?'Materials':role?.status==='Approved'?'Apply':view==='Review'?'Materials':'Role'}/>}
   </div>
 }
 
-function Dialog({title,subtitle,close,children,footer,busy,error,wide=false,tabs}:any){
+function Dialog({title,subtitle,close,children,footer,busy,error,wide=false,tabs,dismiss='Cancel'}:any){
   const ref=useRef<HTMLDialogElement>(null)
   useEffect(()=>{
     const el=ref.current!
@@ -320,7 +328,7 @@ function Dialog({title,subtitle,close,children,footer,busy,error,wide=false,tabs
       <div className={s.scroll}>{children}</div>
       {error && <div className={s.error} role="alert">{error}</div>}
       <div className={s.footer} aria-busy={busy}>
-        <button className={s.btn} onClick={close} disabled={busy}>Cancel</button>
+        <button className={s.btn} onClick={close} disabled={busy}>{dismiss}</button>
         {footer}
       </div>
     </div>
@@ -335,7 +343,13 @@ function Sliders({values,set,parts=null}:any){
     </label>)}
   </div>
 }
-function Settings({data,busy,error,save,close,done,actor,preview}:any) {
+function Settings({data,busy,error,save,close,done,actor,preview,profile}:any) {
+  const original=data.linkCriteria||defaultCriteria
+  const [criteria,change]=useState(original)
+  const validCriteria=Object.entries({minSalary:10000000,years:100}).every(([k,limit])=>{
+    const value=criteria[k]
+    return value===''||Number.isInteger(+value)&&+value>=0&&+value<=limit
+  })
   const [paused,setPaused]=useState(()=>submissionsPaused(data))
   const [goal,target] = useState(data.goal)
   const [email,setEmail]=useState(data.applicationEmail||'')
@@ -345,10 +359,11 @@ function Settings({data,busy,error,save,close,done,actor,preview}:any) {
   async function commit(){
     if(!preview&&submissionsPaused(data)&&!paused&&!window.confirm('Allow both members to submit applications again? Nothing will be sent automatically.'))return
     const setting=preview?{}:{automatedSubmissionsPaused:submissionHold||paused}
-    if(await save({...data,weights,goal,applicationEmail:email,...setting}))done('Workspace settings saved')
+    const adjusted=criteria===original?data:updateCriteria(data,criteria)
+    if(await save({...adjusted,weights,goal,applicationEmail:email,...setting}))done('Workspace settings saved')
   }
   return <Dialog title="Workspace settings" subtitle="Shared preferences" {...{close,busy,error}}
-    footer={<button className={s.primary} disabled={busy||!valid||!weighted||!!email&&!validEmail(email)} onClick={commit}>Save settings</button>}>
+    footer={<button className={s.primary} disabled={busy||!valid||!validCriteria||!weighted||!!email&&!validEmail(email)} onClick={commit}>Save settings</button>}>
     {!preview && <p>Signed in as <strong>{actor}</strong></p>}
     {!preview&&<>
       <label className={s.confirm}><input type="checkbox" role="switch" aria-describedby="pause-help"
@@ -364,8 +379,10 @@ function Settings({data,busy,error,save,close,done,actor,preview}:any) {
       <input type="number" min={1} step={1} value={goal[k]||''} onChange={e=>target({...goal,[k]:+e.target.value})}/>
     </label>)}</div>
     {!valid&&<p role="alert">Enter whole numbers starting at 1. The target must meet or exceed the minimum.</p>}
+    <LinkPreferences {...{criteria,change,profile}}/>
+    {!validCriteria&&<p role="alert">Use whole numbers from 0 to 100 for experience and 0 to 10,000,000 for annual pay.</p>}
     <h3>Fit weights</h3>
-    <p>Weights scale to 100% across all manually rated roles. Imported source scores stay separate.</p>
+    <p>Weights scale to 100% across automatic and manual ratings. Imported source scores stay separate.</p>
     <Sliders values={weights} set={tune}/>
     {!weighted&&<p role="alert">Choose at least one positive weight.</p>}
   </Dialog>
@@ -536,7 +553,8 @@ function Role({threads,setThreads,revision,data,actor,busy,error,save,close,done
         const found=matchJob(job,data.jobs)
         if(found.kind==='possible'){match(found.reason||'A similar role is already in your pipeline.');return}
       }
-      const draft=['submit','recordExternal'].includes(action)?{...job,appliedOn:date}:job
+      const rated=job.autoFit&&!submitted&&['description','pay','title','location'].some(k=>job[k]!==original?.[k])?withFit(job,data.linkCriteria):job
+      const draft=['submit','recordExternal'].includes(action)?{...rated,appliedOn:date}:rated
       const next=saveJob(data,draft,actor,action,action==='recordExternal'?externalReported:reported,externalAppliedBy)
       if(await save(next)){
         if(action==='recordExternal')done('External application recorded','Pipeline')
@@ -649,10 +667,15 @@ function Role({threads,setThreads,revision,data,actor,busy,error,save,close,done
     </>}
     {section==='Fit' && <>
       <div className={s.inline}><h3>{fit.kind==='Unrated'?'Unrated':fit.kind+' score · '+fit.score.toFixed(1)}</h3>
-        {fit.kind==='Fit'&&<button className={s.link} onClick={()=>patch({unrated:true})}>Clear rating</button>}</div>
+        {fit.kind==='Fit'&&<button className={s.link} onClick={()=>patch({unrated:true,autoFit:null})}>Clear rating</button>}</div>
+      {job.autoFit&&<><p>Automatic match against shared job criteria. Moving a slider switches to a manual rating.</p><FitExplanation job={job}/></>}
+      {!submitted&&job.description.trim()&&job.title.trim()&&<button className={s.link} onClick={()=>{
+        const {ratings,autoFit}=withFit(job,data.linkCriteria)
+        patch({ratings,autoFit,unrated:false})
+      }}>Score with shared criteria</button>}
       <p>Adjust each factor from 0 to 100. Manual ratings use your shared fit weights. Leave unknowns at 50.</p>
       {job.sourceScore!=null&&fit.kind==='Fit'&& <p>Original source score · {job.sourceScore}</p>}
-      <Sliders values={job.ratings} set={ratings=>patch({ratings,unrated:false})} parts={fit.kind==='Fit'?fit.contributions:null}/>
+      <Sliders values={job.ratings} set={ratings=>patch({ratings,unrated:false,autoFit:null})} parts={fit.kind==='Fit'?fit.contributions:null}/>
       {field('strengths','Strengths',3)}
       {field('gaps','Gaps to review',3)}
       {field('positioning','Recommended positioning',3)}

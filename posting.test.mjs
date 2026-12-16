@@ -40,6 +40,72 @@ test('normalizes public links and never forwards an arbitrary host, query, crede
   }
   assert.equal(contacted,false)
 })
+test('Built In, LinkedIn and Ashby read only a single public job path without tracking or redirects',async()=>{
+  const cases=[
+    ['https://www.builtin.com/job/bi-developer/765432','https://builtin.com/job/bi-developer/765432','builtin'],
+    ['https://linkedin.com/jobs/view/analyst-at-example-987654','https://www.linkedin.com/jobs/view/analyst-at-example-987654','linkedin'],
+    ['https://jobs.ashbyhq.com/example/'+id+'/application','https://jobs.ashbyhq.com/example/'+id,'ashby']
+  ]
+  for(const [link,clean,provider] of cases){
+    const input=link+'/?tracking=private#ignore'
+    assert.equal(publicPosting(input).provider,provider)
+    const result=await loadPosting(input,async (target,options)=>{
+      assert.equal(target,clean)
+      assert.equal(options.credentials,'omit')
+      assert.equal(options.redirect,'manual')
+      return new Response(page({url:clean}),{headers:{'Content-Type':'text/html'}})
+    })
+    assert.equal(result.url,clean)
+    assert.equal(result.title,job.title)
+    let calls=0
+    await assert.rejects(loadPosting(input,async()=>{calls++;return Response.redirect(clean+'/login')}))
+    assert.equal(calls,1)
+  }
+  assert.equal(publicPosting('https://www.linkedin.com/jobs/view/12345/').id,'12345')
+  for(const link of ['https://builtin.com/jobs', 'https://builtin.com/job/analyst/abc',
+    'https://www.linkedin.com/jobs/search?currentJobId=987654','https://linkedin.com/jobs/view/company',
+    'https://jobs.ashbyhq.com/example/'+id+'/login','https://jobs.ashbyhq.com/example/123',
+    'https://jobs.ashbyhq.com.invalid/example/'+id,'https://builtin.com/login?next=/job/title/123']){
+    assert.equal(publicPosting(link),null)
+  }
+})
+test('public board results require job identity and reject conflicting providers, tenants and canonical URLs',()=>{
+  const built=publicPosting('https://builtin.com/job/analytics/bi-developer/765432')
+  const linked=publicPosting('https://www.linkedin.com/jobs/view/765432')
+  const ashby=publicPosting('https://jobs.ashbyhq.com/example/'+id)
+  const canonical=url=>'<link rel="canonical" href="'+url+'">'
+  assert.throws(()=>parsePosting(built,page({identifier:null})))
+  assert.throws(()=>parsePosting(built,page({identifier:{value:765431}})))
+  assert.throws(()=>parsePosting(built,page({url:linked.url})))
+  assert.throws(()=>parsePosting(linked,canonical(linked.url+'1')+page({url:linked.url})))
+  assert.throws(()=>parsePosting(ashby,page({url:ashby.url.replace('/example/','/other/')})))
+  assert.throws(()=>parsePosting(built,page({url:built.url})+page({url:built.url})))
+  assert.equal(parsePosting(built,page({identifier:{value:765432}})).url,built.url)
+  assert.equal(parsePosting(linked,canonical(linked.url)+page({identifier:null})).url,linked.url)
+})
+test('extracts explicit pay, work locations and requisitions without guessing missing pay units',()=>{
+  const baseSalary={currency:'USD',value:{unitText:'YEAR',minValue:105000,maxValue:130000}}
+  const posted=parsePosting(src,page({baseSalary,jobLocationType:'TELECOMMUTE',
+    applicantLocationRequirements:{name:'United States'},
+    jobLocation:[{address:{addressLocality:'Orlando',addressRegion:'FL',addressCountry:{name:'US'}}}]}))
+  assert.equal(posted.location,'Remote · United States · Orlando, FL, US')
+  assert.equal(posted.pay,'$105,000–$130,000/year')
+  assert.equal(posted.reqId,id)
+  for(const salary of [{...baseSalary,currency:'CAD'}, {currency:'USD',value:{value:50000}},
+    {currency:'USD',value:{unitText:'YEAR',minValue:90000,maxValue:80000}},null]){
+    assert.equal(parsePosting(src,page({baseSalary:salary})).pay,undefined)
+  }
+  const gh=publicPosting('https://job-boards.greenhouse.io/example/jobs/123')
+  const green=parsePosting(gh,JSON.stringify({id:123,title:job.title,company_name:job.company,
+    location:{name:'Remote'},requisition_id:'ABC-123',content:text}))
+  assert.equal(green.location,'Remote')
+  assert.equal(green.reqId,'ABC-123')
+  const lever=publicPosting('https://jobs.lever.co/example/'+id)
+  const remote=parsePosting(lever,JSON.stringify({id,text:job.title,hostedUrl:lever.url,description:text,
+    categories:{location:'Orlando, FL'},workplaceType:'hybrid',salaryRange:{currency:'USD',min:55,max:65,interval:'hour'}}))
+  assert.equal(remote.location,'Orlando, FL · hybrid')
+  assert.equal(remote.pay,'$55–$65/hour')
+})
 test('checks membership independently from credential-free posting requests',async()=>{
   const base='https://workspace.example',auth='Bearer test.member.example'
   const fake=body=>async(link,opts)=>{

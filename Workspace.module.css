@@ -59,7 +59,7 @@
   font-size:11.5px;font-weight:675;letter-spacing:.1em;text-transform:uppercase;
   color:var(--accent);margin-bottom:6px;
 }
-.actions{gap:10px}
+.actions{gap:10px;flex-wrap:wrap}
 .app .btn,.app .primary,.signin .primary,.app .link,.app .clear{
   display:inline-flex;align-items:center;justify-content:center;gap:7px;
   min-height:40px;padding:9px 15px;border-radius:8px;

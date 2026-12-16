@@ -12,6 +12,20 @@ Versions and activity attestations are application-level records in shared JSON.
 
 ## Working with opportunities
 
+### Add job links
+
+On Today or Review, choose **Add job links**, paste 1–20 public HTTPS job links and choose **Score and add**. Either member can do this without a profile. Ascend reads supported postings in groups of up to three and saves verified new roles together. For a page the reader cannot verify, check the original listing and use **Paste posting details**. A blocked or invalid link does not prevent other roles from being added.
+
+A role gets a rank among all scored jobs available for preparation. All eligible new roles enter the shared queue, regardless of score. **View queue** opens Review with these jobs checked and ordered by score. After reopening Ascend, use **Review → Change set** if a set exists, then **Choose roles → Highest score first**. A different signed-in member can refresh the workspace to see new jobs. Changing the daily count selects from the visible order. The current set only changes when you prepare another set. Adding links never prepares drafts, approves a version or contacts an employer to apply.
+
+Each score uses the five workspace fit weights. The browser compares distinct skill phrases, target titles, location, required experience and stated annual USD pay. Interest measures title relevance. Missing benchmarks and ambiguous information start at 50. Scores are sorting aids, not hiring predictions. Choose **Workspace settings → Job link scoring criteria** to edit the shared lists, years and annual minimum. You can preview skill labels and title suggestions from a local profile before saving the criteria. The profile and its evidence stay local. Changing criteria recalculates automatic ratings on waiting roles. On the role’s Fit tab, move a slider for a manual override or choose **Score with shared criteria** to restore automatic ratings. File imports retain their original source scores.
+
+Duplicate checks compare the shared pipeline, this batch and the signed-in member’s private history. They do not read the other member’s private records. Exact matches are skipped. Check similar employer and title pairs before using Add role for a genuinely different opening. A concurrent write leaves the links unsaved and displays a refresh warning.
+
+Run the post-build two-member fixture with the fictional configuration in Backlog.md and `ASCEND_REVIEW_TEST=1 node --test link-browser.test.mjs`.
+
+### File imports and application history
+
 An opportunity in a JSON import may carry an optional `application_draft` object with plain-text `resume`, `cover_letter` and/or `answers`. At least one field must be nonempty if the object is present. Preview identifies the included materials. Import creates an unapproved first version under the signed-in member and opens Review. The file cannot supply approvals, submissions or past versions. Import drafted roles before the regular discovery list because duplicate protection never overwrites an existing role. To add materials to an existing role, open its Materials tab.
 
 Today shows unsubmitted roles and follow-ups due. Use Pipeline to see historical applications. Review opens drafts. Imported source scores are preserved when custom fit ratings take over. Weekly counts use Monday through the current Eastern date and require an application date. Approving materials does not count as applying. For a manual submission, use Mark as Applied after the employer receives it. For a role applied to outside Ascend without a verified submitted version, open the role or Add role → External submission, enter the actual application date and who applied, confirm, and choose Record external application. This counts in the shared weekly goal and archive without approving materials or sending anything. Existing drafts remain unverified. Optional answers from the submitted form stay with the shared external submission record and are excluded from the answer book.

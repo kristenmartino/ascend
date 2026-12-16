@@ -4,6 +4,9 @@ const uuid='[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}'
 const routes=[
   ['greenhouse',['boards.greenhouse.io','job-boards.greenhouse.io','job-boards.eu.greenhouse.io'],/^\/([a-z0-9_-]+)\/jobs\/(\d+)$/i],
   ['lever',['jobs.lever.co','jobs.eu.lever.co'],new RegExp('^/([a-z0-9_-]+)/('+uuid+')(?:/apply)?$','i')],
+  ['ashby',['jobs.ashbyhq.com'],new RegExp('^/([a-z0-9_-]+)/('+uuid+')(?:/application)?$','i')],
+  ['builtin',['builtin.com','www.builtin.com'],/^\/job\/(?:[a-z0-9_-]+\/){1,2}(\d+)$/i],
+  ['linkedin',['www.linkedin.com','linkedin.com'],/^\/jobs\/view\/(?:[a-z0-9_-]+-)?(\d+)$/i],
   ['dice',['www.dice.com','dice.com'],new RegExp('^/job-detail/('+uuid+')$','i')],
   ['nextera',['jobs.nexteraenergy.com'],/^\/job\/[a-z0-9_-]+\/(\d+)$/i],
   ['jobvite',['jobs.jobvite.com'],/^\/(?:careers\/)?([a-z0-9_-]+)\/job\/([a-z0-9_-]+)$/i],
@@ -24,11 +27,13 @@ export function publicPosting(link){
     const parts=pattern.exec(path)
     if(!parts)continue
     const id=parts.at(-1)
-    let host=provider==='dice'?'www.dice.com':u.hostname
+    const host=({dice:'www.dice.com',builtin:'builtin.com',linkedin:'www.linkedin.com'})[provider]||u.hostname
     let url='https://'+host+path, target=url
     if(provider==='greenhouse'){
       const api=host.includes('.eu.')?'boards-api.eu.greenhouse.io':'boards-api.greenhouse.io'
       target='https://'+api+'/v1/boards/'+parts[1]+'/jobs/'+id
+    }else if(provider==='ashby'){
+      target=url=url.replace(/\/application$/i,'')
     }else if(provider==='lever'){
       url=url.replace(/\/apply$/,'')
       const api=host==='jobs.eu.lever.co'?'api.eu.lever.co':'api.lever.co'
