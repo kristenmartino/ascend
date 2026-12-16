@@ -1,0 +1,7 @@
+{
+  "git": {
+    "deploymentEnabled": {
+      "materials/55-answer-pilot": false
+    }
+  }
+}

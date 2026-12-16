@@ -15,6 +15,7 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
     resume:'ALEX TAYLOR\nOrlando, FL | 202-555-0100 | alex@example.org\n\nEXPERIENCE\n• Built Power BI dashboards to reconcile weekly sales.\n• Led reporting projects to check duplicate returns and investigate discrepancies across stores.',
     coverLetter:'Dear hiring team,\n\nI build reports for retail teams and reconcile weekly sales.\n\nBest,\nAlex Taylor'}
   const data=saveJob(workspace(),role,actor,'approve')
+  data.answerBook=[{id:'draft:demo',label:'Describe a Power BI project',value:'I used Oracle.\n\nI led a team.',savedAt:new Date().toISOString()}]
   data.dailyBatch={ids:[data.jobs[0].id],date:today()}
   let snapshot={data,revision:0}
   const errors=[]
@@ -43,6 +44,7 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
       }
       if(path==='/api/check-form')return json({screen:true,digest:'a'.repeat(64),at:Date.now(),questions:[
         {key:'project',label:'Describe a Power BI project',kind:'textarea',choices:[],limit:200}]})
+      if(path==='/api/answer')errors.push('Unexpected hosted draft request')
       if(path==='/api/apply')errors.push('Unexpected attempt to submit')
       if(path==='/api/study')return json({})
       return json([])
@@ -52,6 +54,8 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
         availability:async()=>'available',
         create:async()=>({destroy(){},prompt:async body=>{
           const question=JSON.parse(body)
+          if(question.stage==='critique')return JSON.stringify({pass:true,feedback:'Specific project with a cited source.'})
+          if(question.stage==='draft')return JSON.stringify({paragraphs:[{source:question.input.evidence[0].id,text:'I built Power BI dashboards to reconcile weekly sales.'}]})
           return JSON.stringify({feedback:'Check the audience.',draft:question.section?'• Built weekly sales reports.':question.conversation.length?'I reconciled sales for stores.':'I built weekly sales reports.'})
         }})
       }})
@@ -91,6 +95,42 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
     assert.equal(await p.evaluate(()=>[...document.querySelectorAll('button')].some(e=>/^(Apply now|Approve & apply)/.test(e.textContent.trim()))),false)
     await p.click('dialog button[aria-label="Close dialog"]')
     const before=await value(answer)
+    await click('Draft with evidence')
+    assert.match(await p.evaluate(()=>document.body.innerText),/Matches power, bi/i)
+    const bank='select:has(option[value="draft:demo"])'
+    assert.equal(await value(bank),'')
+    await p.select(bank,'draft:demo')
+    await p.select('select:has(option[value=hosted])','hosted')
+    await p.waitForFunction(()=>document.body.innerText.includes('This preview stays on this device'))
+    const preview=await p.evaluate(()=>document.body.innerText)
+    assert.match(preview,/Selected format · 2 paragraph/)
+    assert(!preview.includes('Oracle')&&!preview.includes('Generate proposal'))
+    assert.equal(await value(answer),before)
+    await click('Return to on-device drafting')
+    await click('Generate proposal')
+    await p.waitForFunction(()=>document.body.innerText.includes('Sources by paragraph'))
+    assert.equal(await value(answer),before)
+    await p.type(answer,'manual')
+    const edited=await value(answer)
+    assert(edited.includes('manual')&&edited!==before)
+    await p.waitForFunction(()=>!document.body.innerText.includes('Use proposal'))
+    await click('Draft with evidence')
+    await click('Generate proposal')
+    await p.waitForFunction(()=>document.body.innerText.includes('Use proposal'))
+    await p.evaluate(()=>{const now=Date.now();Date.now=()=>now+3700000})
+    await click('Use proposal')
+    await p.waitForFunction(()=>document.body.innerText.includes('Recheck questions before using'))
+    assert.equal(await value(answer),edited)
+    assert.equal(snapshot.revision,0)
+    await open()
+    await click('Draft with evidence')
+    await click('Generate proposal')
+    await click('Use proposal')
+    assert.equal(await value(answer),'I built Power BI dashboards to reconcile weekly sales.')
+    assert.equal(snapshot.revision,0)
+    snapshot.data.answerBook=[] // Restore the empty fixture before testing saved answers.
+    await open()
+    assert.equal(await value(answer),before)
     await click('Ask AI')
     await ask('Make it shorter')
     await p.waitForSelector('textarea[aria-label="Suggested revision"]')
@@ -147,6 +187,48 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
     assert(staged.startsWith('ALEX TAYLOR'))
     assert.equal(snapshot.data.jobs[0].resume,role.resume)
     assert.equal(snapshot.revision,5)
+    assert.deepEqual(errors,[])
+  }finally{await browser.close()}
+})
+
+test('comparison is isolated, responsive and resets votes on reload',{skip:process.env.ASCEND_REVIEW_TEST!=='1'},async()=>{
+  const browser=await launchBrowser()
+  const origin='https://ascend-test.invalid'
+  const errors=[]
+  try{
+    const p=await browser.newPage()
+    p.setDefaultTimeout(6000)
+    p.on('pageerror',e=>errors.push(e.message))
+    await p.setRequestInterception(true)
+    p.on('request',async req=>{
+      const u=new URL(req.url())
+      const html=u.pathname==='/answer-benchmark'
+      if(u.origin!==origin||(!html&&!u.pathname.startsWith('/_next/static/'))||req.method()!=='GET'){
+        errors.push(u.pathname)
+        return req.abort()
+      }
+      const path=html?'.next/server/pages/answer-benchmark.html':'.next'+u.pathname.slice(6)
+      return req.respond({status:200,contentType:html?'text/html; charset=utf-8':path.endsWith('.css')?'text/css':'application/javascript',body:await readFile(path)})
+    })
+    await p.goto(origin+'/answer-benchmark')
+    await p.waitForSelector('section:nth-child(2)')
+    assert.equal(await p.$$eval('section',els=>els.length),2)
+    assert.equal(await p.$$eval('select:nth-of-type(1)',els=>els[1].options.length),32)
+    await p.evaluate(()=>document.querySelectorAll('[role=group]').forEach(g=>g.querySelector('button').click()))
+    await p.waitForFunction(()=>document.body.innerText.includes('1 of 32 fully reviewed'))
+    await p.click('input[type=checkbox]')
+    await p.waitForFunction(()=>document.body.innerText.includes('Withheld.'))
+    await p.click('input[type=checkbox]')
+    await p.select('select','Applied AI')
+    await p.waitForFunction(()=>document.body.innerText.includes('1 of 5')&&document.querySelectorAll('section')[1]?.innerText.includes('retrieval recall'))
+    for(const width of [390,1280]){
+      await p.setViewport({width,height:860})
+      assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width)
+      assert.equal(await p.evaluate(()=>document.querySelectorAll('section')[0].offsetTop===document.querySelectorAll('section')[1].offsetTop),width>680)
+    }
+    await p.reload()
+    await p.waitForSelector('section')
+    assert.equal(await p.$$eval('[aria-pressed=true]',els=>els.length),0)
     assert.deepEqual(errors,[])
   }finally{await browser.close()}
 })

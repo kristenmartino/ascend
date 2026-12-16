@@ -1,0 +1,27 @@
+.page{max-width:1020px;margin:auto;padding:30px clamp(12px,4vw,46px);font:15px/1.55 system-ui,sans-serif;color:#183c35;overflow-wrap:anywhere}
+.page header,.info,.controls,.review [role=group]{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.page header{justify-content:space-between;font-size:12px;letter-spacing:.08em}
+.page header span{background:#f9efda;color:#754c10;padding:5px 10px;border-radius:20px;letter-spacing:normal}
+.page h1{font:normal clamp(34px,5vw,52px)/1.1 Georgia,serif;letter-spacing:-.035em;margin:30px 0 8px}
+.page h2{font-size:21px;line-height:1.35;margin:8px 0 16px}
+.page p{margin:8px 0 16px;white-space:pre-line}
+.info{padding:12px 16px;background:#edf6f2;border-radius:10px;justify-content:space-between;font-size:14px}
+.controls{margin:24px 0;align-items:end}
+.controls label{display:grid;gap:4px;min-width:0;font-size:13px;font-weight:600}
+.controls label:nth-child(2){flex:1 1 280px}
+.page select,.page button{font:inherit;min-width:0;max-width:100%;background:white;border:1px solid #c5d5cf;border-radius:8px;padding:7px 12px;color:inherit;cursor:pointer;min-height:40px}
+.page button:disabled{opacity:.45;cursor:default}
+.page button:hover:not(:disabled),.page button[aria-pressed=true]{background:#135d4d;color:white}
+.page summary{font-weight:600;cursor:pointer}
+.question,.review{padding:20px;background:#f6f8f7;border-radius:14px}
+.question b,.page small,.page footer{color:#506c65;font-size:13px}
+.columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:18px 0 8px}
+.columns section{display:flex;flex-direction:column;border:1px solid #cbdad5;border-top:4px solid #698281;border-radius:12px;padding:20px}
+.columns section:last-child{border-top-color:#138066}
+.columns p{font-size:17px;flex:1}
+.columns ul{list-style:none;border-top:1px solid #dde6e3;padding:12px 0 0;margin-bottom:0;font-size:14px}
+.review{margin:24px 0}
+.review [role=group]{padding:8px 0;border-top:1px solid #dce6e1}
+.review strong{flex:1}
+.review button{min-width:65px}
+@media(max-width:680px){.columns{grid-template-columns:1fr}.review strong,.controls label{flex-basis:100%}.review button{min-width:0;flex:1;padding:6px}.review [role=group]{gap:5px}.question,.review{padding:14px}}
