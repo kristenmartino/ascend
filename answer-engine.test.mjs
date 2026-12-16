@@ -200,3 +200,26 @@ test('device failure and malformed responses never yield a proposal',async()=>{
   assert(bad.gap&&!bad.text)
   await assert.rejects(compose(input,queue({paragraphs},{...ok,extra:'unexpected'})))
 })
+
+test('a teammate or generic tool is not a named tool, even with an approving critic',async()=>{
+  for(const bullet of ['Fixed the pipeline join with a teammate.','Used a tool to draft pipeline checks and fixed the join.',
+    'Asked Alex to check the pipeline and fixed the join.','Fixed the pipeline join using an AI assistant.']){
+    const v=setup({question:q.label,bullets:[bullet]})
+    const draft={paragraphs:v.paragraphs}
+    const result=await compose(v.input,queue(draft,ok,draft,ok))
+    assert.equal(result.gap,'Which tool did you use for this task?')
+    assert(!result.text)
+  }
+  for(const bullet of ['Fixed the pipeline join with CodePilot.','Used dbt to test the pipeline and fixed the join.']){
+    const v=setup({question:q.label.replace('AI tool','tool'),bullets:[bullet]})
+    assert.equal(validate(v.input,v.paragraphs),'')
+  }
+})
+
+test('checking a fix does not establish who made it',async()=>{
+  const v=setup({question:q.label,bullets:['Used CodePilot to check the pipeline after the fix.']})
+  const draft={paragraphs:v.paragraphs}
+  const result=await compose(v.input,queue(draft,ok,draft,ok))
+  assert.match(result.gap,/personally change/)
+  assert(!result.text)
+})
