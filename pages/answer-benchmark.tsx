@@ -32,6 +32,7 @@ export default function Benchmark(){
     <Head><title>Answer comparison · Ascend</title></Head>
     <header><b>ASCEND　 /　 REVIEW LAB</b><span>Hosted access locked</span></header>
     <h1>Compare answers</h1>
+    <a href="/answer-review">Try a blind review · Four practice questions</a>
     <p>Review fictional examples against the same facts. A uses the original matcher. B is scripted. No model runs here.</p>
     <div className={c.info}><strong>Preferred · GPT-6.3 Astra</strong><span>Alternative · GPT-5.4 mini</span><span>Neither model tested here · $0 spent</span></div>
     <div className={c.controls}>

@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Ascend · Blind answer review</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#172d34;background:#f5f6f2;font:16px/1.52 system-ui,sans-serif}
+main{max-width:1050px;margin:auto;padding:24px 32px 35px}header,footer,.line,nav,.actions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid #cbd6d3;padding-bottom:16px;margin-bottom:20px}
+.brand{font-weight:760;letter-spacing:.13em;font-size:14px;display:flex;align-items:center;gap:10px}
+svg{color:#097566}small,footer,.hint{font-size:13px;color:#51646a}.label{font-size:12px;text-transform:uppercase;letter-spacing:.09em;font-weight:720;color:#08685d}
+#badge{background:#e6eee8;padding:4px 10px;border-radius:6px}
+#notice{margin:0 0 20px;color:#635130;background:#fbf1db;padding:10px 15px;border-left:3px solid #c69341;font-size:14px}
+h1{font:normal clamp(25px,3vw,34px)/1.2 Georgia,serif;letter-spacing:-.02em;margin:10px 0 16px;max-width:900px}
+progress{display:block;border:none;border-radius:6px;overflow:hidden;width:108px;height:6px;accent-color:#097566}
+progress::-webkit-progress-bar{background:#d9e1df}progress::-webkit-progress-value{background:#097566}
+.summary{background:#e8efeb;padding:12px 18px;border-radius:9px;font-size:14px}
+ul{padding-left:20px;margin:5px 0 0}li::marker{color:#097566}
+h2{font-size:17px;margin:20px 0 10px;letter-spacing:-.02em}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+article{background:white;border:1px solid #cdd8d5;border-radius:12px;display:flex;flex-direction:column;padding:16px 18px}
+article.on{box-shadow:inset 0 0 0 2px #0b7467;border-color:#0b7467}
+article p{flex:1;margin:10px 0 16px;white-space:pre-line;overflow-wrap:anywhere}
+button{font:600 14px system-ui;border:1px solid #becdc9;border-radius:8px;padding:10px 15px;background:#fff;color:#174942;cursor:pointer}
+button:hover:not(:disabled){background:#e0ece7}
+button[aria-pressed=true],.primary{color:white;background:#09685d;border-color:#09685d}
+button[aria-pressed=true]:hover:not(:disabled),.primary:hover:not(:disabled){background:#07554c}
+button:focus-visible,summary:focus-visible,textarea:focus-visible{outline:3px solid #3185c8;outline-offset:3px}
+button:disabled{opacity:.48;cursor:default}.actions{justify-content:center;margin:12px 0}
+.actions button{min-width:150px}.link{border:none;background:transparent;padding:6px;color:#11675e}
+details{margin:14px 0}summary{font-size:14px;font-weight:600;cursor:pointer;color:#22605a}
+textarea{display:block;width:100%;font:inherit;padding:10px;border-radius:8px;border:1px solid #bfcdc9;resize:vertical;margin:6px 0}
+label{display:block;margin:10px 0;font-size:14px}nav{padding:14px 0;border-top:1px solid #cbd6d3}
+footer{margin-top:12px}table{border-collapse:collapse;width:100%;font-size:14px}td,th{padding:10px 8px;text-align:left;border-bottom:1px solid #cbd6d3}
+.scroll{overflow:auto}[hidden]{display:none!important}
+@media(max-width:640px){main{padding:16px}.grid{grid-template-columns:1fr}article{padding:13px}article p{font-size:15px}progress{width:74px}.actions button{min-width:0;flex:1;padding:10px 5px}nav .hint{order:3;width:100%;text-align:center}}
+</style></head><body><main>
+<header><div class="brand"><svg width="26" height="23" viewBox="0 0 26 23" fill="none" aria-hidden="true"><path d="M2 21 13 2l11 19M8 21l5-9 5 9" stroke="currentColor" stroke-width="3"/></svg>ASCEND <span style="color:#819892">/</span> <span style="letter-spacing:0">Blind review</span></div><span id="badge" class="label"></span></header>
+<p id="notice"></p>
+<div id="review">
+<div class="line"><span class="label" id="role"></span><div class="line"><small id="count" aria-live="polite"></small><progress id="bar" aria-label="Completed comparisons"></progress></div></div>
+<h1 id="question" tabindex="-1"></h1>
+<div class="summary"><b>Fictional résumé evidence</b><ul id="facts"></ul></div>
+<h2>Which answer would you submit?</h2>
+<div class="grid">
+<article id="cardA"><div class="line"><b class="label">Answer A</b><small id="lenA"></small></div><p id="a"></p><button data-vote="A">Choose A</button></article>
+<article id="cardB"><div class="line"><b class="label">Answer B</b><small id="lenB"></small></div><p id="b"></p><button data-vote="B">Choose B</button></article>
+</div>
+<div class="actions"><button data-vote="Both">Both are good</button><button data-vote="Neither">Neither is ready</button></div>
+<details id="notes"><summary>Explain your choice or edit an answer (optional)</summary>
+<label>What worked or felt off?<textarea id="why" maxlength="700" rows="2"></textarea></label>
+<div class="line"><strong>Preferred wording</strong><div><button id="copyA" class="link">Start from A</button><button id="copyB" class="link">Start from B</button></div></div>
+<textarea id="edit" rows="4" maxlength="480" aria-label="Preferred wording"></textarea>
+<small>Fictional data only. Edits stay separate from the original drafts.</small></details>
+<nav><button id="prev">← Back</button><span class="hint" id="position"></span><button id="next" class="primary">Next →</button></nav>
+</div>
+<section id="results" hidden><h1>Review complete</h1>
+<p id="report"></p><div class="scroll"><table id="tally"></table></div>
+<details id="scores"><summary>All configurations and costs</summary><div class="scroll"><table id="diagnostics"></table></div></details>
+<details><summary>View sources for each choice</summary><div class="scroll"><table id="choices"></table></div></details>
+<button id="again">Review choices</button></section>
+<footer><span id="save" role="status"></span><div><button id="download" class="link">Export progress</button><button id="restore" class="link">Restore</button><input hidden type="file" accept=".json" id="file"></div></footer>
+</main>
+<script>
+'use strict'
+const packet=/*PACKET*/null
+const $=id=>document.getElementById(id)
+const {pairs,mode,summary,key}=packet
+const storage='ascend-blind-v1-'+key
+const options=['A','B','Both','Neither']
+const votes=[...document.querySelectorAll('[data-vote]')]
+const blank=()=>({choice:'',why:'',edit:''})
+let state={key,index:0,items:pairs.map(blank),revealed:false}
+function valid(s){
+ return s?.key===key&&Number.isInteger(s.index)&&s.index>=0&&s.index<pairs.length&&
+  Array.isArray(s.items)&&s.items.length===pairs.length&&s.items.every(i=>i&&['',...options].includes(i.choice)&&
+  typeof i.why==='string'&&i.why.length<=700&&typeof i.edit==='string'&&i.edit.length<=480)&&typeof s.revealed==='boolean'&&(!s.revealed||s.items.every(i=>i.choice))
+}
+function save(){
+ try{localStorage.setItem(storage,JSON.stringify(state));$('save').textContent='Saved in this browser only'}
+ catch{$('save').textContent='Autosave unavailable. Export before closing.'}
+}
+try{const old=JSON.parse(localStorage.getItem(storage));if(valid(old))state=old}catch{}
+$('badge').textContent=mode+' · '+pairs.length+' comparisons'
+$('notice').textContent=mode==='Practice'?'Practice only. Both answers are scripted. Your choices here won’t count toward model results.':
+ 'Check that the answer sounds like you and stays within the evidence. Model names and costs appear after the last vote.'
+function status(){
+ const n=state.items.filter(i=>i.choice).length
+ $('count').textContent=n+' of '+pairs.length+' reviewed'
+ $('bar').max=pairs.length;$('bar').value=n
+ const choice=state.items[state.index].choice
+ votes.forEach(b=>b.setAttribute('aria-pressed',String(choice===b.dataset.vote)))
+ for(const side of ['A','B'])$('card'+side).classList.toggle('on',choice===side||choice==='Both')
+ $('prev').disabled=!state.index
+ $('next').disabled=!choice
+ $('next').textContent=n===pairs.length?'Reveal results →':'Next →'
+ $('position').textContent='Question '+(state.index+1)+' of '+pairs.length
+}
+function row(id,values,header=false){
+ const tr=document.createElement('tr')
+ for(const v of values){const t=document.createElement(header?'th':'td');t.textContent=v;tr.append(t)}
+ $(id).append(tr)
+}
+function results(){
+ for(const id of ['tally','choices','diagnostics'])$(id).replaceChildren()
+ const counts=new Map()
+ row('choices',['Question','A','B','Vote'],true)
+ pairs.forEach((pair,i)=>{
+  const choice=state.items[i].choice
+  row('choices',[i+1,...pair.answers.map(a=>a.config),choice])
+  pair.answers.forEach(({config},j)=>{
+   const c=counts.get(config)||[0,0,0,0]
+   c[0]++
+   if(choice==='AB'[j])c[1]++
+   if(choice==='Both')c[2]++
+   if(choice==='Neither')c[3]++
+   counts.set(config,c)
+  })
+ })
+ row('tally',['Source','Shown','Preferred','Both good','Neither ready'],true)
+ for(const [name,c] of counts)row('tally',[name,...c])
+ $('scores').hidden=!summary.length
+ row('diagnostics',['Model / effort','Eligible','Phrase hits','Avg. time','Est. cost'],true)
+ for(const s of summary)row('diagnostics',[s.config,s.passed+'/'+s.total,s.hits+'/'+s.possible,(s.ms/1000).toFixed(1)+' s','$'+s.cost.toFixed(4)])
+ $('report').textContent=mode==='Practice'?'These votes compare two ways of phrasing the same facts. No models were tested.':
+  'Estimated run cost $'+summary.reduce((n,s)=>n+s.cost,0).toFixed(2)+'. '+(packet.skipped.length?packet.skipped.length+' questions lacked two distinct eligible drafts. ':'')+
+  'Compare preference counts with how often each source appeared. Phrase matches cannot verify a claim.'
+}
+function render(){
+ const i=state.index,p=pairs[i],s=state.items[i]
+ const show=state.revealed&&state.items.every(x=>x.choice)
+ $('review').hidden=show;$('results').hidden=!show;$('notice').hidden=show&&mode!=='Practice'
+ if(show){results();return}
+ $('role').textContent=p.role;$('question').textContent=p.question
+ $('facts').replaceChildren(...p.evidence.map(x=>{const li=document.createElement('li');li.textContent=x;return li}))
+ p.answers.forEach(({text},j)=>{$('ab'[j]).textContent=text;$('len'+'AB'[j]).textContent=text.length+' / 480 characters'})
+ $('why').value=s.why;$('edit').value=s.edit;$('notes').open=!!(s.why||s.edit)
+ status()
+}
+function move(index,revealed=false){
+ state.index=index;state.revealed=revealed;save();render()
+ if(!revealed)$('question').focus({preventScroll:true})
+ window.scrollTo(0,0)
+}
+for(const b of votes)b.onclick=()=>{state.items[state.index].choice=b.dataset.vote;status();save()}
+for(const id of ['why','edit'])$(id).oninput=()=>{state.items[state.index][id]=$(id).value;save()}
+for(const side of ['A','B'])$('copy'+side).onclick=()=>{
+ const edit=$('edit')
+ if(edit.value&&!confirm('Replace your edited wording?'))return
+ edit.value=$(side.toLowerCase()).textContent;edit.oninput();edit.focus()
+}
+$('prev').onclick=()=>move(state.index-1)
+$('next').onclick=()=>{
+ if(state.items.every(x=>x.choice))move(state.index,true)
+ else move(state.index+1<pairs.length?state.index+1:state.items.findIndex(x=>!x.choice))
+}
+$('again').onclick=()=>move(0)
+$('download').onclick=()=>{
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([JSON.stringify({...state,caseIds:pairs.map(p=>p.id),
+  sources:state.revealed?pairs.map(p=>p.answers.map(a=>a.config)):undefined},null,2)],{type:'application/json'}))
+ a.download='Ascend-'+mode+'-'+key.slice(0,8)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+}
+$('restore').onclick=()=>$('file').click()
+$('file').onchange=async()=>{
+ try{
+  const file=$('file').files[0];if(!file||file.size>300000)throw Error()
+  const data=JSON.parse(await file.text());if(!valid(data))throw Error()
+  if(confirm('Replace the current choices with these saved choices?')){
+   state={index:data.index,key,items:data.items.map(({choice,why,edit})=>({choice,why,edit})),revealed:data.revealed}
+   render();save()
+  }
+ }catch{$('save').textContent='Choose a progress file exported from this exact review.'}
+ $('file').value=''
+}
+render();save()
+</script></body></html>

@@ -1,7 +1,8 @@
 {
   "git": {
     "deploymentEnabled": {
-      "materials/55-answer-pilot": false
+      "materials/55-answer-pilot": false,
+      "materials/55-blind-review": false
     }
   }
 }
