@@ -14,6 +14,7 @@ import {emailIn,validEmail,reasons,lockedRun} from './delivery.mjs'
 import {checkProfile} from './tailor.mjs'
 import {isSubmitted,weekCount} from './workflow.mjs'
 import {descriptionKind} from './posting.mjs'
+import PostingRecovery from './PostingRecovery'
 import s from './Workspace.module.css'
 import q from './DailyQueue.module.css'
 
@@ -272,6 +273,7 @@ export default function DailyQueue({linkIds,threads,setThreads,data,actor,profil
       <p>{needsProfile&&!profile?'Choose Ascend-Profile.json to draft new materials. ':''}Ascend checks supported postings and uses your profile to draft a résumé and cover letter for each new role. Drafts are saved to the shared workspace. Existing materials stay intact. Nothing goes to employers.</p>
       {progress&&<div className={q.line}><span role="status">{progress}</span>{cancel.current&&<button className={s.link} onClick={()=>cancel.current?.abort()}>Cancel preparation</button>}</div>}
     </div>}
+    <PostingRecovery {...{data,actor,readPosting,save}} busy={working}/>
     {!pool.length&&!rows.length&&<p className={q.message}>Add a role or import a shortlist to prepare applications.</p>}
     {error&&<p className={q.warn} role="alert">{error}</p>}
     {note&&<div className={q.message} role="status">{note}</div>}
