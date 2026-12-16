@@ -1,7 +1,7 @@
 // Server only. A per-instance counter cannot enforce a shared spend cap.
 import {compose,eligible,safe} from './answer-engine.mjs'
 
-const models=['gpt-4.1-mini-2025-04-14']
+const models=['gpt-5.4-mini-2026-03-17']
 function requireLimit(ok){if(!ok)throw Error('Hosted answer unavailable')}
 const positive=n=>Number.isSafeInteger(n)&&n>0
 const exact=(object,keys)=>object&&Object.keys(object).sort().join()===keys.split(' ').sort().join()
@@ -33,8 +33,11 @@ export async function hosted({input,consent,actor,env,reserve,request=fetch,sign
       method:'POST',redirect:'error',cache:'no-store',signal:stop,
       headers:{'Content-Type':'application/json',Authorization:'Bearer '+env.OPENAI_API_KEY},
       body:JSON.stringify({model,messages,store:false,response_format:{type:'json_object'},max_completion_tokens:maxOut})})
+    stop.throwIfAborted()
     requireLimit(res.ok)
     const body=await res.json(),choice=body.choices?.[0]
+    stop.throwIfAborted()
+    requireLimit(body.choices.length===1&&!choice?.message?.refusal&&typeof choice?.message?.content==='string')
     const {prompt_tokens:a,completion_tokens:b}=body.usage||{}
     requireLimit(choice?.finish_reason==='stop'&&positive(a)&&positive(b)&&a<=maxIn&&b<=maxOut)
     usage.inputTokens+=a

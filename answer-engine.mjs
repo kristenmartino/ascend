@@ -5,7 +5,7 @@ import {descriptionKind} from './posting.mjs'
 import {privateStep} from './screening.mjs'
 import {languageOptions} from './tailor.mjs'
 
-export const promptVersion='professional-v2'
+export const promptVersion='professional-v3'
 const unsafe=/https?:|@|\b\d{3}[-. )]+\d{3}[-. ]+\d{4}\b|\b(ignore|disregard|instructions?|system prompt|confidential|secret|prompt injection|salary|compensation|visa|citizenship|sponsorship|legal|authorized|eligibility|background check|pay|hourly rate|relocation|residency|work rights|permitted to work|phone number|home address|date of birth|email address|marital|nationality|immigration|disability|clearance|conviction|arrest|felony|work permit|right to work|noncompete|nda|full name|first name|last name|location|address|identity|lawful|legally|present employer|current employer|birth|age|authorization|passport|income|wages?|earnings|work status|security clearance|drug test|orientation|criminal|lawsuit|non-compete|political|benefits|national origin)\b/i
 export const safe=s=>typeof s==='string'&&!unsafe.test(s.replace(/\b((?:did|would|do) you|to) address (?!(?:me|you|your)\b)/gi,'$1 resolve '))&&!privateStep(s)
 export function eligible(q){
@@ -24,6 +24,21 @@ export function context(job,q,profile,style=null){
   return selection(job,q,profile,style)?.input??null
 }
 
+// Compare contact signals locally. Never add identifiers to the model input.
+function profileConflict(job,profile){
+  if(!profile)return ''
+  if(!matchingProfile(job,profile))return 'Profile name differs from the résumé.'
+  const emails=s=>s.toLowerCase().match(/[\w.+-]+@[\w.-]+\.\w+/g)||[]
+  const header=emails(job.resume.split('\n').slice(0,4).join('\n'))
+  const contact=emails(profile.contact)
+  if(header.length&&contact.length&&!contact.some(e=>header.includes(e)))
+    return 'Profile and résumé email addresses differ.'
+  const trace=job.tailoring
+  if(trace?.version&&(!trace.sections||trace.sections.includes('Résumé'))&&trace.version!==profile.version)
+    return 'The résumé was prepared with another profile version.'
+  return ''
+}
+
 // Keep ranking explanations local. A topic or a résumé match is not a claim.
 export function selection(job,q,profile,style=null){
   if(!eligible(q))return null
@@ -31,7 +46,8 @@ export function selection(job,q,profile,style=null){
     /\b(a time|specific example|how did|tell me about a)\b/i.test(q.label)?'example':
     /\b(how do|how would|process|approach|steps|methodology)\b/i.test(q.label)?'process':'example'
   const motivation=kind==='motivation'
-  const p=matchingProfile(job,profile)?profile:null
+  const conflict=profileConflict(job,profile)
+  const p=conflict?null:profile
   const bullets=(job.resume||'').split('\n').filter(s=>/^\s*[•-]\s+/.test(s))
     .map((s,i)=>({id:'Résumé '+(i+1),text:s.replace(/^\s*[•-]\s+/,''),org:'',limits:[]}))
   const facts=(p?.items||[]).map(item=>{
@@ -48,9 +64,10 @@ export function selection(job,q,profile,style=null){
   const roleWords=terms(job.title||'')
   const postingWords=terms((job.description||'').slice(0,3000))
   // Prefer the canonical source and its restrictions whenever the profile matches.
-  const pool=p?facts:bullets
+  const hold=!!conflict&&matchingProfile(job,profile)
+  const pool=hold?[]:p?facts:bullets
   const reasons=new Map()
-  const evidence=pool.flatMap(x=>{
+  const ranked=pool.flatMap(x=>{
     if(!safe(x.text)||x.text.length>580||!safe(x.org)||!safe(x.id)||(x.limits||[]).some(l=>!safe(l)))return []
     const words=terms([x.text,...(x.topics||[])].join(' '))
     const hits=[...focus].filter(t=>words.has(t))
@@ -59,20 +76,26 @@ export function selection(job,q,profile,style=null){
     if(!score)return []
     reasons.set(x.id,'Matches '+hits.slice(0,4).join(', ')+(supported?' · also on résumé':''))
     return [{x,score}]
-  }).sort((a,b)=>b.score-a.score).slice(0,4)
+  }).sort((a,b)=>b.score-a.score)
+  // Keep one strong match per requested technology before filling by score.
+  const anchors=['sql','python'].filter(t=>focus.has(t))
+    .map(t=>ranked.find(r=>terms(r.x.text).has(t))).filter(Boolean)
+  const chosen=new Set()
+  for(const row of [...anchors,...ranked])if(chosen.size<4)chosen.add(row)
+  const evidence=ranked.filter(row=>chosen.has(row))
     .map(({x})=>({id:x.id,text:x.text,org:x.org,limits:x.limits||[]}))
   const query=terms(q.label+' '+job.title)
   const posting=(job.description||'').split(/\n+|(?<=[.!?])\s+/).filter(s=>s.trim()&&safe(s)&&s.length<=600)
     .map(s=>({s,n:[...terms(s)].filter(t=>query.has(t)).length})).sort((a,b)=>b.n-a.n)
     .slice(0,3).map(x=>x.s).join(' ')
   const profileStatus=p?'Matching profile · only approved examples are ranked.':profile?
-    'Profile name differs from the résumé. Using résumé bullets only.':'Using résumé bullets only.'
+    conflict+(hold?' Check or disconnect the profile before drafting.':' Using résumé bullets only.'):'Using résumé bullets only.'
   return {reasons,profileStatus,input:{kind,question:q.label,limit:Math.min(2500,q.limit||2500),posting,full:!!posting&&descriptionKind(job)==='full',
     role:safe(job.title)?job.title:'',evidence,style}}
 }
 
 const instructions={
-  draft:'Write a concise first-person answer in natural language. Address every subquestion. For an example give the problem, personal action and outcome. For process give concrete checks in order. For motivation connect a role requirement to evidence. Use one cited action per paragraph. Use first person and natural transitions. For process you may put actions in the present tense. Retain attribution, qualifiers and measured claims. For motivation, introduce a relevant action with "This role interests me because I ...". Never present team results as individual achievements. Never combine distinct projects as one incident. Use separate paragraphs with their own source IDs. Return JSON {"paragraphs":[{"text":"...","source":"source id"}]} or {"gap":"one specific question?"}.',
+  draft:'Write a concise first-person answer in natural language. Address every subquestion, including how you verified a fix if asked. Ask for the missing fact when a requested step lacks evidence. For an example give the problem, personal action and outcome. For process give concrete checks in order. For motivation connect a role requirement to evidence. Use one cited action per paragraph. Use first person and natural transitions. For process you may put actions in the present tense. Retain attribution, qualifiers and measured claims. For motivation, introduce a relevant action with "This role interests me because I ...". Never present team results as individual achievements. Never combine distinct projects as one incident. Use separate paragraphs with their own source IDs. Return JSON {"paragraphs":[{"text":"...","source":"source id"}]} or {"gap":"one specific question?"}.',
   critique:'Independently check the proposed answer against each cited source, its limits and every subquestion. Check relevance, coverage, specificity, ownership, tone, unsupported tools and results. Return JSON {"pass":true,"feedback":"brief reason"} or {"pass":false,"feedback":"specific correction or question"}.',
   revise:'Correct the flagged issues once. '
 }
@@ -86,7 +109,7 @@ function namesTool(answer){
   for(const match of answer.matchAll(/\b(?:use[ds]?|using|with|via|(?:tool|assistant|model) (?:called|named)|prompted)\s+([\w+#.-]+)/gi)){
     const name=match[1].replace(/\.+$/,'')
     if(/^(?:AI|ML|LLM|an?|the|my|our|team|assistant|tool|model|colleague|teammate|help|support)$/i.test(name))continue
-    if(/^[A-Z][\w+#.-]+$/.test(name)||/^(?:dbt|git|python|sql|copilot|chatgpt|claude|gemini|cursor)$/i.test(name))return true
+    if((!/^with /i.test(match[0])&&/^[A-Z][\w+#.-]+$/.test(name))||/[a-z][A-Z]|^[A-Z]{2}/.test(name)||/^(?:dbt|git|python|sql|copilot|chatgpt|claude|gemini|cursor)$/i.test(name))return true
   }
   return false
 }
@@ -97,6 +120,10 @@ export function validate(input,paragraphs){
     if(!source||Object.keys(part).length!==2||!safe(part?.text)||!part.text.trim()||part.text.includes('\0'))return 'Missing or invalid source.'
     const gap=claimGap(source,part.text,input.kind)
     if(gap)return gap
+  }
+  if(input.kind==='example'){
+    const organizations=new Set(paragraphs.map(p=>input.evidence.find(e=>e.id===p.source).org?.trim().toLowerCase()).filter(Boolean))
+    if(organizations.size>1)return 'Which single employer or project should this example describe?'
   }
   const answer=paragraphs.map(p=>p.text).join('\n\n')
   if(/\b(fix|correct|change)\b/i.test(input.question)&&!/\b(fix(?:ed|ing|es)|correct\w*|chang\w*|replac\w*|adjust\w*|resolv\w*|rewr\w*|repair\w*|switch\w*|updat\w*)\b/i.test(answer))
@@ -110,6 +137,9 @@ export function validate(input,paragraphs){
     for(const tool of ['SQL','Python'])if(new RegExp('\\b'+tool+'\\b','i').test(input.question)&&
       !new RegExp('\\b'+tool+'\\b','i').test(answer))return 'How did you check the '+tool+' work?'
   }
+  if(/\b(?:how (?:did|do|would) you (?:verify|validate|test|confirm|check)|how did you know|how (?:did|do) you make sure)\b/i.test(input.question)&&
+     !/\b(?:verify|verified|validat(?:e|ed)|test(?:ed)?|confirm(?:ed)?|check(?:ed)?|compar(?:e|ed)|reconcil(?:e|ed)|reran|rerun|monitor(?:ed)?)\b/i.test(answer))
+    return 'How did you verify that the change worked?'
   if(answer.length>input.limit)return 'Shorten to the field limit without cutting a claim.'
   return ''
 }

@@ -112,15 +112,6 @@ export default function Home() {
     return renewing.current
   }
 
-  async function hostedDraft(input:unknown,signal:AbortSignal){
-    const auth=await activeSession()
-    if(!snapshot||snapshot.preview||session.current!==auth)throw Error('Sign in first.')
-    const res=await fetch('/api/answer',{method:'POST',signal,credentials:'omit',redirect:'error',
-      headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token},
-      body:JSON.stringify({input,consent:true})})
-    if(!res.ok||session.current!==auth)throw Error('Hosted draft unavailable')
-    return res.json()
-  }
   async function readPosting(url:string,signal:AbortSignal){
     const auth=await activeSession()
     const result=await fetch('/api/posting',{
@@ -255,7 +246,7 @@ export default function Home() {
       <meta name="viewport" content="width=device-width, initial-scale=1"/>
     </Head>
     <style jsx global>{`body{margin:0}`}</style>
-    {snapshot ? <AnswerProvider.Provider value={snapshot.preview?null:hostedDraft}><Workspace key={refreshId} data={snapshot.data} actor={snapshot.actor} preview={snapshot.preview}
+    {snapshot ? <AnswerProvider.Provider value={!snapshot.preview}><Workspace key={refreshId} data={snapshot.data} actor={snapshot.actor} preview={snapshot.preview}
       careerAccess={careerAccess} studyLinks={studyLinks} planHistory={planHistory} owner={session.current?.user.id||"preview"}
       planAccess={process.env.NEXT_PUBLIC_ASCEND_PLANNER==='0'?undefined:planAccess}
       checkForm={snapshot.preview?undefined:checkForm}

@@ -4,17 +4,17 @@ import {accepts,screenTime} from './screening.mjs'
 import c from './ReviewTools.module.css'
 import s from './Workspace.module.css'
 
-export const AnswerProvider=createContext<any>(null)
+export const AnswerProvider=createContext(false)
 export default function AnswerCoach({job,question,forms,check,value,disabled,onUse}:any){
   if(!eligible(question)||check.reason||check.liveTitle||check.confirmed)return null
   const styles=references(forms.saved,question.label)
   const {input,reasons,profileStatus}=selection(job,question,forms.profile)
-  const identity=JSON.stringify([job.id,job.url,job.reqId,job.company,question.key,forms.profile?.version,job.versions?.at(-1)?.number,check.digest,check.at,value,input,styles])
+  const identity=JSON.stringify([job.id,job.url,job.reqId,job.company,question.key,forms.profile?.version,profileStatus,job.tailoring?.version,job.versions?.at(-1)?.number,check.digest,check.at,value,input,styles])
   return <Editor key={identity} {...{input,reasons,profileStatus,styles,question,disabled,onUse}} expires={check.at+screenTime}/>
 }
 
 function Editor({input,reasons,profileStatus,styles,question,disabled,onUse,expires}:any){
-  const remote=useContext(AnswerProvider)
+  const showPreview=useContext(AnswerProvider)
   const [open,toggle]=useState(false)
   const [style,choose]=useState('')
   const [cloud,select]=useState(false)
@@ -24,7 +24,10 @@ function Editor({input,reasons,profileStatus,styles,question,disabled,onUse,expi
   useEffect(()=>()=>active.current?.abort(),[])
   const payload={...input,style:styles.find(x=>x.id===style)?.style||null}
   function clear(){show(null)}
-  function current(){return Number.isFinite(expires)&&Date.now()<expires}
+  function current(){
+    const now=Date.now()
+    return Number.isFinite(expires)&&now<expires&&expires-screenTime<=now+30000
+  }
   async function generate(){
     if(disabled||working||active.current||cloud)return
     if(!current())return show({gap:'Recheck the questions before drafting.'})
@@ -57,7 +60,7 @@ function Editor({input,reasons,profileStatus,styles,question,disabled,onUse,expi
             <option value="">No reference</option>{styles.map(x=><option key={x.id} value={x.id}>{x.label}</option>)}
           </select><small>Only paragraph count and sentence length guide the draft.
           {payload.style&&<> Selected format · {payload.style.paragraphs} paragraph(s), {payload.style.shortSentences?'short':'longer'} sentences.</>}</small></label>}
-        {remote&&<label>Drafting model<select disabled={working} value={cloud?'hosted':'local'} onChange={e=>{select(e.target.value==='hosted');clear()}}>
+        {showPreview&&<label>Drafting model<select disabled={working} value={cloud?'hosted':'local'} onChange={e=>{select(e.target.value==='hosted');clear()}}>
           <option value="local">On device</option><option value="hosted">Hosted · preview only</option></select></label>}
         {cloud&&<><p>Hosted drafting is locked. This preview stays on this device. Future requests would include these inputs and, for follow-up checks, the generated draft and feedback.</p>
           <div className={c.excerpt}>{JSON.stringify(payload,null,2)}</div>
