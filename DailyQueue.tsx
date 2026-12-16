@@ -258,6 +258,7 @@ export default function DailyQueue({threads,setThreads,data,actor,profile,setPro
     {!pool.length&&!rows.length&&<p className={q.message}>Add a role or import a shortlist to prepare applications.</p>}
     {error&&<p className={q.warn} role="alert">{error}</p>}
     {note&&<div className={q.message} role="status">{note}</div>}
+    <div className={q.line}><a className={s.link} href="/answer-benchmark" target="_blank" rel="noopener noreferrer">Compare fictional answers ↗</a></div>
     <SavedAnswers forms={forms} disabled={working}/>
     {!!rows.length&&<>
       <div className={q.line}>

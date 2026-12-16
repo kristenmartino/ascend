@@ -4,22 +4,22 @@ import {eligible,context,compose,validate,references,selection,onDevice,promptVe
 import {hosted,validPayload} from './hosted-answer.mjs'
 import {draftAnswers} from './answer-drafts.mjs'
 
-import {fixture,examples,setup,replay} from './answer-benchmark.mjs'
+import {fixture,examples,setup,replay,compare,unsupported} from './answer-benchmark.mjs'
 const {job,q,input,paragraphs}=setup(examples[0])
 const ok={pass:true,feedback:'Covers each requested point.'}
 const queue=(...values)=>async ()=>values.shift()
-for(const example of examples)test(fixture+' '+example.question,async()=>{
+for(const example of examples)test(fixture+' '+example.role+' '+example.question,async()=>{
   const {job,q,input,paragraphs}=setup(example)
   const baseline=await draftAnswers(job,{screen:true,questions:[q],answers:['']})
   const result=await compose(input,queue({paragraphs},ok))
   const count=s=>example.parts.filter(p=>p.test(s)).length
-  assert.equal(count(result.text),example.expected)
+  assert.equal(count(result.text),example.parts.length)
   assert(result.text.length<=q.limit)
   assert(!JSON.stringify(input).includes('@'))
   assert(!input.posting.includes('Oracle'))
   assert.equal(input.full,false)
   const coverage=text=>example.parts.map(p=>[p.source,p.test(text)])
-  assert.equal(count(baseline.answers[0]),example===examples[0]?2:0)
+  if(example.expected)assert.equal(count(baseline.answers[0]),example===examples[0]?2:0)
   console.log(JSON.stringify({fixture,promptVersion,model:'scripted',baseline:baseline.answers[0],proposal:result.text,
     coverage:[coverage(baseline.answers[0]),coverage(result.text)],length:[baseline.answers[0].length,result.text.length],
     missingEvidence:!!result.gap,reviewRequired:true,apiUSD:0}))
@@ -237,7 +237,7 @@ test('replay identical fixtures with two scripted adapters without logging draft
     const {input,stage}=JSON.parse(messages[1].content)
     assert(!messages[1].content.includes('@'))
     if(stage==='critique')return ok
-    return {paragraphs:setup(examples.find(x=>x.question===input.question)).paragraphs}
+    return {paragraphs:setup(examples.find(x=>x.question===input.question&&(!x.description||x.role===input.role))).paragraphs}
   })
   const bad=await replay('mock-unsupported',async messages=>{
     const {input,stage}=JSON.parse(messages[1].content)
@@ -247,4 +247,31 @@ test('replay identical fixtures with two scripted adapters without logging draft
   assert(good.every(r=>r.proposal.coverage.every(Boolean)&&r.requests===2))
   assert(bad.every(r=>r.withheld&&r.blocked===2&&r.requests===4))
   assert(!JSON.stringify([good,bad]).includes('Oracle'))
+})
+
+test('default Astra fails closed on mini pricing and still needs a reservation',async()=>{
+  const config={...env}
+  delete config.ASCEND_MODEL
+  const request=async(url,o)=>{
+    assert.equal(JSON.parse(o.body).model,'gpt-6.3-astra')
+    const {stage}=JSON.parse(JSON.parse(o.body).messages[1].content)
+    return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(stage==='critique'?ok:{paragraphs})}}],usage:{prompt_tokens:100,completion_tokens:50}})
+  }
+  await assert.rejects(hosted({...options,env:config,request}))
+  Object.assign(config,{ASCEND_INPUT_USD_PER_M:'8',ASCEND_OUTPUT_USD_PER_M:'40',ASCEND_MAX_USD:'1'})
+  await assert.rejects(hosted({...options,env:config,reserve:async()=>false,request}))
+  const result=await hosted({...options,env:config,request})
+  assert.equal(result.usage.model,'gpt-6.3-astra')
+  assert.equal(result.usage.estimatedUSD,0.0056)
+  assert.equal(result.usage.maximumUSD,0.608)
+})
+test('all comparison cases have distinct evidence and reject the negative control',async()=>{
+  assert.equal(examples.length,32)
+  assert.equal(new Set(examples.map(x=>x.role+x.question)).size,32)
+  for(const e of examples){
+    const good=await compare(e)
+    assert(good.result.text)
+    const bad=await compare(e,unsupported)
+    assert(!bad.result.text&&bad.result.gap&&bad.blocked===2)
+  }
 })

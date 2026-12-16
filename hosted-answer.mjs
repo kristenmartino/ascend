@@ -1,7 +1,8 @@
 // Server only. A per-instance counter cannot enforce a shared spend cap.
 import {compose,eligible,safe} from './answer-engine.mjs'
 
-const models=['gpt-5.4-mini-2026-03-17']
+import {preferredModel,alternativeModel} from './answer-models.mjs'
+const models=[preferredModel,alternativeModel]
 function requireLimit(ok){if(!ok)throw Error('Hosted answer unavailable')}
 const positive=n=>Number.isSafeInteger(n)&&n>0
 const exact=(object,keys)=>object&&Object.keys(object).sort().join()===keys.split(' ').sort().join()
@@ -16,11 +17,13 @@ export function validPayload(v){
 }
 export async function hosted({input,consent,actor,env,reserve,request=fetch,signal}){
   requireLimit(actor&&consent===true&&env.ASCEND_HOSTED==='enabled'&&env.OPENAI_API_KEY&&validPayload(input))
-  const model=env.ASCEND_MODEL,rateIn=Number(env.ASCEND_INPUT_USD_PER_M),rateOut=Number(env.ASCEND_OUTPUT_USD_PER_M)
+  const model=env.ASCEND_MODEL??preferredModel,rateIn=Number(env.ASCEND_INPUT_USD_PER_M),rateOut=Number(env.ASCEND_OUTPUT_USD_PER_M)
   const cap=Number(env.ASCEND_MAX_USD),maxIn=Number(env.ASCEND_INPUT_TOKENS),maxOut=Number(env.ASCEND_OUTPUT_TOKENS)
   const calls=Number(env.ASCEND_CALLS)
   requireLimit(models.includes(model)&&[rateIn,rateOut,cap].every(x=>Number.isFinite(x)&&x>0)&&
     positive(maxIn)&&maxIn<=32000&&positive(maxOut)&&maxOut<=1500&&[2,4].includes(calls))
+  // Reject stale mini pricing if the preferred model takes effect.
+  requireLimit(model!==preferredModel||(rateIn>=8&&rateOut>=40))
   const maximumUSD=calls*(maxIn*rateIn+maxOut*rateOut)/1e6
   requireLimit(maximumUSD>0&&maximumUSD<=cap&&typeof reserve==='function'&&await reserve(actor,maximumUSD)===true)
   const usage={model,maximumUSD,requests:0,inputTokens:0,outputTokens:0,estimatedUSD:0}

@@ -190,3 +190,45 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
     assert.deepEqual(errors,[])
   }finally{await browser.close()}
 })
+
+test('comparison is isolated, responsive and resets votes on reload',{skip:process.env.ASCEND_REVIEW_TEST!=='1'},async()=>{
+  const browser=await launchBrowser()
+  const origin='https://ascend-test.invalid'
+  const errors=[]
+  try{
+    const p=await browser.newPage()
+    p.setDefaultTimeout(6000)
+    p.on('pageerror',e=>errors.push(e.message))
+    await p.setRequestInterception(true)
+    p.on('request',async req=>{
+      const u=new URL(req.url())
+      const html=u.pathname==='/answer-benchmark'
+      if(u.origin!==origin||(!html&&!u.pathname.startsWith('/_next/static/'))||req.method()!=='GET'){
+        errors.push(u.pathname)
+        return req.abort()
+      }
+      const path=html?'.next/server/pages/answer-benchmark.html':'.next'+u.pathname.slice(6)
+      return req.respond({status:200,contentType:html?'text/html; charset=utf-8':path.endsWith('.css')?'text/css':'application/javascript',body:await readFile(path)})
+    })
+    await p.goto(origin+'/answer-benchmark')
+    await p.waitForSelector('section:nth-child(2)')
+    assert.equal(await p.$$eval('section',els=>els.length),2)
+    assert.equal(await p.$$eval('select:nth-of-type(1)',els=>els[1].options.length),32)
+    await p.evaluate(()=>document.querySelectorAll('[role=group]').forEach(g=>g.querySelector('button').click()))
+    await p.waitForFunction(()=>document.body.innerText.includes('1 of 32 fully reviewed'))
+    await p.click('input[type=checkbox]')
+    await p.waitForFunction(()=>document.body.innerText.includes('Withheld.'))
+    await p.click('input[type=checkbox]')
+    await p.select('select','Applied AI')
+    await p.waitForFunction(()=>document.body.innerText.includes('1 of 5')&&document.querySelectorAll('section')[1]?.innerText.includes('retrieval recall'))
+    for(const width of [390,1280]){
+      await p.setViewport({width,height:860})
+      assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width)
+      assert.equal(await p.evaluate(()=>document.querySelectorAll('section')[0].offsetTop===document.querySelectorAll('section')[1].offsetTop),width>680)
+    }
+    await p.reload()
+    await p.waitForSelector('section')
+    assert.equal(await p.$$eval('[aria-pressed=true]',els=>els.length),0)
+    assert.deepEqual(errors,[])
+  }finally{await browser.close()}
+})

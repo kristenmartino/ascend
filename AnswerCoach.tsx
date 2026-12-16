@@ -62,7 +62,7 @@ function Editor({input,reasons,profileStatus,styles,question,disabled,onUse,expi
           {payload.style&&<> Selected format · {payload.style.paragraphs} paragraph(s), {payload.style.shortSentences?'short':'longer'} sentences.</>}</small></label>}
         {showPreview&&<label>Drafting model<select disabled={working} value={cloud?'hosted':'local'} onChange={e=>{select(e.target.value==='hosted');clear()}}>
           <option value="local">On device</option><option value="hosted">Hosted · preview only</option></select></label>}
-        {cloud&&<><p>Hosted drafting is locked. This preview stays on this device. Future requests would include these inputs and, for follow-up checks, the generated draft and feedback.</p>
+        {cloud&&<><p>GPT-6.3 Astra is preferred. Hosted drafting is locked. This preview stays on this device. Future requests would include these inputs and, for follow-up checks, the generated draft and feedback.</p>
           <div className={c.excerpt}>{JSON.stringify(payload,null,2)}</div>
           <button type="button" className={s.link} onClick={()=>{select(false);clear()}}>Return to on-device drafting</button></>}
         {!cloud&&<div className={c.bar}>
