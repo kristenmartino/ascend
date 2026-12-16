@@ -4,6 +4,7 @@ import {answerIndex,restoreAnswers,withAnswers} from './answer-memory.mjs'
 import {useState,useRef,useEffect,useMemo} from 'react'
 import {planForm,fieldNames,handoff,validCheck,assistedFillTask} from './assist.mjs'
 import s from './Workspace.module.css'
+import LocalHandoff from './LocalHandoff'
 import q from './DailyQueue.module.css'
 
 // No account tokens, contact data, private answers or PDFs in the handoff.
@@ -12,6 +13,10 @@ export function FormAssist({job,route,check,inspect,disabled,running,eligible=fa
   if(!route)return null
   const needs=check?.needs||[]
   const ok=validCheck(check)
+  const reason=check?.reason||job.dispatch?.reason
+  const blocked=job.historyDuplicate||job.priorFlag||['prior','closed','changed','expired','stale'].includes(reason)||
+    (job.dispatch&&job.dispatch.state!=='manual')
+  const manual=!route.scan||['login','consent','assessment','verification','steps','interactive','questions'].includes(reason)
   const canScan=route.scan&&inspect&&job.versions?.at(-1)?.number
   async function copy(fill=false){
     try{
@@ -30,15 +35,16 @@ export function FormAssist({job,route,check,inspect,disabled,running,eligible=fa
     <div className={q.actions}>
       {canScan&&<button type="button" className={s.btn} disabled={disabled} onClick={inspect}>{running?'Checking…':check?'Recheck form':'Check form'}</button>}
       <a className={s.link} target="_blank" rel="noopener noreferrer" href={route.url}>Open {route.provider==='jobvite'?'Jobvite form':new URL(route.url).hostname.replace(/^www\./,'')} ↗</a>
-      {!ok&&<button type="button" className={s.link} disabled={disabled} onClick={()=>copy()}>Copy review task</button>}
+      {!ok&&!manual&&!blocked&&<button type="button" className={s.link} disabled={disabled} onClick={()=>copy()}>Copy review task</button>}
     </div>
-    {approved&&!ok&&<div className={q.fill}>
+    {!blocked&&!ok&&manual&&<LocalHandoff job={job} busy={disabled||running} dirty={false}/>}
+    {approved&&!ok&&!manual&&!blocked&&<div className={q.fill}>
       <b>Continue with a browser assistant</b>
       <p>Paste these instructions into Dot or another browser assistant. It will be asked to wait for confirmation before entering contact details or attaching files, and stop before submission.</p>
       <button type="button" className={s.btn} disabled={disabled} onClick={()=>copy(true)}>Copy fill instructions</button>
     </div>}
     {copyState&&<p role="status">{copyState}</p>}
-        {!approved&&!ok&&!copyState&&<p className={q.hint}>{job.status==='Approved'?'Open Apply for browser filling instructions.':'For help filling this form, choose Edit → Approve only, then open Apply.'}</p>}
+        {!approved&&!ok&&!manual&&!blocked&&!copyState&&<p className={q.hint}>{job.status==='Approved'?'Open Apply for browser filling instructions.':'For help filling this form, choose Edit → Approve only, then open Apply.'}</p>}
   </div>
 }
 export function useFormChecks(data,checkForm,profile:any=null,save=null){
