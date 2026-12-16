@@ -1,6 +1,6 @@
 import {sections} from './resume-sections.mjs'
 import {useEffect,useRef,useState} from 'react'
-import {chat,intent,documents,matchingProfile,screeningContext,stageChanges} from './application-chat.mjs'
+import {chat,asksPay,intent,documents,matchingProfile,screeningContext,stageChanges} from './application-chat.mjs'
 import {languageOptions,checkProfile} from './tailor.mjs'
 import c from './ReviewTools.module.css'
 import s from './Workspace.module.css'
@@ -48,8 +48,10 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
     statusTo('Checking on-device AI…');report('')
     try{
       const model=(window as any).LanguageModel
-      const available=await model?.availability(languageOptions)
-      if(intent(request)!=='rank'&&(!available||available==='unavailable'))throw Error('Use Chrome with on-device AI enabled. Your drafts are unchanged.')
+      if(!asksPay(request,turns)&&intent(request)!=='rank'){
+        const available=await model?.availability(languageOptions)
+        if(!available||available==='unavailable')throw Error('Use Chrome with on-device AI enabled. Your drafts are unchanged.')
+      }
       ctrl.signal.throwIfAborted()
       const reply=await chat({job,profile,questions,turns,request,model,readPosting,signal:ctrl.signal,progress:statusTo})
       ctrl.signal.throwIfAborted()
@@ -89,7 +91,7 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
       {turns.slice(0,-1).map((t,i)=><details key={i}><summary>{t.request}</summary><div className={c.history}>{t.feedback}
         {t.changes.map(x=><p key={x.id}>{x.decision} · {x.after}</p>)}</div></details>)}
       {last&&<div className={c.reply} aria-live="polite"><b>{last.request}</b>{last.feedback}
-        <p><small>{last.partial?'Full posting unavailable. Check the original listing.':'Full posting'}{last.sectioned?' · Reviewed in sections using summarized evidence.':''}</small></p>
+        <p><small>{last.partial?'Full posting unavailable. Check the original listing.':last.reduced?'Full posting available · AI retry used excerpts':'Full posting'}{last.sectioned?' · Reviewed in sections using summarized evidence.':''}</small></p>
         {last.issues?.map(issue=><p key={issue}>{issue}</p>)}
         {!!last.skipped&&<p>{last.skipped} unsupported edits omitted. Ask for another revision.</p>}</div>}
       {last?.changes.length>0&&(stale?<p>Application context changed. Ask again to revise the current draft.</p>:<>
@@ -109,7 +111,7 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
       </>)}
       <div className={c.prompts}>{starters.map(([label,text])=><button type="button" key={label} disabled={working||disabled}
         onClick={()=>{write(text);prompt.current?.focus()}}>{label}</button>)}</div>
-      <small>{intent(input)==='edit'?'Edit suggestions · Review before saving':intent(input)==='rank'?'Project comparison · Discussion only':'Discussion only · Ask to rewrite or revise for suggested edits'}</small>
+      <small>{asksPay(input,turns)?'Posting pay lookup · Discussion only':intent(input)==='edit'?'Edit suggestions · Review before saving':intent(input)==='rank'?'Project comparison · Discussion only':'Discussion only · Ask to rewrite or revise for suggested edits'}</small>
       <div className={c.compose}>
         <textarea ref={prompt} aria-label="Application message" placeholder={last?'Ask a follow-up or refine the edits…':'Ask about the whole application…'}
           rows={3} maxLength={1800} value={input} disabled={working||disabled} onChange={e=>write(e.target.value)}

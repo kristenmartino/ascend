@@ -4,7 +4,7 @@ const signals=[
   ['payments',/\bpayments?\b/i,6],['prioritization',/\b(?:prioritiz\w*|backlog)\b/i,4],
   ['user stories and acceptance criteria',/user stories|acceptance criteria/i,4],
   ['feedback',/\bfeedback\b/i,4],['customer discovery',/customer discovery|customer interviews|user research/i,4],
-  ['financial analysis',/\bfinanc\w*/i,3],['reconciliation',/reconcil\w*/i,4],
+  ['financial analysis',/\bfinancial (?:analysis|modeling|modelling)\b/i,3],['reconciliation',/reconcil\w*/i,4],
   ['testing',/\btest(?:s|ing|ed)?\b/i,2],['quality',/\bquality\b/i,1],
   ['revenue',/\brevenue\b/i,3],['integration',/integrat\w*/i,3],
   ['forecasting',/forecast\w*/i,4],['analytics',/analytics|analytical/i,2],
@@ -47,18 +47,35 @@ const str={type:'string'}
 export const rankSchema={type:'object',properties:{ranking:{type:'array',items:{type:'object',
   properties:{id:str,requirement:str,reason:str},required:['id','requirement','reason'],additionalProperties:false}}},
   required:['ranking'],additionalProperties:false}
-export function comparison(items,raw,posting,connected){
+// Preserve the introduction and footer, then favor requirements shared with
+// the candidate projects. Keep excerpts verbatim for quote verification.
+export function excerpts(posting,items){
+  if(posting.length<=3400)return posting
+  const relevant=signals.filter(([key])=>items.some(x=>x.matches.includes(key)))
+  const parts=[...new Set(posting.split(/\n+|(?<=[.!?])\s+/).flatMap(x=>x.match(/.{1,480}/gu)||[]))]
+  const score=x=>relevant.reduce((n,[,re,w])=>n+(re.test(x)?w:0),0)
+  const keep=new Set([parts[0],parts.at(-1)])
+  let remaining=2400
+  for(const part of [...parts].sort((a,b)=>score(b)-score(a))){
+    if(!keep.has(part)&&part.length+1<=remaining){keep.add(part);remaining-=part.length+1}
+  }
+  return parts.filter(x=>keep.has(x)).join('\n')
+}
+export function comparison(items,raw,posting,connected,failure='',reduced=false){
   if(!items.length)return 'No projects were identified. Check the Projects heading or connect a matching profile to compare alternatives.'
+  if(!posting.trim())return 'No posting text available. Add the job description to compare projects for this role.'
   let ranked
   try{
     const {ranking}=JSON.parse(raw)
-    if(ranking.length===items.length&&new Set(ranking.map(x=>x.id)).size===items.length){
+    if(Array.isArray(ranking)&&new Set(ranking.map(x=>x.id)).size!==ranking.length){
+      failure='The AI ranked a project more than once.'
+    }else if(ranking.length===items.length){
       const ordered=ranking.map(({id,reason,requirement})=>{
         const item=items.find(x=>x.id===id)
         if(!item||typeof reason!=='string'||reason.trim().length<24||reason.length>380||
-          typeof requirement!=='string'||requirement.trim().length<8||norm(requirement).length<7||!norm(posting).includes(norm(requirement))||
+          typeof requirement!=='string'||requirement.trim().length<8||norm(requirement).length<7||!posting.replace(/\s+/g,' ').includes(requirement.trim().replace(/\s+/g,' '))||
           !norm(reason).includes(norm(item.name))||/I will|I’ll|provided information/i.test(reason))throw Error()
-        return {...item,reason}
+        return {...item,reason:reason+' Posting excerpt — “'+requirement.trim()+'”'}
       })
       ranked=ordered
     }
@@ -75,7 +92,9 @@ export function comparison(items,raw,posting,connected){
     const why=reason||((matches.length?'Shared posting terms include '+matches.join(', ')+'.':'Few direct matches to the posting.')+' '+text)
     return (i+1)+'. '+name+' · '+(selected?'On résumé':item.limits?.includes('Course project')?'Course project':'Alternative')+' · '+action+'\n'+why
   })
-  const intro=[ranked?'Ranked by fit for this role.':'Ranked locally by shared terms in the job description and project examples.',
+  const intro=[ranked?(reduced?'On-device AI ranked projects using posting excerpts and project details.':'On-device AI ranked projects by fit for this role.'):
+    (failure||'The AI response failed checks for a complete ranking with verifiable posting excerpts.')+' Ranked locally by shared terms in the job description and project examples.',
+    list.some(x=>!x.selected)?'Alternatives include up to three profile projects shortlisted by shared terms.':'',
     !connected?'Connect a matching profile to compare additional projects.':!list.some(x=>x.selected)?'No current project section identified.':!list.some(x=>!x.selected)?'No additional projects found.':''].filter(Boolean).join(' ')
   return [intro,...lines].join('\n\n')
 }

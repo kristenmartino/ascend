@@ -1,9 +1,9 @@
-import {candidates,comparison,rankSchema} from './project-comparison.mjs'
+import {candidates,comparison,excerpts,rankSchema} from './project-comparison.mjs'
 import {resumeLines,sectionIssue,guidance,style} from './resume-sections.mjs'
 import {languageOptions} from './tailor.mjs'
-import {reviewMode,resolvePosting} from './review-ai.mjs'
+import {reviewMode,resolvePosting,directReply,lookupKind} from './review-ai.mjs'
 
-const contact=/https?:\/\/\S+|\S+@\S+|(?:www\.)?\b(?:linkedin|github)\.com\/\S+|(?:\+?1[ .-]?)?\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}\b/gi
+const contact=/https?:\/\/\S+|\S+@\S+|(?:www\.)?\b(?:linkedin|github)\.com\/\S+|(?:\+?1[ .-]?)?\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4}\b/gi
 const clean=s=>String(s??'').replace(contact,'[contact removed]')
 export function matchingProfile(job,p){
   const name=s=>s?.split('\n')[0].trim().toLowerCase()
@@ -14,6 +14,17 @@ export function screeningContext(check){
     question:clean(q.label),answer:reviewMode(q)==='edit'?clean(check.answers?.[i]):'[personal decision withheld]'
   }))
 }
+const signOff=/^(?:best(?: wishes| regards)?|(?:warm |kind |with )?regards|sincerely(?: yours)?|respectfully|yours (?:truly|sincerely|faithfully)|thanks|thank you)[,!.\s]*$/i
+function historicalText(v,job){
+  const resume=String(v.resume||'').trim()
+  const visible=documents(v).map(r=>r.text)
+  // Some earlier versions contain just a summary fragment, with no header.
+  const name=job.resume?.split(/\r?\n/)[0]?.trim().toLowerCase()
+  if(resume&&!/[\r\n]/.test(resume)&&resume.toLowerCase()!==name&&
+     !/^[\p{Lu}][\p{L}'-]*(?:\s+[\p{Lu}][\p{L}'.-]*){0,4}$/u.test(resume)&&
+     !visible.includes(resume)&&clean(resume)===resume)visible.unshift(resume)
+  return [v.number,visible.join('\n')]
+}
 export function documents(job){
   const rows=[]
   for(const row of resumeLines(job.resume||'')){
@@ -22,6 +33,7 @@ export function documents(job){
   }
   for(const m of (job.coverLetter||'').matchAll(/[^\r\n]+/g)){
     const text=m[0].trim()
+    if(signOff.test(text)||text&&text.toLowerCase()===job.resume?.split(/\r?\n/)[0]?.trim().toLowerCase())break
     if(text&&clean(text)===text)rows.push({id:'L'+(rows.length+1),field:'coverLetter',start:m.index+m[0].indexOf(text),text,editable:true})
   }
   return rows
@@ -85,38 +97,63 @@ async function digest(model,context,source,signal,progress){
   }
   return notes.join('\n')
 }
+// A factual pay lookup must not depend on model availability or context size.
+export function asksPay(request,turns=[]){
+  const current=request.replace(/\bpay (attention|close attention|off|down|for)\b/gi,'')
+  if(intent(current)!=='discuss')return false
+  return lookupKind({request:current.trim().replace(/^what does (?:this|the) (?:role|job|position) pay\??$/i,'salary'),target:turns.at(-1)?.payLookup?'salary':''})==='pay'
+}
 export function intent(request){
-  const veto=/\b(?:discuss first|discussion only|no (?:edits?|revisions?|changes?)|(?:do not|don['’]t|without|before) (?:make |making |suggesting |proposing )?(?:any )?(?:edit|revis|rewrit|chang|draft)\w*)\b/i.test(request)
-  if(!veto&&/\b(?:revise|rewrite|redraft|reword|improve (?:my|this|the|both)|suggest (?:edits|changes|revisions)|propose (?:specific )?(?:improvements|edits|changes)|edit (?:this|my|the|both)|make (?:these|those|the) changes)\b/i.test(request))return 'edit'
+  const caution=/\b(?:should (?:I|we|you)|would (?:I|we|it)|do (?:I|we) need to|what (?:would|should|could) you|do you (?:think|recommend)|do not|don['’]t|not yet|never|just discuss|only discuss|feedback only|advice only|hold off|no (?:suggested |actual )?(?:edits?|changes?|rewrites?|revisions?))\b/i.test(request)
+  const veto=caution||/\b(?:discuss first|discussion only|no (?:edits?|revisions?|changes?)|(?:do not|don['’]t|without|before) (?:make |making |suggesting |proposing )?(?:any )?(?:edit|revis|rewrit|chang|draft)\w*)\b/i.test(request)
+  if(!veto&&/\b(?:revise|rewrite|redraft|reword|improve (?:my|this|the|both)|suggest (?:edits|changes|revisions)|propose (?:specific )?(?:improvements|edits|changes)|edit (?:this|my|the|both)|(?:apply|make) (?:these|those|the|both|all) (?:changes|edits|revisions)|use the (?:first|second|third) suggestion)\b/i.test(request))return 'edit'
   if(/\bprojects?\b/i.test(request)&&/\b(?:compar\w*|rank\w*|evaluat\w*|selection|strongest|best|keep|replace|remove)\b/i.test(request))return 'rank'
   return 'discuss'
 }
 const discussSchema={type:'object',properties:{feedback:string},required:['feedback'],additionalProperties:false}
 export async function chat({job,profile,questions,turns,request,model,readPosting,signal,progress}){
-  const found=await resolvePosting(job,readPosting,signal)
+  const payLookup=asksPay(request,turns)
+  const found=await resolvePosting(job,readPosting,signal,payLookup)
+  if(payLookup){
+    const {feedback}=directReply('pay',found)
+    return {request,feedback,payLookup,changes:[],issues:[],skipped:0,partial:!!found.reviewUnavailable,sectioned:false}
+  }
   const rows=documents(job)
   const p=matchingProfile(job,profile)?profile:null
   const context={company:job.company,title:job.title,request:clean(request),postingStatus:found.reviewUnavailable?'partial or unavailable':'full'}
+  const conversation=turns.map(t=>[clean(t.request),clean(t.feedback),t.changes.map(c=>[clean(c.before),clean(c.after),c.decision])])
   const mode=intent(request)
   if(mode==='rank'){
     progress('Comparing selected projects and alternatives…')
     const items=candidates(rows,p,found)
     const posting=clean(found.description)
-    const prompt=rules+' Rank every project ID exactly once, strongest first. For each, quote a short exact requirement from the posting in requirement. In reason, name the project exactly and explain how its evidence supports or falls short of that requirement. Respect limits. Return JSON now. No edits.'
-    let raw=null
-    if(items.length&&posting&&model)try{
-      raw=await run(model,prompt,JSON.stringify({...context,posting,current:rows.map(({section,text})=>({section,text})),questions,previous:turns.at(-1)?.request,projects:items.map(({id,name,text,selected,limits})=>({id,name,text:clean(text),selected,limits}))}),signal,rankSchema,progress)
-    }catch{signal.throwIfAborted()}
-    return {request,feedback:comparison(items,raw,posting,!!p),changes:[],skipped:0,issues:[],partial:!!found.reviewUnavailable,sectioned:false}
+    const prompt=rules+' Return exactly '+items.length+' entries, strongest first. Use each of these IDs once and stop after the last project: '+items.map(x=>x.id).join(', ')+'. For each, quote a short exact requirement from the posting in requirement. In reason, use at most 45 words. Name the project exactly and explain how its evidence supports or falls short of that requirement. Respect limits. Return JSON now. No edits.'
+    let raw=null,source=posting,reduced=false,failure='On-device AI is unavailable.'
+    if(items.length&&posting.trim()&&model)try{
+      const projects=items.map(({id,name,text,selected,limits})=>({id,name:clean(name),text:clean(text),selected,limits}))
+      const previous=conversation.at(-1)
+      const rank=payload=>run(model,prompt,JSON.stringify({...context,projects,previous,...payload}),signal,rankSchema,progress)
+      raw=await rank({posting:source,current:rows.map(({section,text})=>({section,text})),questions})
+      if(raw===null){
+        progress('Retrying with project details and posting excerpts…')
+        reduced=true
+        source=excerpts(posting,items)
+        raw=await rank({posting:source,postingStatus:'project-focused excerpts'})
+      }
+      failure=raw===null?'The comparison exceeded the on-device model’s capacity.':''
+    }catch{signal.throwIfAborted();failure='On-device AI could not complete the comparison.'}
+    return {request,feedback:comparison(items,raw,source,!!p,failure,reduced),reduced:reduced&&raw!=null,changes:[],skipped:0,issues:[],partial:!!found.reviewUnavailable,sectioned:false}
   }
   const editing=mode==='edit'
   const background={
-    posting:clean(found.description),questions,savedAnswers:clean(job.answers),
-    conversation:turns.map(t=>[clean(t.request),clean(t.feedback),t.changes.map(c=>[c.before,c.after,c.decision])]),
+    // Free-form answer blobs lack reliable question boundaries. Only include
+    // structured answers filtered by screeningContext, including on follow-up.
+    posting:clean(found.description),questions,
+    conversation,
     experience:p?.items.map(x=>[p.jobs.find(j=>j.id===x.job)?.name,clean(x.text),x.limits]),
     skills:p?.skills.map(x=>x.label),education:p?.education,
-    history:(job.versions||[]).filter(v=>v.resume!==job.resume||v.coverLetter!==job.coverLetter||v.answers!==job.answers)
-      .map(v=>[v.number,clean(v.resume),clean(v.coverLetter),clean(v.answers)])
+    history:(job.versions||[]).filter(v=>v.resume!==job.resume||v.coverLetter!==job.coverLetter)
+      .map(v=>historicalText(v,job))
   }
   const current=rows.map(({id,text,editable,section,employer})=>({id,text,editable,section,employer}))
   const kinds=[...new Set(current.filter(r=>r.editable&&r.section).map(r=>r.section))]
