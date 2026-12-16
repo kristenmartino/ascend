@@ -15,6 +15,7 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
     resume:'ALEX TAYLOR\nOrlando, FL | 202-555-0100 | alex@example.org\n\nEXPERIENCE\n• Built Power BI dashboards to reconcile weekly sales.\n• Led reporting projects to check duplicate returns and investigate discrepancies across stores.',
     coverLetter:'Dear hiring team,\n\nI build reports for retail teams and reconcile weekly sales.\n\nBest,\nAlex Taylor'}
   const data=saveJob(workspace(),role,actor,'approve')
+  data.answerBook=[{id:'draft:demo',label:'Describe a Power BI project',value:'I used Oracle.\n\nI led a team.',savedAt:new Date().toISOString()}]
   data.dailyBatch={ids:[data.jobs[0].id],date:today()}
   let snapshot={data,revision:0}
   const errors=[]
@@ -43,6 +44,7 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
       }
       if(path==='/api/check-form')return json({screen:true,digest:'a'.repeat(64),at:Date.now(),questions:[
         {key:'project',label:'Describe a Power BI project',kind:'textarea',choices:[],limit:200}]})
+      if(path==='/api/answer')errors.push('Unexpected hosted draft request')
       if(path==='/api/apply')errors.push('Unexpected attempt to submit')
       if(path==='/api/study')return json({})
       return json([])
@@ -94,6 +96,17 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
     await p.click('dialog button[aria-label="Close dialog"]')
     const before=await value(answer)
     await click('Draft with evidence')
+    assert.match(await p.evaluate(()=>document.body.innerText),/Matches power, bi/i)
+    const bank='select:has(option[value="draft:demo"])'
+    assert.equal(await value(bank),'')
+    await p.select(bank,'draft:demo')
+    await p.select('select:has(option[value=hosted])','hosted')
+    await p.waitForFunction(()=>document.body.innerText.includes('This preview stays on this device'))
+    const preview=await p.evaluate(()=>document.body.innerText)
+    assert.match(preview,/Selected format · 2 paragraph/)
+    assert(!preview.includes('Oracle')&&!preview.includes('Generate proposal'))
+    assert.equal(await value(answer),before)
+    await click('Return to on-device drafting')
     await click('Generate proposal')
     await p.waitForFunction(()=>document.body.innerText.includes('Sources by paragraph'))
     assert.equal(await value(answer),before)
@@ -104,6 +117,7 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
     await click('Use proposal')
     assert.equal(await value(answer),'I built Power BI dashboards to reconcile weekly sales.')
     assert.equal(snapshot.revision,0)
+    snapshot.data.answerBook=[] // Restore the empty fixture before testing saved answers.
     await open()
     assert.equal(await value(answer),before)
     await click('Ask AI')
