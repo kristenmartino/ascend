@@ -1,3 +1,4 @@
+import {orderedCandidates} from './job-links.mjs'
 import {submissionsPaused,pauseMessage} from './submission-pause.mjs'
 import ApplicationChat from './ApplicationChat'
 import ReviewAI from './ReviewAI'
@@ -103,7 +104,7 @@ function ReviewItem({threads,setThreads,setProfile,readPosting,row,checked,toggl
   </article>
 }
 
-export default function DailyQueue({threads,setThreads,data,actor,profile,setProfile,day,open,save,readPosting,applySelected,checkForm,busy,prepare}:any){
+export default function DailyQueue({linkIds,threads,setThreads,data,actor,profile,setProfile,day,open,save,readPosting,applySelected,checkForm,busy,prepare}:any){
   const paused=submissionsPaused(data)
   const pool=useMemo(()=>candidates(data),[data])
   const pace=dailyCount(data,day)
@@ -111,6 +112,17 @@ export default function DailyQueue({threads,setThreads,data,actor,profile,setPro
   const [size,resize]=useState(String(Math.min(pool.length,pace)))
   const [custom,choose]=useState<string[]|null>(null)
   const [edit,configure]=useState(!batch)
+  const picker=useRef<HTMLDetailsElement>(null)
+  const [byFit,sortFit]=useState(false)
+  useEffect(()=>{
+    if(!linkIds?.length)return
+    choose(linkIds);resize(String(linkIds.length));configure(true);sortFit(true)
+    const frame=requestAnimationFrame(()=>{
+      if(picker.current)picker.current.open=true
+      picker.current?.scrollIntoView({block:'nearest'})
+    })
+    return ()=>cancelAnimationFrame(frame)
+  },[linkIds])
   const [address,changeAddress]=useState<string|null>(null)
   const [selected,select]=useState<string[]>([])
   const [progress,report]=useState('')
@@ -125,7 +137,8 @@ export default function DailyQueue({threads,setThreads,data,actor,profile,setPro
   const forms=useFormChecks(data,checkForm,profile,save)
   const working=!!progress||sending||busy||!!forms.reading
   const limit=Math.min(batchLimit,pool.length)
-  const picked=custom??pool.slice(0,Math.max(0,Math.min(Number(size)||0,limit))).map(r=>r.job.id)
+  const ordered=useMemo(()=>orderedCandidates(pool,byFit),[pool,byFit])
+  const picked=custom??ordered.slice(0,Math.max(0,Math.min(Number(size)||0,limit))).map(r=>r.job.id)
   const needsProfile=pool.some(x=>picked.includes(x.job.id)&&!hasDraft(x.job)&&x.job.status!=='Approved')
   const jobs=useMemo(()=>{
     if(batch){
@@ -243,12 +256,16 @@ export default function DailyQueue({threads,setThreads,data,actor,profile,setPro
         <button className={s.primary} disabled={working||!picked.length||!Number.isInteger(Number(size))||Number(size)>limit||Number(size)<1||needsProfile&&!profile}
           onClick={build}>{progress?'Preparing…':'Prepare '+picked.length+(picked.length===1?' application':' applications')}</button>
       </div>
-      <details className={q.picker}>
+      <details className={q.picker} ref={picker}>
         <summary>Choose roles · {picked.length} of {pool.length} selected</summary>
-        <p>Existing drafts and approvals come first, followed by priority, supported forms and score. Change the count to reset the picks.</p>
-        <div className={q.options}>{pool.map(({job,score,target})=><label key={job.id}>
+        <div className={q.line}>
+          <p>{byFit?'Showing highest scores first.':'Suggested order favors drafts, priority and supported forms.'} Changing the daily count selects the first jobs in this order.</p>
+          <button className={s.link} onClick={()=>sortFit(!byFit)}>{byFit?'Suggested order':'Highest score first'}</button>
+        </div>
+        {batch&&<p>Preparing a new set replaces today’s selection. Existing drafts stay saved.</p>}
+        <div className={q.options}>{ordered.map(({job,score,target})=><label key={job.id}>
           <input type="checkbox" disabled={working||!picked.includes(job.id)&&picked.length>=batchLimit} checked={picked.includes(job.id)} onChange={()=>togglePick(job.id)}/>
-          <span><b>{job.company}</b> · {job.title}<small>{job.priority||'Unranked'} · {score??'No score'} · {hasDraft(job)?'Keep version':'New draft'} · {target?'Browser supported':browserPath(job)?.label||'On site'}</small></span>
+          <span><b>{job.company}</b> · {job.title}<small>{job.priority?job.priority+' · ':''}{score==null?'No score':(job.autoFit?'Auto fit ':'Score ')+score.toFixed(1)} · {hasDraft(job)?'Keep version':'New draft'} · {target?'Browser supported':browserPath(job)?.label||'On site'}</small></span>
         </label>)}</div>
       </details>
       {Number(size)>limit&&<p className={q.warn}>Choose up to {limit} available roles.</p>}
