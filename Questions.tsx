@@ -1,3 +1,4 @@
+import AnswerCoach from './AnswerCoach'
 import {workKeys} from './us-work.mjs'
 import ReviewAI from './ReviewAI'
 import {SaveAnswers} from './SavedAnswers'
@@ -64,6 +65,7 @@ export function Questions({readPosting,row,forms,disabled,inspect}:any){
             <span className={c.scope}>{workKeys.has(canReuse)?'Reusable on U.S. applications':canReuse?'Reusable on matching forms':'This role only'}{saved?.value===value?' · Saved':saved?' · Changed':''}</span>
             {check.origins?.[i]&&!check.restored?.[i]&&<span className={q.source}>Suggested · {check.origins[i]}</span>}
           </div>}
+          <AnswerCoach {...{job,forms,check,value,disabled}} question={f} onUse={text=>change(i,text)}/>
           <ReviewAI key={check.digest} {...{readPosting,job,value,disabled}} q={f} profile={forms.profile} onUse={text=>change(i,text)}/>
           {remember&&<button className={s.link} disabled={disabled||forms.bank[reusableKey(f,job)]===value}
             onClick={()=>forms.remember(f,value,job)}>{forms.bank[reusableKey(f,job)]===value?'Available to reuse':'Reuse in this view only'}</button>}
