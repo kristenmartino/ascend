@@ -13,8 +13,11 @@ export function inspectPublicForm(meta,approved=null){
   if(canonical!==meta.url||location.search||location.hash)return {reason:'changed'}
   const text=document.body?.innerText||''
   const matched=[...document.querySelectorAll('h1,h2,h3')].some(e=>shown(e)&&norm(e.innerText)===norm(meta.title))
-  if(/no longer accepting|job (?:has been |is )?(?:closed|expired|filled)|already (?:applied|submitted)/i.test(text))return {reason:'changed'}
-  if(/sign in to apply|log in to apply|login to apply|create (?:an |your )?account to apply/i.test(text))return {reason:'login'}
+  if(/already (?:applied|submitted)/i.test(text))return {reason:'prior'}
+  if(/no longer accepting|job (?:has been |is )?(?:closed|expired|filled)/i.test(text))return {reason:'closed'}
+  if(/(?:sign in|log in|login|create (?:an |your )?account) to (?:apply|continue (?:your |the )?application)/i.test(text)||
+    [...document.querySelectorAll('input[type=password]')].some(shown))return {reason:'login'}
+  if(/verify (?:that )?(?:you are|you['’]re) human|complete the captcha|security verification/i.test(text))return {reason:'verification'}
   if(!matched)return {reason:'changed'}
   const forms=[...document.forms].filter(f=>shown(f)&&f.querySelector('input[type=file],input[type=email],input[autocomplete=email]'))
   if(forms.length!==1)return {reason:forms.length?'unverified':'interactive'}
@@ -134,7 +137,10 @@ export async function restrictForm(page,url){
   await page.setRequestInterception(true)
   page.on('request',req=>{
     const link=new URL(req.url())
-    const main=req.isNavigationRequest()&&req.frame()===page.mainFrame()&&link.href===url
+    const navigation=req.isNavigationRequest()&&req.frame()===page.mainFrame()
+    const main=navigation&&link.href===url
+    // Record only a flag. Never follow a new destination or infer login from its URL.
+    if(navigation&&!main&&!network.allowed&&req.redirectChain().length)network.redirected=true
     const style=req.method()==='GET'&&req.resourceType()==='stylesheet'&&link.origin===new URL(url).origin&&!link.username&&!link.password
     let allow=style||main&&req.method()==='GET'
     if(main&&req.method()==='POST'&&network.allowed&&!network.sent){
@@ -159,8 +165,11 @@ export async function visitForm(launch,target,job,docs=null,guard=null){
     const page=await browser.newPage()
     network=await restrictForm(page,target.url)
     const res=await page.goto(target.url,{waitUntil:'domcontentloaded',timeout:14000})
-    if(!res?.ok()||page.url()!==target.url)return {reason:'unavailable'}
+    if(network.redirected||page.url()!==target.url)return {reason:'changed'}
+    if(res?.status()===401)return {reason:'login'}
+    if(res?.status()===410)return {reason:'closed'}
+    if(!res?.ok())return {reason:'unavailable'}
     return await handleForm(page,{url:target.url,title:job.title,assist:target.assist},docs,guard,network)
-  }catch{return {reason:network?.allowed?'uncertain':'unavailable'}}
+  }catch{return {reason:network?.allowed?'uncertain':network?.redirected?'changed':'unavailable'}}
   finally{await browser?.close().catch(()=>{})}
 }
