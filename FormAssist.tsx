@@ -1,3 +1,4 @@
+import {rememberCheck} from './diagnostics.mjs'
 import {draftAnswers} from './answer-drafts.mjs'
 import {reusableKey,reuseAnswers,screenTime} from './screening.mjs'
 import {answerIndex,restoreAnswers,withAnswers} from './answer-memory.mjs'
@@ -41,7 +42,7 @@ export function FormAssist({job,route,check,inspect,disabled,running,eligible=fa
         {!approved&&!ok&&!copyState&&<p className={q.hint}>{job.status==='Approved'?'Open Apply for browser filling instructions.':'For help filling this form, choose Edit → Approve only, then open Apply.'}</p>}
   </div>
 }
-export function useFormChecks(data,checkForm,profile:any=null,save=null){
+export function useFormChecks(data,checkForm,profile:any=null,save=null,actor=null){
   const saved=useMemo(()=>answerIndex(data),[data.answerBook])
   useEffect(()=>{
     if(!saved.size)return
@@ -72,6 +73,7 @@ export function useFormChecks(data,checkForm,profile:any=null,save=null){
   // same form can keep in-progress answers without restoring confirmation.
   const recent=useRef(new Map<string,any>())
   const scope=job=>JSON.stringify([job.id,job.url,job.title,job.company,job.reqId,job.country,job.location])
+  const [cacheFailed,cacheError]=useState(false)
   const [reading,setReading]=useState('')
   const active=useRef<AbortController|null>(null)
   const [,refresh]=useState(0)
@@ -116,6 +118,8 @@ export function useFormChecks(data,checkForm,profile:any=null,save=null){
           else value=await planForm(info,(window as any).LanguageModel,signal)
         }catch{value={reason:'unavailable'}}
         if(ctrl.signal.aborted)break
+        if(!onlyDrafts&&actor&&!await rememberCheck(actor,job,value))cacheError(true)
+        if(ctrl.signal.aborted)break
         update(job,value)
         if(value.reason==='stale')break
       }
@@ -138,5 +142,5 @@ export function useFormChecks(data,checkForm,profile:any=null,save=null){
       update(job,{...next,origins,confirmed:false})
     }
   }
-  return {report,reading,profile,saved,persist,forget,inspect:checkForm?inspect:null,cancel:()=>active.current?.abort(),bank,remember,update,reuse}
+  return {report,reading,cacheFailed,profile,saved,persist,forget,inspect:checkForm?inspect:null,cancel:()=>active.current?.abort(),bank,remember,update,reuse}
 }

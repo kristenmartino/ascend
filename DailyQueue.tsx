@@ -11,6 +11,7 @@ import {browserPath} from './assist.mjs'
 import {useEffect,useMemo,useRef,useState} from 'react'
 import {candidates,prepareDay,reviewRow,dailyCount,hasDraft,batchLimit} from './daily.mjs'
 import {emailIn,validEmail,reasons,lockedRun} from './delivery.mjs'
+import Diagnostics from './ApplicationDiagnostics'
 import {checkProfile} from './tailor.mjs'
 import {isSubmitted,weekCount} from './workflow.mjs'
 import {descriptionKind} from './posting.mjs'
@@ -134,7 +135,7 @@ export default function DailyQueue({linkIds,threads,setThreads,data,actor,profil
   const cancel=useRef<AbortController|null>(null)
   const stop=useRef(false)
   const running=useRef(false)
-  const forms=useFormChecks(data,checkForm,profile,save)
+  const forms=useFormChecks(data,checkForm,profile,save,actor)
   const working=!!progress||sending||busy||!!forms.reading
   const limit=Math.min(batchLimit,pool.length)
   const ordered=useMemo(()=>orderedCandidates(pool,byFit),[pool,byFit])
@@ -247,6 +248,8 @@ export default function DailyQueue({linkIds,threads,setThreads,data,actor,profil
         <p>{weekCount(data.jobs,day)} submitted this week · Goal {data.goal.min}–{data.goal.max} · {pace?pace+' suggested today':'Optional today'}</p></div>
       {batch&&<button className={s.btn} disabled={working} onClick={()=>{configure(!edit);select([])}}>{edit?'Close setup':'Change set'}</button>}
     </div>
+    <Diagnostics {...{data,actor,forms,working,inspect,open}}/>
+    {forms.cacheFailed&&<p className={q.warn}>Check history could not be saved on this browser. Current results are still available in this tab.</p>}
     {edit&&<div className={q.setup}>
       <div className={q.inputs}>
         <label>Daily count<input type="number" value={size} min="0" max={limit} step="1" disabled={working}
