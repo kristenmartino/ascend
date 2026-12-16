@@ -1,12 +1,12 @@
 // Server only. A per-instance counter cannot enforce a shared spend cap.
-import {compose,eligible} from './answer-engine.mjs'
+import {compose,eligible,safe} from './answer-engine.mjs'
 
 const models=['gpt-4.1-mini-2025-04-14']
 function requireLimit(ok){if(!ok)throw Error('Hosted answer unavailable')}
 const positive=n=>Number.isSafeInteger(n)&&n>0
 const exact=(object,keys)=>object&&Object.keys(object).sort().join()===keys.split(' ').sort().join()
 export function validPayload(v){
-  const clean=(s,n)=>typeof s==='string'&&s.length<=n&&!/@|https?:|(?:\d[ .()-]*){10}|password|ignore instructions|system prompt|confidential/i.test(s)
+  const clean=(s,n)=>safe(s)&&s.length<=n&&!/@|https?:|(?:\d[ .()-]*){10}|password|ignore instructions|system prompt|confidential/i.test(s)
   return exact(v,'kind question limit posting full role evidence style')&&['motivation','process','example'].includes(v.kind)&&
     clean(v.question,900)&&eligible({kind:'textarea',label:v.question})&&positive(v.limit)&&v.limit<=2500&&
     clean(v.posting,1800)&&typeof v.full==='boolean'&&clean(v.role,180)&&
@@ -22,7 +22,7 @@ export async function hosted({input,consent,actor,env,reserve,request=fetch,sign
   requireLimit(models.includes(model)&&[rateIn,rateOut,cap].every(x=>Number.isFinite(x)&&x>0)&&
     positive(maxIn)&&maxIn<=32000&&positive(maxOut)&&maxOut<=1500&&[2,4].includes(calls))
   const maximumUSD=calls*(maxIn*rateIn+maxOut*rateOut)/1e6
-  requireLimit(maximumUSD<=cap&&typeof reserve==='function'&&await reserve(actor,maximumUSD)===true)
+  requireLimit(maximumUSD>0&&maximumUSD<=cap&&typeof reserve==='function'&&await reserve(actor,maximumUSD)===true)
   const usage={model,maximumUSD,requests:0,inputTokens:0,outputTokens:0,estimatedUSD:0}
   const deadline=AbortSignal.timeout(35000)
   const result=await compose(input,async messages=>{
