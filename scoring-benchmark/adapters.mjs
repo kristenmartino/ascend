@@ -1,5 +1,7 @@
 import {linkFit} from '../link-fit.mjs'
 import {rank} from '../ranking.mjs'
+import {capturePosting,pastePosting} from '../posting.mjs'
+import {previewImport} from '../workflow.mjs'
 import {criteria} from './cases.mjs'
 
 // This module never reads the reference answers. The only provider-shaped
@@ -8,18 +10,28 @@ export const configurations = ['quick','context','stress']
 export const tracks = ['A','B']
 export const sources = ['link','paste','import']
 
-// Three synthetic input envelopes, all representing the same posting.
-// Production ingestion, parser differences and source precedence are outside this test.
+// Use the app's local converters without retrieving a URL or saving a job.
+// Frozen excerpts are short. Append identical inert text for length checks,
+// verify the round trip and remove only that suffix before comparison.
+const padding=' Fictional benchmark filler for the local posting length check.'.repeat(8)
 export function intake(job, source) {
   const {id,title,description,location,pay,gate} = job
+  const draft={title,company:'Fictional '+id,location,pay,description:'',
+    url:'https://job-boards.greenhouse.io/example/jobs/12345'}
+  const full=description+padding
   let posting
-  if (source === 'link') posting = {title,description,location,pay}
-  else if (source === 'paste') posting = JSON.parse(JSON.stringify({title,description,location,pay}))
+  if (source === 'link') posting=capturePosting(draft,{...draft,description:full,checkedAt:'2026-12-16'})
+  else if (source === 'paste') posting=pastePosting(draft,full)
   else if (source === 'import') {
-    const row = {job_title:title,requirements:description,location,pay,sourceScore:99}
-    posting = {title:row.job_title,description:row.requirements,location:row.location,pay:row.pay}
+    const file=JSON.stringify([{employer:draft.company,job_title:title,full_job_description:full,
+      location,pay,overall_score:99}])
+    const [row]=previewImport(file,[])
+    if (row.kind!=='new' || row.job.sourceScore!==99) throw Error('Import fixture rejected')
+    posting=row.job
   } else throw Error('Unknown source')
-  return {id,...posting,gate,source}
+  if (!posting.description.endsWith(padding)) throw Error('Posting changed in transit')
+  return {id,title:posting.title,description:posting.description.slice(0,-padding.length),
+    location:posting.location,pay:posting.pay,gate,source}
 }
 
 function legacy(jobs) {

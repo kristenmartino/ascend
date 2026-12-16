@@ -9,7 +9,7 @@ function present(response) {
   return {A,B,rows:rows.map(({id,claims,blocker,gap})=>({id,claims,blocker,gap}))}
 }
 
-export function packet(slate,configs) {
+export function packet(slate,configs,adapter=replay) {
   const key = configs.slice()
   for (let i=key.length-1;i>0;i--) {
     const j=randomInt(i+1)
@@ -17,10 +17,15 @@ export function packet(slate,configs) {
     key[j]=key[i]
     key[i]=other
   }
-  const alternatives = key.map(name=>present(replay(slate,name)))
+  const raw = key.map(name=>adapter(slate,name))
+  const alternatives = raw.map(present)
+  // Tie groups preserve half-credit in the anonymous audit without scores.
+  const ties = raw.map(({rows})=>rows.map(({id,score})=>({
+    id,score:Number.isFinite(score) ? rows.findIndex(r=>r.score===score) : undefined
+  })))
   const publicView = {id:slate.id,jobs:slate.jobs.map(({id,title,description,location,pay})=>
     ({id,title,description,location,pay})),alternatives}
-  return {publicView,key}
+  return {publicView,key,ties}
 }
 
 export function show({id,jobs,alternatives}) {
