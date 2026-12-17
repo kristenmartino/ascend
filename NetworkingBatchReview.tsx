@@ -27,12 +27,14 @@ type Props = {
   contacts: Contact[]
   drafts: Draft[]
   suggest: (person: Contact, purpose: Purpose, roleKey: string) => Suggestion
+  // Bind #73 reviewDraftText to the current Eastern date and seasonal settings.
+  reviewText: (text: string) => Pick<Suggestion, 'blockers'|'warnings'>
   onChange: (drafts: Draft[]) => void
 }
 
 // Derive readiness from current evidence on every review, including after reload.
 // The caller must recheck before persisting or using a ready item.
-export function reviewItem({contacts, suggest}: Pick<Props, 'contacts'|'suggest'>, draft: Draft) {
+export function reviewItem({contacts, suggest, reviewText}: Pick<Props, 'contacts'|'suggest'|'reviewText'>, draft: Draft) {
   const matches = contacts.filter(p => p.id === draft.id)
   const person = matches.length === 1 ? matches[0] : undefined
   const needsRole = draft.purpose === 'A' || draft.purpose === 'C3'
@@ -44,12 +46,16 @@ export function reviewItem({contacts, suggest}: Pick<Props, 'contacts'|'suggest'
         person.unavailable || 'Choose a role.']}
   const basis = JSON.stringify([person?.evidenceVersion, draft.purpose, draft.roleKey, result.text])
   const stale = !!draft.basis && draft.basis !== basis
-  const blockers = [...result.blockers]
+  const edited = typeof reviewText === 'function' ? reviewText(draft.text) : undefined
+  const blockers = [...result.blockers, ...(edited?.blockers ?? ['Draft validation unavailable.'])]
+  const warnings = [...new Set([...result.warnings, ...(edited?.warnings ?? [])])]
+  if (!person?.evidenceVersion?.trim()) blockers.push('Refresh contact evidence.')
+  if (!Object.prototype.hasOwnProperty.call(purposes, draft.purpose)) blockers.push('Choose a valid purpose.')
   if (stale) blockers.push('Details changed. Review the new suggestion before continuing.')
   if (!draft.text.trim() || /\[[^\]]+\]|\{\{[^}]+\}\}/.test(draft.text))
     blockers.push('Complete the draft and remove placeholders.')
   const eligible = !!draft.basis && !blockers.length
-  return {person, result, basis, stale, blockers, eligible, ready: eligible && draft.ready}
+  return {person, result, basis, stale, blockers, warnings, eligible, ready: eligible && draft.ready === true}
 }
 
 export default function NetworkingBatchReview(props: Props) {
@@ -137,7 +143,7 @@ export default function NetworkingBatchReview(props: Props) {
       <p><label htmlFor={prefix}>Editable draft</label></p>
       <textarea id={prefix} rows={8} style={{width:'100%', boxSizing:'border-box'}}
         value={current.text} onChange={e => update({text:e.target.value, basis:current.basis || review.basis})}/>
-      <div role="status">{[...review.result.warnings,...review.blockers].map((line,i) =>
+      <div role="status">{[...review.warnings,...review.blockers].map((line,i) =>
         <p key={i}>{line}</p>)}</div>
       <button type="button" disabled={!review.eligible}
         onClick={() => update({ready:!review.ready})}>{review.ready ? 'Reopen' : 'Mark ready'}</button>
