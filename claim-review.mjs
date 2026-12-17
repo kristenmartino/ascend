@@ -4,13 +4,53 @@ const normalize=text=>String(text??'').normalize('NFKC').toLowerCase().replace(/
 const sentence=text=>normalize(text).replace(/^[•▪◦*-]\s*/,'').replace(/[.!]$/,'')
 const quantity=/(?:[$£€]\s*)?\d+(?:,\d{3})*(?:\.\d+)?(?:\s*(?:%|percent\b|[kmbx]\b|million\b|billion\b|thousand\b))?\+?|\b(?:doubled|tripled|halved|twice|half|percent|fold)\b/gi
 const spelledCount=/\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?(?=\s+(?:years?|months?|weeks?|days?|hours?|customers?|accounts?|invoices?|people|employees|projects?|reports?|transactions?|percent)\b)/g
-const technology=/\b(?:r|power ?bi|power query|salesforce(?: cpq)?|tableau|python|sql|excel|looker|dbt|snowflake|aws|azure|gcp|jira|netsuite|databricks|spark|pandas|java(?:script)?|react|stripe|figma|sap|kubernetes|docker|alteryx|github|chatgpt|claude|copilot|oracle|mongodb|rust|scala|airflow|qlik|r studio|bigquery|hadoop|mysql|postgresql|kafka|redis)\b/gi
+const technology=/\b(?:r|power ?bi|power query|salesforce(?: cpq)?|tableau|python|sql|excel|looker|dbt|snowflake|aws|azure|gcp|jira|netsuite|databricks|spark|pandas|java(?:script)?|react|stripe|figma|sap|kubernetes|docker|alteryx|github|chatgpt|claude|copilot|oracle|mongodb|rust|scala|airflow|qlik|r studio|bigquery|hadoop|mysql|postgresql|kafka|redis|zendesk|servicenow|asana|hubspot|workday|smartsheet)\b/gi
 const credential=/\b(?:certifi(?:ed|cates?|cations?)|licensed|degrees?|bachelor['’]?s?|master['’]?s?|doctorate|ph\.?d|mba|pmp|pspo|cpa|scrum master|six sigma|accredited)\b/gi
 const ownership=/\b(?:ran|led|lead|leader|managed|owned|directed|spearheaded|oversaw|headed|founded|solely|independently)\b/gi
-const measure=/\b(?:costs?|revenue|sales|errors?|defects?|savings|profits?|margin|churn|retention|accuracy|latency|time|hours?|days?|weeks?|months?|years?|customers?|users?|accounts?|transactions?|invoices?|people|employees|reports?|projects?)\b/gi
+const measure=/\b(?:costs?|revenue|sales|errors?|defects?|savings|profits?|margin|churn|retention|accuracy|latency|delays?|renewals?|waits?|backlogs?|returns?|orders?|requests?|tickets?|time|hours?|days?|weeks?|months?|years?|customers?|users?|accounts?|transactions?|invoices?|people|employees|reports?|projects?)\b/gi
+const academic=/\b(?:coursework|courses?|class(?:es)?|classroom|academic|capstone|university|college|school|student|seminars?|boot ?camps?|simulations?|training exercises?|practice labs?)\b/i
+const simulated=/\b(?:mock|sandbox|simulated|simulation|practice|training (?:lab|environment|exercise)|lab exercise|test environment|hypothetical|fictional|demonstration only)\b/i
+const employment=/\b(?:paid|paying|salaried|on the job|at work|professional(?:ly)?|employ(?:ed|ment|er|ee)|client work|production|live (?:work|operations|incidents?|customers?))\b/i
+const automation=/\b(?:automat(?:e[ds]?|ing|ion))\b/i
 const names=/\b(?:[A-Z]{2,}[A-Za-z0-9]*|[A-Z][a-z]+[A-Z]\w*|(?<=\w )[A-Z][a-z]+)\b/g
 const employer=/\b(?:at|employed by|worked for|joined|hired by|working for)\s+([A-Z][\w&.-]*)/g
 const words=text=>' '+normalize(text).replace(/[^\p{L}\p{N}+#]+/gu,' ')+' '
+// An activity copied from a different employer is not evidence for this job.
+// Compare whole actions after removing only an exact, anchored employer.
+function locatedActivity(text,org){
+  const value=sentence(text)
+  for(const preposition of ['at','for']){
+    const location=preposition+' '+normalize(org)
+    if(value.endsWith(' '+location))return value.slice(0,-location.length-1)
+    if(value.startsWith(location+', ')||value.startsWith(location+' '))
+      return value.slice(location.length).replace(/^,? /,'')
+  }
+}
+function activityAt(text,org){
+  // A first-person letter and a résumé bullet can describe the same work.
+  // Keep team and third-party subjects intact.
+  return (locatedActivity(text,org)??sentence(text)).replace(/^i /,'')
+}
+function reassigned(part,draft,job,profile){
+  if(!profile?.contact||!job?.resume||
+    normalize(job.resume.split('\n')[0])!==normalize(profile.contact.split('\n')[0]))return false
+  // Letters have no experience heading. Resolve explicit locations only
+  // against the owner's employers, preferring the full, longest name.
+  const jobs=profile.jobs??[]
+  const target=part.employer??jobs.map(j=>normalize(j.name)).filter(Boolean)
+    .sort((a,b)=>b.length-a.length).find(org=>locatedActivity(draft,org)!=null)
+  if(!target)return false
+  const action=activityAt(draft,target)
+  if(!action||activityAt(part.text,target)===action)return false
+  let elsewhere=false
+  for(const item of profile.items??[]){
+    const org=jobs.find(j=>j.id===item.job)?.name
+    if(!org||activityAt(item.text,org)!==action)continue
+    if(normalize(org)!==normalize(target))elsewhere=true
+    else if(!item.limits?.length)return false
+  }
+  return elsewhere
+}
 function supported(part,draft,job,profile){
   const name=text=>normalize(text?.split('\n')[0])
   if(!part.employer||!name(job?.resume)||name(job.resume)!==name(profile?.contact))return false
@@ -21,36 +61,204 @@ function supported(part,draft,job,profile){
   })
 }
 
-const contribution=/\b(?:observed|shadowed|help(?:ed|ing)?|assist(?:ed|ing)?|support(?:ed|ing)?|contribut(?:e|ed|ing)|collaborated|participated|partnered)\b/i
+const contribution=/\b(?:observed|shadowed|help(?:ed|ing)?|assist(?:ed|ing)?|support(?:ed|ing)?|contribut(?:e|ed|ing)|collaborated|participated|partnered|attended|sat in on|(?:took|taking|recorded) (?:notes|minutes))\b/i
 const results=[
-  /\b(?:increase[ds]?|increasing|grew|boost(?:ed|ing)?|rose|raise[ds]?|growth)\b/i,
-  /\b(?:cut|cutting|reduce[ds]?|reduction|reducing|lowered|decreased|decrease|fell|dropped)\b/i,
+  /\b(?:increase[ds]?|increasing|grew|boost(?:ed|ing)?|rose|raise[ds]?|growth|climbed|surged|went up|doubled|tripled|expanded|jumped|rise in|gain in)\b/i,
+  /\b(?:cut|cutting|reduce[ds]?|reduction|reducing|lowered|decreased|decrease|fell|dropped|shrank|declined|went down|halved|contracted|dipped|drop in|fall in|decline in)\b/i,
   /\b(?:generate[ds]?|generating|brought in|secured|won)\b/i,
   /\b(?:save[ds]?|saving|savings)\b/i
 ]
+
+const clauses=text=>normalize(text).split(/(?<=;)|(?<=[.!?])\s+|,\s+|\s+(?:and|while|but|then|whereas|as|after|before|when|although)\s+/)
+
+// Detect reversals even for outcomes outside the fixed list of numeric units.
+// Only compare an explicit subject found in both passages.
+function outcomeDirections(text){
+  const directions=new Map()
+  for(const clause of clauses(text)){
+    for(const [index,pattern] of results.slice(0,2).entries()){
+      const verb=pattern.exec(clause)
+      if(!verb)continue
+      const left=clause.slice(0,verb.index).match(/([a-z]+(?: (?:rate|time|volume|count|cost|score))?)\s*$/)?.[1]
+      const right=clause.slice(verb.index+verb[0].length).match(/^\s+(?:the\s+)?([a-z]+)/)?.[1]
+      const noun=clause.slice(verb.index).match(/^(?:rise|gain|growth|increase|decrease|drop|fall|decline|reduction) in (?:the )?([a-z]+(?: (?:rate|time|volume|count|cost|score))?)/)
+      const subject=noun?.[1]??(left&&!/^(?:i|we|they|team|also|have|has|had|was|were|that|which|to)$/.test(left)?left:right)
+      if(!subject||/^(?:by|to|from|in|during|for|on|at|over|with)$/.test(subject))continue
+      if(!directions.has(subject))directions.set(subject,new Set())
+      directions.get(subject).add(index)
+    }
+  }
+  return directions
+}
+
+// Normalize role verbs only for responsibility checks, never for evidence matching.
+const roleText=text=>normalize(text).replace(/\bleading\b/g,'led').replace(/\bmanaging\b/g,'managed')
+  .replace(/\bcoordinating\b/g,'coordinated').replace(/\bdirecting\b/g,'directed')
+const responsibility=/\b(?:ran|led|lead|leader|managed|owned|directed|spearheaded|oversaw|headed|founded|coordinated|arranged|organized|scheduled|planned|supervised|executed|implemented|automated|facilitated|conducted|delivered|presented|taught|chaired|presided over|authorized|approved|hosted|moderated|trained|mentored)\b/
+// In a mixed-role bullet, "led reporting" cannot substantiate "led testing".
+// Carry a shared verb across a list, but reset at a new role or sentence.
+function ownedActivities(text){
+  const activities=new Set()
+  let leading=''
+  for(const clause of clauses(roleText(text))){
+    const role=clause.match(responsibility)
+    const support=clause.search(contribution)
+    if(role)leading=support<0||role.index<support?role[0]:''
+    // "Led X and Y with support" still claims leadership of Y.
+    if(leading){
+      const action=clause.slice(role?role.index+role[0].length:0,support<0?undefined:support)
+      const activity=words(action).trim().replace(/^(?:the|a|an) /,'').replace(/\s+with$/,'')
+      if(activity)activities.add(leading+' '+activity)
+    }
+    if(support>=0||/[;.!?]$/.test(clause))leading=''
+  }
+  return activities
+}
+
+// Preserve which person or employer performed each action. Sentence order is
+// immaterial. A coordinated verb inherits the actor, never a prior sentence.
+const pastAction=/\b(?:[a-z]{2,}ed|built|ran|took|made|wrote|gave|led|oversaw|sent|did|held|chose|taught|kept|won|sold|drew|set|cut)\b/
+const actorName=text=>text.trim().replace(/^(?:the|our|my|a|an) /,'')
+// Keep nested attribution ("a memo drafted by another group") even when
+// the sentence begins with a different action by the applicant.
+const passive=/\b(written|built|made|given|led|sent|held|chosen|taught|drawn|[a-z]{2,}ed) by (?:the |our |my )?([a-z]+(?: [a-z]+){0,3})(?= (?:using|with|for|on|in|at|from)\b|$)/g
+const activeVerb={written:'wrote',given:'gave',chosen:'chose',drawn:'drew'}
+function attribution(text,employers){
+  const actions=[]
+  for(const line of sentence(text).split(/[.!?;]\s+/)){
+    let actor='i',employer=''
+    for(const clause of clauses(line)){
+      let phrase=words(clause).trim().replace(/^(?:and|while|but|then|whereas|when|although) /,'')
+      for(const name of employers){
+        const location=[' at ',' for '].map(prep=>prep+name+' ').find(loc=>(' '+phrase+' ').includes(loc))
+        if(!location)continue
+        employer=name
+        phrase=(' '+phrase+' ').replace(location,' ').trim()
+        break
+      }
+      const agents=[...phrase.matchAll(passive)]
+      for(const [,participle,agent] of agents){
+        const verb=activeVerb[participle]??participle
+        const author=agent==='me'?'i':agent==='us'?'we':actorName(agent)
+        actions.push({actor:author,employer,verb,object:''})
+      }
+      if(agents.length)phrase=phrase.slice(0,agents[0].index)
+      const verb=pastAction.exec(phrase)
+      if(!verb)continue
+      const subject=actorName(phrase.slice(0,verb.index))
+      if(/^(?:i|we|he|she|they)$|\b(?:team|manager|director|supervisor|lead|committee|analyst|colleague|partner|client|vendor|mentor|coordinator|staff|department|engineer|consultant|board|group|assistant|coworker)s?$/.test(subject))actor=subject
+      const object=phrase.slice(verb.index+verb[0].length).trim().replace(/^(?:the|a|an) /,'')
+      actions.push({actor,employer,verb:verb[0],object})
+    }
+  }
+  return actions
+}
+function checkAttribution(source,draft,profile,issues){
+  // Fronted locations in the original can establish context even if no
+  // profile is attached. Never learn a new employer from the proposed edit.
+  const locations=[...source.matchAll(/\b[Aa]t ((?:[A-Z][\w&.-]* ){0,4}[A-Z][\w&.-]*),/g)]
+  const employers=[...(profile?.jobs??[]).map(job=>job.name),...locations.map(m=>m[1])]
+    .map(name=>words(name).trim()).filter(Boolean).sort((a,b)=>b.length-a.length)
+  const original=attribution(source,employers)
+  const proposed=attribution(draft,employers)
+  for(const edit of proposed){
+    const sameVerb=original.filter(a=>a.verb===edit.verb)
+    const sameObject=edit.object?original.filter(a=>a.object===edit.object):[]
+    if(!sameVerb.length&&!sameObject.length)continue
+    const exact=sameVerb.filter(a=>a.object===edit.object)
+    // Two different actions still need their original objects when the edit
+    // contains the same words but assigns them to different verbs.
+    if(!exact.length&&sameObject.length&&sameVerb.length){
+      const objects=new Set(sameVerb.map(a=>a.object).filter(Boolean))
+      if(proposed.some(a=>a.verb!==edit.verb&&objects.has(a.object)))
+        issues.add('a change in responsibility for an activity')
+    }
+    const matches=exact.length?exact:sameVerb.length?sameVerb:sameObject
+    if(matches.some(a=>a.actor===edit.actor&&a.employer===edit.employer))continue
+    if(!matches.some(a=>a.employer===edit.employer))
+      issues.add('work attributed to a different employer')
+    else if(matches.some(a=>a.actor!==edit.actor))
+      issues.add('a change in who performed the work')
+  }
+}
+
+// Proposal, observation and execution describe different kinds of evidence.
+const proposal=/\b(?:propos(?:ed|al|ing)|suggest(?:ed|ion)|recommend(?:ed|ation)|planned|plans? to|intended|aimed|considered|(?:drafted|wrote|designed|prepared|developed) (?:a |the )?(?:\w+ ){0,2}(?:plan|proposal)|would|could)\b/i
+const execution=/\b(?:installed|implemented|delivered|executed|launched|deployed|completed|rolled out|shipped|introduced|built|carried out)\b/i
+const observation=/\b(?:recorded|observed|tracked|documented|measured|monitored|reported|noted|witnessed|logged)\b/i
+const causation=/\b(?:caused|drove|achieved|brought about|led to|resulted in|contributed to|responsible for|enabled|produced|directly improved)\b/i
+function checkScope(source,draft,issues){
+  if(proposal.test(source)&&(!proposal.test(draft)||(!execution.test(source)&&execution.test(draft))))
+    issues.add('a change from a plan to completed work')
+  if(observation.test(source)&&!causation.test(source)&&
+    (causation.test(draft)||(!observation.test(draft)&&/\b(?:reduced|increased|boosted|cut|lowered|improved|raised)\b/i.test(draft))))
+    issues.add('a causal claim based on an observation')
+}
+
+// Compare the period separately from the quantity and its subject. A
+// fronted period belongs to the following clause, including after a comma.
+const periods=/\b(?:hourly|daily|weekly|monthly|quarterly|annually|yearly|(?:per|each|every|a|an) (?:shift|hour|day|week|month|quarter|year|morning|evening|night))\b/gi
+function period(value){
+  const units={hourly:'hour',daily:'day',weekly:'week',monthly:'month',quarterly:'quarter',annually:'year',yearly:'year'}
+  return units[value]??value.split(' ').at(-1)
+}
+function limitOf(value){
+  return value.trim().replace(/^(?:at most|no more than|(?:a )?maximum of)$/,'up to')
+    .replace(/^(?:no fewer than|no less than|(?:a )?minimum of)$/,'at least')
+    .replace(/^(?:fewer than|under)$/,'less than').replace(/^over$/,'more than')
+}
 
 // Bind amounts to the surrounding metric rather than treating all the numbers
 // in a bullet as interchangeable. Handle both "costs by 10%" and "10% of costs".
 function metrics(text){
   const pairs=[]
   let result=-1
-  for(const clause of normalize(text).split(/(?<=;)|(?<=[.!?])\s+|,\s+|\s+(?:and|while|but|then|whereas)\s+/)){
+  const fronted=new RegExp('(^|[.!?;] )('+periods.source+'), ', 'g')
+  const grouped=normalize(text).replace(/^[•▪◦*-]\s*/,'').replace(fronted,'$1$2 ')
+  for(const raw of clauses(grouped)){
+    const frequency=raw.match(periods)?.map(period).join(' ')
+    const clause=raw.replace(periods,' ')
     // A shared verb can apply to multiple outcomes within one sentence.
-    const verb=results.findIndex(pattern=>pattern.test(clause))
-    if(verb!==-1)result=verb
-    const frequency=clause.match(/\b(?:hourly|daily|weekly|monthly|quarterly|annually|yearly|(?:per|each|every) (?:hour|day|week|month|quarter|year))\b/g)?.join(' ')
+    const directions=results.filter(pattern=>pattern.test(clause))
+    // If multiple directions remain together, require the original wording.
+    if(directions.length)result=directions.length===1?directions[0]:words(clause)
     const measures=[...clause.matchAll(measure)]
-    for(const match of [...clause.matchAll(quantity),...clause.matchAll(spelledCount)]){
+    const amounts=[...clause.matchAll(quantity),...clause.matchAll(spelledCount)]
+    for(const match of amounts){
       const prior=measures.findLast(m=>m.index<match.index)
       const subject=prior||measures[0]
       const prefix=clause.slice(0,match.index)
-      const limit=prefix.match(/\b(?:up to|at most|at least|nearly|about|around|approximately|over|more than|less than)\s*$|~\s*$/)?.[0]||''
-      const relation=prefix.slice(0,prefix.length-limit.length).trim().match(/\b(?:by|to|from|at)$/)?.[0]
+      const bound=prefix.match(/\b(?:up to|at most|no more than|at least|no fewer than|no less than|(?:a )?(?:minimum|maximum) of|nearly|about|around|approximately|over|more than|less than|fewer than|under)\s*$|~\s*$/)?.[0]||''
+      const limit=limitOf(bound)
+      const relation=prefix.slice(0,prefix.length-bound.length).trim().match(/\b(?:by|to|from|at)$/)?.[0]
       pairs.push({amount:match[0],subject:subject?.[0],limit,relation,frequency,result})
+    }
+    // Store the outcome separately so omitting a figure is allowed. Any
+    // retained figure still needs its original subject, limit and direction.
+    if(result!==-1){
+      for(const [subject] of measures)pairs.push({subject,result})
     }
     if(/[;.!?]$/.test(clause))result=-1
   }
   return pairs
+}
+
+// Normalize equivalent decision descriptions only inside denials. Keep the
+// polarity and the action bound together, including any remaining modifiers.
+function deniedScope(phrase,source){
+  const normalized=normalize(phrase)
+    .replace(/\bmaking ([a-z]+)ing decisions?\b/g,'deciding about $1ing')
+    // Resolve a recipient only when the original identifies that group.
+    // A different recipient or a more specific group changes the scope.
+    .replace(/\bdeciding which ([a-z]+) to\b/g,(match,group)=>{
+      const recipients=group==='applicants'?['applicants','applications','application']:[group]
+      const context=words(source).trim().split(' ')
+      return context.some((term,i)=>recipients.includes(term)&&
+        /^(?:without|never|not|no)$/.test(context[i+1]))?'deciding whom to':match
+    })
+    .replace(/\bdeciding (?:whom|who) to ([a-z]+)\b/g,(_,verb)=>
+      'deciding about '+verb.replace(/([^e])e$/,'$1')+'ing')
+  return words(normalized)
 }
 
 export function claimIssue(part,draft,job,profile){
@@ -61,21 +269,25 @@ export function claimIssue(part,draft,job,profile){
   const proposed=metrics(draft)
   for(const {amount,subject,limit,relation,frequency,result} of proposed){
     const index=original.findIndex(item=>item.amount===amount&&item.limit===limit&&item.subject===subject&&item.relation===relation&&item.frequency===frequency&&item.result===result)
-    if(index<0)issues.add('number or metric “'+amount+'”')
+    if(index<0)issues.add('number or metric “'+(amount??subject)+(frequency?' per '+frequency:'')+'”')
     else original.splice(index,1)
   }
-  function check(label,pattern){
-    for(const match of draft.matchAll(pattern)){
+  function check(label,pattern,source=before,target=draft){
+    for(const match of target.matchAll(pattern)){
       const term=(match[1]||match[0]).replace(/[.]$/,'')
-      if(before.includes(words(term))||seen.has(normalize(term)))continue
+      if(source.includes(words(term))||seen.has(normalize(term)))continue
       issues.add(label+' “'+term+'”')
       for(const word of normalize(term).split(' '))seen.add(word)
     }
   }
   // A denial in a different clause cannot substantiate a positive claim.
-  const denial=/\b(?:never|not|without|no|cannot|lacked|lack of|[a-z]+n['’]t)\b[^.,;!?]*/g
+  // Numeric ceilings are checked by metrics(). Don't treat "no more than 42"
+  // as a denial, or discard any separate denial in the same passage.
+  const denial=/\b(?:never|not|without|no(?! (?:more|fewer|less) than (?:[$£€] *)?\d)|cannot|lacked|lack of|[a-z]+n['’]t)\b[^.,;!?]*/g
+  const denied=[...normalize(draft).matchAll(denial)].map(([phrase])=>deniedScope(phrase,part.text))
   for(const [phrase] of normalize(part.text).matchAll(denial)){
-    if(!words(draft).includes(words(phrase)))issues.add('a removed qualification or denial')
+    const scope=deniedScope(phrase,part.text)
+    if(!denied.some(candidate=>candidate.includes(scope)))issues.add('a removed qualification or denial')
   }
   if(denial.test(normalize(part.text))){
     const remaining=new Map()
@@ -86,14 +298,33 @@ export function claimIssue(part,draft,job,profile){
       else remaining.set(term,remaining.get(term)-1)
     }
   }
-  if(proposed.length)check('metric',measure)
+  if(proposed.length)check('metric',measure,before,draft.replace(periods,' '))
+  checkAttribution(part.text,draft,profile,issues)
+  checkScope(part.text,draft,issues)
+  const originalDirections=outcomeDirections(part.text)
+  for(const [subject,directions] of outcomeDirections(draft)){
+    const prior=originalDirections.get(subject)
+    if(prior&&[...directions].some(d=>!prior.has(d)))issues.add('a changed result for “'+subject+'”')
+  }
   if(results.some(pattern=>pattern.test(draft)&&!pattern.test(part.text)))issues.add('a changed result')
   if(contribution.test(part.text)&&!contribution.test(draft)&&
     (draft.match(ownership)||/\b(?:used|using|implemented|built)\b/i.test(draft)||results.some(pattern=>pattern.test(draft))))
     issues.add('a change from supporting work to claiming the result')
+  if(contribution.test(part.text)&&responsibility.test(roleText(draft))){
+    const owned=ownedActivities(part.text)
+    for(const activity of ownedActivities(draft)){
+      if(!owned.has(activity))issues.add('a change in responsibility for “'+activity+'”')
+    }
+  }
+  if(automation.test(draft)&&!automation.test(part.text))issues.add('an unsupported automation claim')
+  if(reassigned(part,draft,job,profile))issues.add('an activity attributed to a different employer')
+  if(academic.test(part.text)&&(!academic.test(draft)||(employment.test(draft)&&!employment.test(part.text))))
+    issues.add('a change in coursework or employment scope')
+  if(simulated.test(part.text)&&(!simulated.test(draft)||(employment.test(draft)&&!employment.test(part.text))))
+    issues.add('a change from training or simulation to real work')
   check('tool',technology)
   check('credential',credential)
-  check('ownership',ownership)
+  check('ownership',ownership,words(roleText(part.text)),roleText(draft))
   check('employer',employer)
   check('name or abbreviation',names)
   if(!issues.size||supported(part,draft,job,profile))return ''
