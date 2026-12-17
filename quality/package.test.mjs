@@ -225,3 +225,27 @@ test('a knowledge gap cannot establish an employer or achievement in a subordina
   assert.deepEqual(plain.flags,[])
   assert.equal(plain.limitations.length,2)
 })
+
+test('reviewing past staffing or testing sign placement never exempts a mixed personal question',()=>{
+  const make=label=>prepare({...input,questions:[{label,limit:320}]})
+  for(const q of ['Describe your work with the volunteers. Who scheduled their shifts?',
+    'How would you compare posters between a busy location and a quiet location?']){
+    assert.equal(make(q).strategy.questions[0].label,q)
+    for(const suffix of [' What is your home location?', ' Which shifts can you work?',
+      ' Where is your current location?', ' State your preferred salary.'])assert.throws(()=>make(q+suffix))
+  }
+})
+
+test('a candid gap preceding a proposal is checked, surfaced and independently audited',async()=>{
+  const ctx=prepare({...input,questions:[{label:'What have you published? How would you test a report?',limit:250}]})
+  const make=g=>({...draft,answers:[g+' I would check one record against the report.'],notes:{...draft.notes,answerIds:[[]]}})
+  const clean=make('I cannot verify any publications.')
+  const result=await workshop(ctx,{write:()=>clean,critique:()=> 'Keep the gap.',revise:()=>clean,audit})
+  assert.deepEqual(result.limitations,['answer 1 · sentence 1'])
+  assert.deepEqual(result.proposals,[1])
+  assert.ok(result.draft)
+  for(const hidden of ['I did not publish anything.', 'I cannot verify sales at Example Retail.',
+    'I cannot verify the impact of my release.', 'I cannot verify the figures. I supervised others.',
+    'I cannot verify revenue, having founded a company.'])assert.ok(reviewDraft(ctx,make(hidden)).flags.length)
+  assert.equal((await workshop(ctx,{write:()=>clean,critique:()=> 'Check.',revise:()=>clean})).draft,null)
+})

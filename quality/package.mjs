@@ -11,8 +11,9 @@ function professional(q){
   if(!q||typeof q.label!=='string'||q.label.length>800||q.choices?.length||
     !['textarea','text'].includes(q.kind??'textarea')||!Number.isInteger(q.limit)||q.limit<1||q.limit>10000)return false
   const label=q.label.normalize('NFKC').trim()
-  return editableQuestion({...q,label,kind:'textarea'})&&!promptRisk.test(label)&&!personalDecision.test(label)&&
-    /\b(what|which|describe|explain|tell us|example|process|why|how|skills?|projects?|experience|built|solved|approach|share|work|interested)\b/i.test(label)
+  const decisionText=label.replace(/\bwho (?:assigned|scheduled|covered) their shifts\b/gi,'who scheduled them')
+  return editableQuestion({...q,label,kind:'textarea'})&&!promptRisk.test(label)&&!personalDecision.test(decisionText)&&
+    /\b(what|which|describe|explain|tell us|example|process|why|how|write (?:the |some )?feedback|skills?|projects?|experience|built|solved|approach|share|work|interested)\b/i.test(label)
 }
 function validateResearch(source,job){
   if(!source)return null

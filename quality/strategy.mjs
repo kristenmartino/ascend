@@ -8,7 +8,11 @@ import {reviewMode, contact} from '../review-ai.mjs'
 // an identity question. Preserve the original for display and all other gates.
 export function editableQuestion(q){
   const label=q.label.replace(/(^|[.?!]\s+)name (one|a) (specific )?(signal|metric|risk|example|challenge|decision)\b/gi,'$1Identify $2 $3$4')
-  return reviewMode({kind:'textarea',...q,label})==='edit'
+  // A sign's placement in a proposed field test is not the applicant's
+  // location. Preserve all other text for the personal-field checks.
+  const question=/\b(?:test|compare|evaluate)\b.*\b(?:signs?|displays?|posters?|exhibits?)\b/i.test(label)
+    ?label.replace(/\ba (busy|quiet|high-traffic|low-traffic) location\b/gi,'a $1 site'):label
+  return reviewMode({kind:'textarea',...q,label:question})==='edit'
 }
 
 const common = new Set(('a an and any are as at be been by can do did does for from had has have how i if in into is it its of on or other our out about that the their then they this through to us was we what when where which who why will with would you your '+

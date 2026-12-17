@@ -2,7 +2,7 @@
 // their keywords. None of these functions infers facts from the posting.
 const plain=s=>s.normalize('NFKC').trim().replace(/\s+/g,' ').replace(/\.$/,'')
 const key=s=>plain(s).toLowerCase()
-const action=/^(?:Analyzed|Arranged|Assembled|Assisted|Audited|Built|Calculated|Catalogued|Checked|Collected|Compared|Compiled|Conducted|Coordinated|Counted|Created|Cut|Designed|Developed|Documented|Drafted|Edited|Evaluated|Flagged|Found|Helped|Identified|Implemented|Inspected|Interviewed|Introduced|Investigated|Led|Maintained|Managed|Mapped|Matched|Measured|Modeled|Monitored|Organized|Planned|Prepared|Processed|Produced|Proposed|Recorded|Reconciled|Reduced|Reported|Reproduced|Researched|Reviewed|Ran|Scheduled|Separated|Supported|Tested|Tracked|Translated|Trained|Used|Validated|Verified|Wrote)\s/
+const action=/^(?:Analyzed|Arranged|Assembled|Assisted|Audited|Built|Calculated|Catalogued|Checked|Coached|Coded|Collected|Compared|Compiled|Conducted|Coordinated|Counted|Created|Cut|Designed|Developed|Documented|Drafted|Edited|Evaluated|Flagged|Found|Helped|Identified|Implemented|Inspected|Interviewed|Introduced|Investigated|Led|Maintained|Managed|Mapped|Matched|Measured|Modeled|Monitored|Organized|Planned|Prepared|Processed|Produced|Proposed|Recorded|Reconciled|Reduced|Reported|Reproduced|Researched|Retimed|Reviewed|Rewrote|Ran|Scheduled|Separated|Supported|Tallied|Taught|Tested|Tracked|Translated|Trained|Used|Validated|Verified|Wrote)\s/
 export function firstPerson(text){
   const s=text.trim()
   if(/^(?:I|We) /.test(s))return s
@@ -71,4 +71,43 @@ export function withoutCredential(text,limits,line){
 export function sameExclusion(limits,line){
   const canonical=s=>key(s).replace(/^(it|this|that) was never (\w+) to the public$/,'$1 was not $2 publicly')
   return /^(it|this|that) was not \w+ publicly$/.test(key(line))&&limits.some(l=>canonical(l)===key(line))
+}
+
+// Accept an exact before/after calculation only immediately following its
+// complete source (optionally separated by that source's actor statement).
+// No rounding, population extrapolation, changed unit or causal language.
+export function restatedRates(e,lines,index){
+  const match=/^(?:That was|The rates were) (\d{1,3})% before and (\d{1,3})% after(?:ward)?\.$/.exec(lines[index])
+  if(!match||index<1)return false
+  let previous=index-1
+  if(lines[previous]===e.others)previous--
+  if(previous<0||lines[previous]!==firstPerson(e.text))return false
+  const counts=/(?:^| )(\d{1,9}) ([a-z]+) (among|out of) (\d{1,9}) ([a-z]+) before [a-z ]+ and (\d{1,9}) (?:\2 )?\3 (\d{1,9})(?: \5)? after(?:ward)?\.$/.exec(e.text)
+  if(!counts||/\b(?:about|approximately|at least|at most|estimated|projected|up to|more than|less than|fewer than|roughly)\b/i.test(e.text))return false
+  const exact=(num,den,percent)=>+den>0&&+num<=+den&&Number(num)*100===Number(den)*Number(percent)
+  return exact(counts[1],counts[4],match[1])&&exact(counts[6],counts[7],match[2])
+}
+
+// Compare a passive restatement with the complete sequence of actions.
+// No first-person checker, multiple decision makers or new objects.
+export function sameReview(text,line){
+  const active=/^I (?:drafted|prepared the first draft of) the ([a-z ]+)\. The ([a-z ]+) (checked|reviewed|verified) it and (?:approved it|gave final approval)\.$/.exec(text)
+  const passive=/^The ([a-z ]+) I drafted was (checked|reviewed|verified) and approved by the ([a-z ]+)\.$/.exec(line)
+  return !!active&&!!passive&&active[1]===passive[1]&&active[2]===passive[3]&&active[3]===passive[2]
+}
+
+// Keep the measured subject, time window and denominator tied together.
+// A session average never proves identical counts in every interval.
+const counts='one two three four five six seven eight nine ten eleven twelve'.split(' ')
+function quantity(token){
+  return /^[1-9]\d{0,8}$/.test(token)?Number(token):counts.indexOf(token)+1
+}
+export function sessionAverage(text,line){
+  const source=/^I ([a-z]+ed) (\d{1,9}) ([a-z -]+) in (\w+) (hours|days|weeks|months) on one ([A-Z][a-z]+)\.(?: The workload varied during those \4 \5\.)?$/.exec(text)
+  const draft=/^During a (\w+)-(hour|day|week|month) ([A-Z][a-z]+) session, I ([a-z]+ed) an average of (\d{1,9}) ([a-z -]+) per \2\.$/.exec(line)
+  if(!source||!draft)return false
+  const duration=quantity(source[4])
+  return duration>0&&duration===quantity(draft[1])&&source[5]===draft[2]+'s'&&
+    source[6]===draft[3]&&source[1]===draft[4]&&source[3]===draft[6]&&
+    Number.isSafeInteger(duration*Number(draft[5]))&&duration*Number(draft[5])===Number(source[2])
 }

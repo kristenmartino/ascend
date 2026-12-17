@@ -1,4 +1,4 @@
-import {firstPerson,sameBounds,pairedDenial,separateDenial,nounList,withoutCredential,sameExclusion} from './phrasing.mjs'
+import {sameReview,sessionAverage,firstPerson,restatedRates,sameBounds,pairedDenial,separateDenial,nounList,withoutCredential,sameExclusion} from './phrasing.mjs'
 import {claimIssue} from '../claim-review.mjs'
 
 // Restrict the exception to an entire, first-person boundary. In particular,
@@ -12,6 +12,7 @@ function limitation(line,employers){
   const tail=boundary.exec(line)?.[1]
   // A limit on what can be verified does not support a second action,
   // an employer attribution or a subordinate clause about the applicant.
+  if(tail&&!employers.length&&/^responsibility for (?:a |an |the )?(?:(?:department|project|program|team|annual|operating) )?(?:budget|schedule|hiring|staffing|payroll|approvals)\.$/.test(tail))return true
   if(!tail||employers.length||/[,()\[\]{}]|\b(?:at|for|through|where|from|as|personally|having|with whom|by|including|following|of \w+ing|founder|cofounder|owner|director|manager|chief|president|head of)\b/i.test(tail))return false
   if(/\band\b/i.test(tail)&&nounList(tail))return true
   if(/[\d%$;:!?]|\b(?:but|however|yet|although|though|instead|despite|only|while|because|after|before|then|until|since|also|except|whereas|which|who|when|that I|that we|we|our|my|and|did|do|have|was|am|is|now|still|not|never)\b/i.test(tail))return false
@@ -20,11 +21,26 @@ function limitation(line,employers){
 }
 function historicAction(line){
   // Distinguish the verb "saved" from the object "the saved record".
-  return action.test(line.replace(/\b(?:could|would|might) be sold\b/gi,'').replace(/\bsaved (?=(?:booking|file|record|order|query|state|draft|entry)s?\b)/gi,''))
+  return action.test(line.replace(/\b(?:the|a|each|final|video|web|kiosk|by) cut(?=[.,]| (?:and|after|on|to)\b)/ig,'').replace(/\b(?:could|would|might) be sold\b/gi,'').replace(/\bsaved (?=(?:booking|file|record|order|query|state|draft|entry)s?\b)/gi,''))
 }
 function past(line){
-  return pastStatement.test(line)||line.match(ownership)||historicAction(line)||/\d|\b(?:certified|licensed|in production|production users|paid clients|customers|employed|years? of experience)\b/i.test(line)
+  const bare=firstPerson(line)
+  return (bare&&bare!==line)||pastStatement.test(line)||line.match(ownership)||historicAction(line)||/\d|\b(?:certified|licensed|in production|production users|paid clients|customers|employed|years? of experience)\b/i.test(line)
 }
+// A statement of uncertainty is not a claim of no prior experience.
+// Check each introductory gap with the full employer and clause guards.
+export function proposalReview(ctx,text){
+  const lines=text.split(/(?<=[.!?])\s+|[;\r\n]+/).map(normalize).filter(Boolean)
+  let count=0
+  while(count<lines.length&&boundary.test(lines[count])){
+    const line=lines[count]
+    const employers=ctx.profile.jobs.filter(j=>j.name&&line.toLowerCase().includes(normalize(j.name).toLowerCase()))
+    if(!limitation(line,employers)||!/^[\w '’.-]+$/.test(line)||/\b(?:or|and|plus|having|upon|as|by|led|won|ran|\w+ed)\b/i.test(line))return null
+    count++
+  }
+  return count<lines.length&&proposedOnly(lines.slice(count).join('\n'))?{count}:null
+}
+
 export function proposedOnly(text){
   const lines=text.split(/(?<=[.!?])\s+|[;\r\n]+/).map(normalize).filter(Boolean)
   const historical=/\b(?:my|our|we|previously|formerly|prior employer|at work|last year|was|were|worked|previous|historically|has been|have been|had|past role|rose|fell|went|became|resulted|reached|gained|saw|made|took|exceeded)\b/i
@@ -41,11 +57,22 @@ export function proposedOnly(text){
 const denial=/\b(?:I )?(?:did not|didn't|never|have not|haven't|had no|have no|was not|wasn't)\s+[^,.;!?]+/gi
 const stem=v=>v.toLowerCase().replace(/ied$/,'y').replace(/(?:ed|ing|s)$/,'').replace(/e$/,'')
 const tokens=s=>normalize(s).toLowerCase().replace(/[.!?]+$/,'')
+// Superlatives assert a ranking even when the sentence has no number.
+// Keep the selection itself separate from an unverified reason or rank.
+const rank=/\b(?:lowest|highest|cheapest|fastest|slowest|largest|smallest|best|worst)(?:[- ](?:priced|ranked|performing|rated|scoring))?\b/gi
+function reversedTiming(source,claim){
+  const boundary=/(before|after) (?:i (?:left|departed|joined|started)|my (?:departure|arrival|start|exit))\b/
+  const timing=boundary.exec(claim)
+  return timing&&boundary.exec(source)?.[1]!==timing[1]
+}
+
 function conflicts(e,line){
   const source=[e.text,...(e.limits||[])].map(tokens)
   const prior=tokens(e.text)
   const claim=tokens(line)
   if(prior===claim)return false
+  if(reversedTiming(prior,claim))return true
+  if((claim.match(rank)||[]).some(term=>!prior.includes(term)))return true
   // Keep the whole denial, including objects, quantities and time bounds.
   for(const [span] of claim.matchAll(denial)){
     const body=span.replace(/^i /,'')
@@ -87,7 +114,11 @@ function sourceCheck(e,line,employers){
   if(credential&&sourceCheck(e,credential,employers))return true
   const rest=separateDenial(limits,line)
   if(rest&&sourceCheck(e,rest,employers))return true
+  // Bind approval to its explicit third-party subject before testing for
+  // forbidden first-person verbs. The restatement matches both sentences.
+  if(sameReview(e.text,line))return true
   if(conflicts(e,line))return false
+  if(sessionAverage(e.text,line))return true
   const prior=normalize(e.text)
   const verbs=line.match(ownership)||[]
   if(verbs.some(v=>!prior.toLowerCase().split(/\W+/).includes(v.toLowerCase())))return false
@@ -118,13 +149,14 @@ export function checkPassage(ctx,text,ids){
     const whole=quotes.find(({e,quote,parts})=>parts.length>1&&
       parts.every((part,i)=>part===lines[index+i])&&sourceCheck(e,quote,employers(quote)))
     if(whole){index+=whole.parts.length-1;continue}
+    if(sources.some(e=>restatedRates(e,lines,index)))continue
     const mentioned=employers(line)
     if(boundary.test(line)){
       if(limitation(line,mentioned))limitations.push(index+1)
       else issues.push(index+1)
       continue
     }
-    if(!past(line)&&!/\b(?:never|did not|didn't|haven't|was not|wasn't|were not|weren't)\b/i.test(line)&&!/\b(?:my|our|myself|personally|previously)\b/i.test(line))continue
+    if(!past(line)&&!line.match(rank)&&!/\b(?:never|did not|didn't|haven't|was not|wasn't|were not|weren't)\b/i.test(line)&&!/\b(?:my|our|myself|personally|previously)\b/i.test(line))continue
     if(!sources.some(e=>sourceCheck(e,line,mentioned)))issues.push(index+1)
   }
   return {issues,limitations}

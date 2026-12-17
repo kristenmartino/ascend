@@ -124,7 +124,7 @@ export default function QualityPanel({profile,job,ids,family,focus,sample,status
           {alternative.limitations.length>0&&<p>Check these statements of limited experience · {alternative.limitations.join(', ')}</p>}
           <pre>{alternative.draft.resume}</pre><pre>{alternative.draft.coverLetter}</pre>
           {alternative.draft.answers.map((text,i)=><div key={i}><b>{questions[i].label}</b><pre>{text}</pre>
-            <small>{text.length} / {questions[i].limit} · {alternative.proposals.includes(i+1)?'Proposed action only':alternative.notes.answerIds[i].join(', ')}</small></div>)}
+            <small>{text.length} / {questions[i].limit} · {alternative.proposals.includes(i+1)?'Proposed action · Check any stated gaps':alternative.notes.answerIds[i].join(', ')}</small></div>)}
           <details><summary>Critique and open questions</summary>
             <p>Letter sources · {alternative.notes.letterIds.join(', ')}</p>
             <h5>Final factual review</h5>

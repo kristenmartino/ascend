@@ -80,3 +80,47 @@ test('an explicit passive denial can be restated without changing object or time
   assert.deepEqual(run('It was not shown publicly until June.').issues,[1])
   assert.deepEqual(run('It was not released publicly.').issues,[1])
 })
+
+test('derived rates require exact reported counts, matching order and unambiguous denominators',()=>{
+  const text='Recorded 3 clicks out of 10 visits before a change and 9 out of 20 afterward.'
+  const lead='I recorded'+text.slice(8)
+  const run=(a,b)=>check(text,[],lead+' That was '+a+'% before and '+b+'% afterward.')
+  assert.deepEqual(run(30,45).issues,[])
+  assert.deepEqual(run(45,30).issues,[2])
+  assert.deepEqual(run(30,46).issues,[2])
+  assert.ok(check(text,[],'That was 30% before and 45% afterward.').issues.length)
+  for(const altered of [text.replace('3 clicks','1.3 clicks'),text.replace('3 clicks','about 3 clicks'),
+    text.replace('20 afterward','20 people afterward'),text.replace('10 visits','0 visits')])
+    assert.ok(check(altered,[],'I recorded'+altered.slice(8)+' That was 30% before and 45% afterward.').issues.includes(2))
+})
+
+test('never infer comparative rank or reverse the sequence of an act by another party',()=>{
+  const s='I documented the project. The group reviewed it after I left.'
+  assert.ok(check(s,[],'Before my departure, the group reviewed the project.').issues.length)
+  assert.deepEqual(check(s,[],'After my departure, the group reviewed the project.').issues,[])
+  assert.ok(check('The committee chose a design.',[],'The committee chose the highest-rated design.').issues.length)
+})
+
+test('passive review wording has to retain the actor, complete action list and object',()=>{
+  const run=s=>check('I drafted the project charter. The sponsor reviewed it and gave final approval.',
+    ['I did not review or approve the charter.'],s)
+  const ok='The project charter I drafted was reviewed and approved by the sponsor.'
+  assert.deepEqual(run(ok).issues,[])
+  for(const s of [ok.replace('sponsor','intern'),ok.replace('drafted','drafted and reviewed'),
+    ok.replace('project charter','final contract'),ok.replace('reviewed and approved','signed and approved')])
+    assert.ok(run(s).issues.length,s)
+})
+test('average rate over one session does not support a different duration, object or constant rate',()=>{
+  const run=s=>check('I inspected 40 packages in two hours on one Tuesday.',[],s)
+  const avg='During a two-hour Tuesday session, I inspected an average of 20 packages per hour.'
+  assert.deepEqual(run(avg).issues,[])
+  for(const s of [avg.replace('Tuesday','Friday'),avg.replace('20','21'),avg.replace('20','10').replace('two','four'),
+    avg.replace('packages','pallets'),avg.replace('an average of ','exactly ')])assert.ok(run(s).issues.length,s)
+})
+
+test('bullet-style assertions in prose retain the shared ownership and simulation checks',()=>{
+  assert.ok(check('Compiled event notes for the chair, who selected the winners.',[],
+    'Compiled event notes and selected the winners.').issues.length)
+  assert.ok(check('Tested the workflow on synthetic tickets.',[],
+    'Tested the workflow on live customer tickets.').issues.length)
+})
