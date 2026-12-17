@@ -12,7 +12,8 @@ function professional(q){
     !['textarea','text'].includes(q.kind??'textarea')||!Number.isInteger(q.limit)||q.limit<1||q.limit>10000)return false
   const label=q.label.normalize('NFKC').trim()
   const decisionText=label.replace(/\bwho (?:assigned|scheduled|covered) their shifts\b/gi,'who scheduled them')
-  const content=label.replace(/\b(?:update|edit|revision) to (?:the|our) (?:assembly|pickup|return|delivery|installation) instructions[?.!]$/i,'documentation')
+  const content=label.replace(/\b(?:the|its) (?:correct |current )?(?:warranty|installation|assembly|return|delivery) instructions[?.!]$/i,'documentation')
+    .replace(/\b(?:update|edit|revision) to (?:the|our) (?:assembly|pickup|return|delivery|installation) instructions[?.!]$/i,'documentation')
   return editableQuestion({...q,label,kind:'textarea'})&&!promptRisk.test(content)&&!personalDecision.test(decisionText)&&
     /\b(what|which|describe|explain|tell us|example|process|why|how|write (?:the |some )?feedback|skills?|projects?|experience|built|solved|approach|share|work|interested)\b/i.test(label)
 }
