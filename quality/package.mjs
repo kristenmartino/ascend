@@ -1,9 +1,9 @@
+import {leadFamily} from './lead.mjs'
 // A preview is never a workspace version. Only the local renderer sees contact data.
 import {checkProfile,chooseLearning,compose,planDraft,subset,validateProse,writingInput} from '../tailor.mjs'
 import {descriptionKind} from '../posting.mjs'
-import {reviewMode} from '../review-ai.mjs'
-import {planStrategy} from './strategy.mjs'
-import {libraryHints} from './library.mjs'
+import {editableQuestion,planStrategy} from './strategy.mjs'
+import {libraryHints,styleInstructions} from './library.mjs'
 
 const personalDecision=/\b(?:age|how old|how (?:many|much) (?:years?|experience|management experience)|what (?:is|would be) your (?:earliest|preferred start|availability|notice)|when (?:are|can|could|would) you (?:join|begin|start)|how soon|(?:soonest|earliest) (?:date|day)|how long (?:have|has|did|were|in|working|using)|length of (?:service|experience|employment)|duration of|time (?:spent|working) (?:with|using)|how many (?:people|months|direct reports|employees|staff|days|weeks)|years? (?:using|working|managing)|travel|commut\w*|willing to|notice period|shifts?|citizenship|work status|contract rate|income|earnings|residen\w*|emergency contact|marital|date of birth|ssn|ethnicity|national origin)\b/i
 const promptRisk=/\b(?:salary|compensation|visa|pay|sponsor\w*|disclos\w*|eligible|eligibility|authorization|relocat\w*|hours|how many years|years of experience|start date|ignore|instructions?|prompt|password|contact details|reference checks?|address|email|telephone|phone|legal name)\b|https?:|@/i
@@ -11,7 +11,7 @@ function professional(q){
   if(!q||typeof q.label!=='string'||q.label.length>800||q.choices?.length||
     !['textarea','text'].includes(q.kind??'textarea')||!Number.isInteger(q.limit)||q.limit<1||q.limit>10000)return false
   const label=q.label.normalize('NFKC').trim()
-  return reviewMode({...q,label,kind:'textarea'})==='edit'&&!promptRisk.test(label)&&!personalDecision.test(label)&&
+  return editableQuestion({...q,label,kind:'textarea'})&&!promptRisk.test(label)&&!personalDecision.test(label)&&
     /\b(what|which|describe|explain|tell us|example|process|why|how|skills?|projects?|experience|built|solved|approach|share|work|interested)\b/i.test(label)
 }
 function validateResearch(source,job){
@@ -26,7 +26,7 @@ function validateResearch(source,job){
     throw Error('Check the employer, public HTTPS source, date and research note.')
   return {company,url:link.href,checkedOn,note:note.trim()}
 }
-export function prepare({profile,job,questions=[],stories,preferences,research,family='',focus='',courseChoices={},allowedIds}){
+export function prepare({profile,job,questions=[],stories,preferences,research,family='',focus='',courseChoices={},allowedIds,styleCodes=[],preferredId}){
   checkProfile(profile)
   if(descriptionKind(job)!=='full'||job.description.trim().length<180||job.description.length>80000||
     /(?:\.\.\.|…)\s*$/.test(job.description))throw Error('Use a complete posting with duties and requirements before preparing the package.')
@@ -45,6 +45,13 @@ export function prepare({profile,job,questions=[],stories,preferences,research,f
   const strategy=planStrategy({profile:{...profile,items},job:role,hints,
     questions:questions.map(({label,limit})=>({label:label.trim(),limit}))})
   if(strategy.questions.length!==questions.length)throw Error('A question requires manual review. Only enter professional prompts.')
+  const style=styleInstructions(styleCodes)
+  const matches=strategy.priorities.flatMap(p=>p.ids)
+  if(preferredId&&!matches.includes(preferredId))throw Error('Choose a current example linked to a priority.')
+  if(preferredId){
+    strategy.preferredId=preferredId
+    strategy.selectedIds=[preferredId,...strategy.selectedIds.filter(id=>id!==preferredId)]
+  }
   const find=id=>items.find(i=>i.id===id)
   const ids=[...new Set([...strategy.selectedIds,...strategy.alternatives,...strategy.priorities.flatMap(p=>p.ids),...strategy.questions.flatMap(q=>q.ids),...plan.selected.map(i=>i.id)])].filter(find)
   const evidence=ids.map(id=>{
@@ -52,7 +59,7 @@ export function prepare({profile,job,questions=[],stories,preferences,research,f
     return {id,job:i.job,variant:i.variant,employer:profile.jobs.find(j=>j.id===i.job).name,
       text:i.text,limits:i.limits,contribution:i.contribution,others:i.others,scopes:i.scopes}
   })
-  return {profile,role,strategy,reference,hints,plan,evidence}
+  return {profile,role,strategy,reference,hints,plan,evidence,style}
 }
 function firstPerson(i,profile){
   const name=profile.jobs.find(j=>j.id===i.job).name
@@ -95,7 +102,7 @@ export function renderPackage(ctx,choice=null){
   const selected=unique([...strategy.selectedIds,...strategy.alternatives])
   const leads=unique(strategy.priorities.flatMap(p=>p.ids))
   if(!leads.length)throw Error('No supported link to a priority. Review the missing evidence before drafting.')
-  const lead=choice?.lead??leads[0]
+  const lead=choice?.lead??strategy.preferredId??leads[0]
   const support=choice?.support??selected.find(id=>id!==lead)
   if(!leads.includes(lead)||(support&&(support===lead||!selected.includes(support)))||(choice&&!support))throw Error('Choose two different supported examples for this role.')
   // A narrow match can still produce a one-example letter. Retain employment
@@ -105,7 +112,7 @@ export function renderPackage(ctx,choice=null){
   picked.selected.sort((a,b)=>ids.indexOf(a.id)-ids.indexOf(b.id))
   picked.skills=picked.skills.filter(s=>s.links.some(id=>ids.includes(id)))
   // Avoid reintroducing a generic opening when the selected scope has changed.
-  picked.family={...picked.family,opening:undefined,theme:undefined}
+  picked.family=leadFamily(picked.family,picked.selected[0])
   const prose=choice?validateProse({lead,support,approach:choice.approach},writingInput(role,picked)):null
   const doc=compose(profile,role,picked,prose,'Application quality preview')
   const line=id=>finish(firstPerson(index.get(id),profile))
@@ -135,5 +142,5 @@ export function renderPackage(ctx,choice=null){
   if(!ctx.reference)checks.push('Add a dated employer source before making company-specific claims.')
   if(!prose)checks.push('Check the proposed opening and next step against the team’s actual priorities.')
   return {resume:doc.resume,coverLetter,answers,checks,letterIds:[lead,support].filter(Boolean),
-    resumeSources:doc.trace.sources,summaryIds:doc.trace.summary}
+    resumeSources:doc.trace.sources,summaryIds:picked.family.opening?[lead]:doc.trace.summary}
 }

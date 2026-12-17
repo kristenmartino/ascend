@@ -7,6 +7,8 @@ import {rehearse} from './rehearse.mjs'
 import {submissionHold} from '../submission-pause.mjs'
 const job={...sampleJobs[0],resume:'MANUAL',answers:'PRIVATE',notes:'HISTORY',versions:[{resume:'OLDER'}]}
 const input={profile:sampleProfile,job,questions:[{label:'Describe a project where you used SQL to check sales reports.',limit:250}]}
+const audit=({passages})=>passages.map(({part,sources})=>({part,supported:true,complete:true,reason:'Checked source.',
+  citations:sources.map(({id,text})=>({id,quote:text}))}))
 const draft={resume:'[CONTACT]\n• '+sampleProfile.items[0].text,coverLetter:'Dear team,\nI built internal reports.\n[NAME]',
   answers:['I used SQL to trace discrepancies.'],notes:{letterIds:['report'],answerIds:[['accuracy']],gaps:[]}}
 test('preview preserves exact bullets and attributions, never promotes notes or writes to the role',()=>{
@@ -45,7 +47,7 @@ test('research is visible in planning only, and requires the right employer and 
 test('independent critique sees no writer notes, one revision, invalid source and stale review withheld',async()=>{
   const ctx=prepare(input)
   const steps=[]
-  const adapters={
+  const adapters={audit,
     write:async()=>{steps.push('write');return draft},
     critique:async p=>{assert.equal(p.draft.notes,undefined);steps.push('check');return 'Keep the audience explicit.'},
     revise:async p=>{steps.push('revise');return p.first}
@@ -73,7 +75,7 @@ test('proposal-only responses are labeled and cannot substitute for historical e
   assert.ok(reviewDraft(prepare(input),proposal).flags.length)
   assert.ok(reviewDraft(ctx,{...proposal,answers:['I would check it. I led the deployment.']}).flags.length)
 })
-test('three separate local sessions, no preexisting drafts, no hidden fallback, release after abort',async()=>{
+test('four separate local sessions, no preexisting drafts, no hidden fallback, release after abort',async()=>{
   const {onDevice}=await import('./on-device.mjs')
   const ctx=prepare(input)
   const seen=[],prompts=[],progress=[]
@@ -82,15 +84,16 @@ test('three separate local sessions, no preexisting drafts, no hidden fallback, 
     prompts.push(options.initialPrompts[0].content)
     return {destroy:()=>closed++,prompt:async body=>{
       seen.push(JSON.parse(body))
+      if(seen.length===4)return JSON.stringify(audit(seen[3]))
       return seen.length===2?'Preserve the audience':JSON.stringify(draft)
     }}
   }}
   const signal=new AbortController().signal
   const r=await onDevice(ctx,model,signal,msg=>progress.push(msg))
   assert.equal(r.draft.answers[0],draft.answers[0])
-  assert.equal(closed,3)
-  assert.equal(new Set(prompts).size,3)
-  assert.equal(progress.length,3)
+  assert.equal(closed,4)
+  assert.equal(new Set(prompts).size,4)
+  assert.equal(progress.length,4)
   assert.doesNotMatch(JSON.stringify(seen),/alex@example|HISTORY|MANUAL|OLDER/)
   assert.equal(seen[1].draft.notes,undefined)
   assert.ok(seen[1].employment.length)
@@ -100,7 +103,7 @@ test('three separate local sessions, no preexisting drafts, no hidden fallback, 
   const controller=new AbortController()
   const abort={...model,create:async()=>({destroy:()=>closed++,prompt:async()=>{controller.abort();return JSON.stringify(draft)}})}
   await assert.rejects(onDevice(ctx,abort,controller.signal))
-  assert.equal(closed,4)
+  assert.equal(closed,5)
 })
 
 test('honor application address locally and invalidate same-version profile replacements',async()=>{
@@ -114,7 +117,7 @@ test('honor application address locally and invalidate same-version profile repl
   assert.equal(nextSession(session,sampleProfile,email),session)
   assert.notEqual(nextSession(session,{...sampleProfile},email).serial,session.serial)
   assert.notEqual(nextSession(session,sampleProfile,'other@example.invalid').serial,session.serial)
-  const r=await workshop(ctx,{write:()=>draft,critique:()=> 'Keep the scope.',revise:()=>draft})
+  const r=await workshop(ctx,{audit,write:()=>draft,critique:()=> 'Keep the scope.',revise:()=>draft})
   assert.ok(r.draft.resume.includes(email))
   assert.ok(!JSON.stringify(writerPacket(ctx)).includes(email))
 })
@@ -127,7 +130,7 @@ test('manual age, availability, travel and duration questions never reach a writ
 
 test('reconstruct only sourced bullets under verified employers, ignoring invented headers and unmarked prose',async()=>{
   const ctx=prepare(input)
-  const run=resume=>workshop(ctx,{write:()=>draft,critique:()=> 'Check employment.',revise:()=>({...draft,resume})})
+  const run=resume=>workshop(ctx,{audit,write:()=>draft,critique:()=> 'Check employment.',revise:()=>({...draft,resume})})
   const bullet=sampleProfile.items[0].text
   const wrong=await run('EXPERIENCE\nExample Logistics\n• '+bullet)
   assert.equal(wrong.draft,null)
@@ -154,4 +157,55 @@ test('an explicitly attributed third-party outcome can never shift to the applic
   const check=coverLetter=>reviewDraft(ctx,{...draft,coverLetter}).flags.length
   assert.equal(check('An engineer implemented the fix.'),0)
   assert.ok(check('I implemented the fix.'))
+})
+
+test('selected example and explicitly chosen writing guidance travel through review',async()=>{
+  const ctx=prepare({...input,preferredId:'accuracy',styleCodes:['concise','concise']})
+  assert.equal(renderPackage(ctx).letterIds[0],'accuracy')
+  assert.equal(renderPackage(prepare({...input,preferredId:'report'})).letterIds[0],'report')
+  await workshop(ctx,{audit,
+    write:p=>{assert.equal(p.strategy.preferredId,'accuracy');assert.equal(p.style.length,1);return draft},
+    critique:p=>{assert.deepEqual(p.style,ctx.style);return 'Check attribution.'},
+    revise:p=>{assert.deepEqual(p.request.style,ctx.style);return draft}
+  })
+  assert.throws(()=>prepare({...input,styleCodes:['free text']}))
+  assert.throws(()=>prepare({...input,preferredId:'accuracy',allowedIds:['report','launch']}))
+  assert.throws(()=>prepare({...input,preferredId:'unrelated'}))
+})
+test('distinguish naming a signal from a request for an identity',()=>{
+  const label='How would you test that? Name one specific signal and one risk.'
+  const make=label=>prepare({...input,questions:[{label,limit:300}]})
+  assert.equal(make(label).strategy.questions[0].label,label)
+  for(const suffix of [' Your full name?', ' State your name.', ' Include your email address.', ' Name a reference.'])
+    assert.throws(()=>make(label+suffix))
+})
+
+test('final audit sees revised passages only, and missing, stale or fabricated reviews withhold the result',async()=>{
+  const ctx=prepare(input)
+  const adapters={write:()=>draft,critique:()=> 'Private objection',revise:()=>({...draft,notes:{...draft.notes,gaps:['private gap']}})}
+  const run=audit=>workshop(ctx,{...adapters,audit})
+  for(const bad of [undefined,()=>[],p=>audit(p).reverse(),
+    p=>audit(p).map(r=>({...r,complete:false})),
+    p=>audit(p).map(r=>({...r,supported:false})),
+    p=>audit(p).map(r=>({...r,citations:[{id:'accuracy',quote:'invented text'}]}))])
+    assert.equal((await run(bad)).draft,null)
+  const good=await run(p=>{
+    assert.doesNotMatch(JSON.stringify(p),/Private objection|private gap|alex@example|preferredId|strategy/)
+    return audit(p)
+  })
+  assert.equal(good.auditRows.length,2)
+  await assert.rejects(run(p=>{ctx.role.title='Changed';return audit(p)}),/changed/)
+})
+
+test('a selected independent example keeps its prominent position and explicit scope',async()=>{
+  const profile=structuredClone(sampleProfile)
+  profile.jobs.push({...profile.jobs[0],id:'EMP-INDEPENDENT',name:'Independent work'})
+  profile.items.find(i=>i.id==='accuracy').job='EMP-INDEPENDENT'
+  const ctx=prepare({...input,profile,preferredId:'accuracy'})
+  const preview=renderPackage(ctx)
+  assert.deepEqual(preview.summaryIds,['accuracy'])
+  const first={...draft,resume:'Independent work\n• '+profile.items.find(i=>i.id==='accuracy').text+'\nExample Retail\n• '+profile.items.find(i=>i.id==='report').text}
+  const result=await workshop(ctx,{write:()=>first,critique:()=> 'Maintain project scope.',revise:()=>first,audit})
+  for(const resume of [preview.resume,result.draft.resume])
+    assert.ok(resume.split('EXPERIENCE')[0].includes('Independent project — '+profile.items.find(i=>i.id==='accuracy').text))
 })

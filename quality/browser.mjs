@@ -31,6 +31,10 @@ try{
         create:async()=>({destroy(){},prompt:async json=>{
           const input=JSON.parse(json)
           window.trialPrompts.push(json)
+          if(input.passages)return JSON.stringify(input.passages.map(({part,sources})=>({
+            part,supported:true,complete:true,reason:'Checked the evidence.',
+            citations:sources.map(({id,text})=>({id,quote:text}))
+          })))
           if(input.draft)return 'Keep internal reporting scope.'
           if(input.first)return JSON.stringify(input.first)
           const item=input.evidence.find(e=>e.id==='accuracy')
@@ -46,6 +50,8 @@ try{
       e.click()
     },text)
     await click('Plan the full application')
+    await click('Writing preferences · 0 selected')
+    await page.evaluate(()=>[...document.querySelectorAll('label')].find(e=>e.textContent.includes('Keep it concise')).querySelector('input').click())
     await click('Add a question')
     const box='textarea',limit='input[type=number]',preview='section[aria-label="Package preview"]'
     await page.waitForSelector(box)
@@ -57,13 +63,18 @@ try{
     assert.match(text,/used SQL to trace/)
     assert.match(text,/Dear Sample Markets hiring team/)
     assert.match(text,/no direct match|accuracy/i)
+    await click('Lead with this example')
+    await page.waitForFunction(()=>document.querySelector('section[aria-label="Package preview"] small:last-child')&&
+      [...document.querySelectorAll('small')].some(e=>e.textContent.startsWith('Sources · accuracy')))
     await click('Cover letter')
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true)
     await click('Draft, critique and revise on device')
     await page.waitForFunction(()=>document.body.innerText.includes('On-device revision'))
     assert.match(await page.$eval(preview,e=>e.textContent),/I used SQL to investigate discrepancies/)
     const requests=await page.evaluate(()=>window.trialPrompts)
-    assert.equal(requests.length,3)
+    assert.equal(requests.length,4)
+    assert.equal(JSON.parse(requests[0]).strategy.preferredId,'accuracy')
+    assert.match(JSON.parse(requests[1]).style[0],/Remove filler/)
     assert.doesNotMatch(requests.join(''),/alex@example|Alex Taylor/i)
     await page.type(box,' What is your salary?')
     await page.waitForSelector(preview,{hidden:true})

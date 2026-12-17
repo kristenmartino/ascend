@@ -1,0 +1,106 @@
+import {claimIssue} from '../claim-review.mjs'
+
+// Restrict the exception to an entire, first-person boundary. In particular,
+// "I didn't lead but I deployed" must not exempt the second assertion.
+const normalize=s=>s.normalize('NFKC').replace(/[’‘]/g,"'").replace(/\s+/g,' ').trim()
+const ownership=/\b(?:approved|deployed|owned|implemented|led|managed|commanded|directed|oversaw|launched|shipped|supervised)\b/ig
+const action=/\b(?:achieved|automated|built|created|delivered|designed|developed|drove|earned|established|grew|improved|increased|introduced|maintained|measured|raised|ran|recovered|reduced|released|saved|secured|sold|trained|used|won|wrote|generated|cut|doubled|tripled)\b/i
+const pastStatement=/\b(?:I|we) (?!would\b|could\b|might\b|want\b|hope\b|am interested\b|look forward\b)\w+|\b(?:I|we)'ve\b|\b(?:my|our) (?:project|work|experience|role|team|contribution|responsibility|results?)\b/i
+const boundary=/^I (?:(?:cannot|can't|couldn't|could not) (?:claim|confirm|verify|trace|attribute|substantiate|quantify|establish|document)|have no (?:documented experience|verified experience|evidence|record|basis))\s+(.+)/i
+function limitation(line){
+  const tail=boundary.exec(line)?.[1]
+  if(!tail||/[\d%$;:!?]|\b(?:but|however|yet|although|though|instead|despite|only|while|because|after|before|then|until|since|also|except|whereas|which|who|when|that I|that we|we|our|my|and|did|do|have|was|am|is|now|still|not|never)\b/i.test(tail))return false
+  // A reference to the applicant inside the object can itself be a claim.
+  return !/\bI\b/i.test(tail)&&!tail.match(ownership)&&!action.test(tail.replace(/\ba measured (?=improvement|change|reduction|increase)/ig,''))&&!/[—–]/.test(tail)
+}
+function historicAction(line){
+  // Distinguish the verb "saved" from the object "the saved record".
+  return action.test(line.replace(/\b(?:could|would|might) be sold\b/gi,'').replace(/\bsaved (?=(?:booking|file|record|order|query|state|draft|entry)s?\b)/gi,''))
+}
+function past(line){
+  return pastStatement.test(line)||line.match(ownership)||historicAction(line)||/\d|\b(?:certified|licensed|in production|production users|paid clients|customers|employed|years? of experience)\b/i.test(line)
+}
+export function proposedOnly(text){
+  const lines=text.split(/(?<=[.!?])\s+|[;\r\n]+/).map(normalize).filter(Boolean)
+  const historical=/\b(?:my|our|we|previously|formerly|prior employer|at work|last year|was|were|worked|previous|historically|has been|have been|had|past role|rose|fell|went|became|resulted|reached|gained|saw|made|took|exceeded)\b/i
+  // In a proposed check, “the approved drawing” describes an input.
+  // “I approved the drawing” still needs attribution.
+  const actions=lines.map(line=>line.replace(/\b(?:the |an |with |against )approved (?=(?:art|artwork|drawing|file|record|version|copy|design|plan|order)s?\b)/ig,''))
+  return /^I(?: would|'d) /i.test(lines[0])&&actions.every(line=>
+    !pastStatement.test(line)&&!line.match(ownership)&&!historicAction(line)&&
+    !line.match(denial)&&!historical.test(line)&&!/^I (?!would\b)/i.test(line))
+}
+
+// Treat statements of missing evidence differently from denials of actual
+// experience. An unknown fact cannot support either a positive or a negative.
+const denial=/\b(?:I )?(?:did not|didn't|never|have not|haven't|had no|have no|was not|wasn't)\s+[^,.;!?]+/gi
+const stem=v=>v.toLowerCase().replace(/ied$/,'y').replace(/(?:ed|ing|s)$/,'').replace(/e$/,'')
+const tokens=s=>normalize(s).toLowerCase().replace(/[.!?]+$/,'')
+function conflicts(e,line){
+  const source=[e.text,...(e.limits||[])].map(tokens)
+  const prior=tokens(e.text)
+  const claim=tokens(line)
+  if(prior===claim)return false
+  // Keep the whole denial, including objects, quantities and time bounds.
+  for(const [span] of claim.matchAll(denial)){
+    const body=span.replace(/^i /,'')
+    if(!source.some(s=>s.split(/[.!?;,]\s*/).some(x=>x.replace(/^i /,'')===body)))return true
+  }
+  const asserted=claim.replace(denial,'').replace(/\bwithout\b[^,;.!?]*/g,'')
+  const verbs=new Set((asserted.match(/\b[a-z]+(?:ed|ing)\b/g)||[]).map(stem))
+  for(const s of source){
+    for(const [,v,other] of s.matchAll(/\b(?:did not|didn't|never|have not|haven't|without) (?:\w+ly )?(\w+)(?: or (\w+))?/g)){
+      for(const action of [v,other].filter(Boolean)){
+        if(verbs.has(stem(action))||verbs.has('re'+stem(action)))return true
+      }
+    }
+    if(/\bonly\b/.test(s)&&/\b(?:all but|except for)\b/.test(asserted))return true
+    // A missing record cannot support a negative expressed with "without".
+    const unknown=/\bwhether (?:i |we )?(\w+)/.exec(s)
+    if(unknown&&/\bwithout\b/.test(claim)&&claim.split(/\W+/).some(w=>stem(w)===stem(unknown[1])))return true
+  }
+  // Flag extensions of a bounded observation or trial to an entire
+  // population, time period or live setting.
+  for(const pattern of [/\b(?:entire|whole|everywhere|company.wide|all sites)\b/,/\b(?:always|at any time|ever since)\b/,/\b(?:live|in production|production environment|real.world)\b/]){
+    if(pattern.test(asserted)&&!pattern.test(prior))return true
+  }
+  if(/\b(?:sample|subset)\b/.test(prior)&&/\ball (?!of the sample)\w+/.test(asserted)&&!prior.includes(asserted.match(/\ball \w+/)[0]))return true
+  return false
+}
+function exactOther(e,line){
+  if(/\b(?:I|we|my|our)\b/i.test(line))return false
+  return [e.others,...(e.limits||[])].some(s=>typeof s==='string'&&normalize(s)===line)
+}
+function sourceCheck(e,line,employers){
+  if(employers.some(j=>j.id!==e.job))return false
+  if(exactOther(e,line))return true
+  if(/^I (?:did not|didn't|never|have not|haven't) [^,;.!?]+[.]?$/i.test(line)&&
+    (e.limits||[]).some(s=>tokens(s)===tokens(line)))return true
+  if(conflicts(e,line))return false
+  const prior=normalize(e.text)
+  const verbs=line.match(ownership)||[]
+  if(verbs.some(v=>!prior.toLowerCase().split(/\W+/).includes(v.toLowerCase())))return false
+  // A tool or an action in an excluded clause is not a personal achievement.
+  if(verbs.length&&/\b(?:did not|didn't|never|not responsible|not the|no ownership)\b/i.test(prior))return false
+  if(verbs.length&&/\b(?:engineer|developer|team|manager|lead|director|supervisor|colleague|vendor)s?\s+(?:who\s+)?(?:approved|deployed|owned|implemented|led|managed|launched|shipped)\b/i.test(prior)&&
+      /\bI\b/i.test(line)&&!prior.toLowerCase().startsWith(verbs[0].toLowerCase()+' '))return false
+  // Remove only an attribution to this employer. Inserting the employer
+  // into the evidence can accidentally introduce a tool or training qualifier.
+  const where=/\bat ([^,.!?]+?)(?= (?:and|where|was|were|I|but|in|on|for|to|while|with)\b|[,.!?]|$)/i.exec(line)
+  const name=where?.[1].trim()
+  const matches=name&&e.employer&&(e.employer===name||e.employer.startsWith(name+' '))
+  const assertion=matches?line.replace(where[0],'').replace(/^,\s*/,''):line
+  return !claimIssue({text:prior},assertion,{},null)
+}
+export function checkPassage(ctx,text,ids){
+  const sources=ctx.evidence.filter(e=>ids.includes(e.id))
+  const lines=text.split(/(?<=[.!?])\s+|[\r\n;]+/).map(normalize).filter(Boolean)
+  const limitations=[],issues=[]
+  for(const [index,line] of lines.entries()){
+    if(limitation(line)){limitations.push(index+1);continue}
+    if(!past(line)&&!/\b(?:never|did not|didn't|haven't|was not|wasn't|were not|weren't)\b/i.test(line)&&!/\b(?:my|our|myself|personally|previously)\b/i.test(line))continue
+    const mentioned=ctx.profile.jobs.filter(j=>j.name&&line.toLowerCase().includes(j.name.toLowerCase()))
+    if(!sources.some(e=>sourceCheck(e,line,mentioned)))issues.push(index+1)
+  }
+  return {issues,limitations}
+}

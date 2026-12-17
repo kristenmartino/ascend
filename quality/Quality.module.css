@@ -13,3 +13,7 @@
 .question label:nth-child(2) {max-width:122px}
 .actions button,.question button {font:inherit;cursor:pointer;border-radius:8px;border:1px solid #597c77;padding:8px 12px}
 .actions button:last-child {background:#164e48;color:white}
+.panel .option {display:flex;align-items:flex-start;gap:10px;margin:12px 0}
+.panel .option input {width:1rem;flex:none;margin-top:4px}
+.panel .pick {background:transparent;border:1px solid #597c77;border-radius:8px;padding:6px 10px;margin:8px 0;cursor:pointer;color:inherit;font:inherit}
+.panel .pick[aria-pressed=true] {background:#164e48;color:white}

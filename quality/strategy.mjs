@@ -4,6 +4,13 @@ import {checkProfile} from '../tailor.mjs'
 import {descriptionKind} from '../posting.mjs'
 import {reviewMode, contact} from '../review-ai.mjs'
 
+// A request to name a professional example may use the same verb as
+// an identity question. Preserve the original for display and all other gates.
+export function editableQuestion(q){
+  const label=q.label.replace(/(^|[.?!]\s+)name (one|a) (specific )?(signal|metric|risk|example|challenge|decision)\b/gi,'$1Identify $2 $3$4')
+  return reviewMode({kind:'textarea',...q,label})==='edit'
+}
+
 const common = new Set(('a an and any are as at be been by can do did does for from had has have how i if in into is it its of on or other our out about that the their then they this through to us was we what when where which who why will with would you your '+
   'ability able across also approach build building built candidate company create created data describe develop developed done duties example experience give good help including involve job key looking make must need one please position preferred previous prior project provide qualification recent related relevant required requirement responsible role share skill strong support team me tell time tool use used using work worked working').split(' '))
 
@@ -109,7 +116,7 @@ export function planStrategy({profile,job,questions=[],hints={}}){
   const priorities=prioritiesFor(job).map(({text})=>({text,ids:choose(text)}))
   const professional=questions.filter(q=>typeof q?.label==='string' && q.label.trim() &&
     !q.label.match(contact) && !unsafe.test(q.label) && !q.choices?.length &&
-    ['text','textarea'].includes(q.kind??'textarea') && reviewMode({kind:'textarea',...q})==='edit')
+    ['text','textarea'].includes(q.kind??'textarea') && editableQuestion(q))
   const answers=professional.map(({label,limit})=>{
     const motivation=/^why (?:do you want to (?:join us|work (?:here|with us|for us))|are you interested in (?:this|our) (?:role|position|company))[?.! ]*$/i.test(label.trim())
     const ids=motivation?[...new Set(priorities.flatMap(p=>p.ids.slice(0,1)))].slice(0,2):choose(label)

@@ -1,12 +1,14 @@
 import {useEffect,useRef,useState} from 'react'
 import {prepare,renderPackage} from './package.mjs'
 import {onDevice} from './on-device.mjs'
+import {styleOptions} from './library.mjs'
 import {instructions} from './desktop.mjs'
 import s from './Quality.module.css'
 
 export default function QualityPanel({profile,job,ids,family,focus,sample,status,courseChoices}:any){
   const [questions,change]=useState<any[]>([])
   const [library,load]=useState<any>({})
+  const [styleCodes,selectStyle]=useState<string[]>([])
   const [research,note]=useState({url:'',checkedOn:'',note:''})
   const [error,fail]=useState('')
   const [preview,show]=useState<any>()
@@ -48,11 +50,11 @@ export default function QualityPanel({profile,job,ids,family,focus,sample,status
     }catch{if(request===revision.current)fail('Choose a readable Career Library JSON file under 2 MB.')}
     finally{if(request===revision.current)wait(false)}
   }
-  function generate(){
+  function generate(preferredId?:string){
     invalidate()
     try{
       const source=Object.values(research).some(Boolean)?{...research,company:job.company.trim()}:null
-      const ctx=prepare({profile,job,family,focus,courseChoices,allowedIds:ids,questions,research:source,...library})
+      const ctx=prepare({styleCodes,preferredId,profile,job,family,focus,courseChoices,allowedIds:ids,questions,research:source,...library})
       let draft=null,notice=''
       try{draft=renderPackage(ctx)}catch(e){notice=e.message}
       show({ctx,draft,notice})
@@ -64,13 +66,22 @@ export default function QualityPanel({profile,job,ids,family,focus,sample,status
     <summary>Plan the full application</summary>
     <p>Compare the job’s priorities with your selected examples. This preview stays in this tab. It never updates your materials or answers.</p>
     {!sample&&<details><summary>Career Library and employer research</summary>
-      <p>Optional, matching snapshots only. Story topics help rank evidence. Wording preferences and research stay in your review notes.</p>
+      <p>Optional, matching snapshots only. Story topics help rank evidence. Raw preferences stay private. Only the writing options you select and the dated employer note guide the device writer.</p>
       {['stories','preferences'].map((key,i)=><label key={key}>{i?'Résumé preferences':'Interview stories'}
         <input type="file" accept=".json" disabled={busy} onChange={e=>read(key,e.target.files?.[0])}/></label>)}
       {Object.keys(research).map((key,i)=><label key={key}>{['Public employer source','Date checked','Relevant employer detail'][i]}
         <input type={['url','date','text'][i]} value={research[key]} maxLength={i===2?500:1000}
           onChange={e=>{invalidate();note({...research,[key]:e.target.value})}}/></label>)}
     </details>}
+    <details><summary>Writing preferences · {styleCodes.length} selected</summary>
+      <p>Choose how the writer and reviewer should approach this application. Preview the package to see suggestions from a matching preference file.</p>
+      {styleOptions.map(({code,label,instruction})=><label key={code} className={s.option}>
+        <input type="checkbox" checked={styleCodes.includes(code)} onChange={e=>{
+          invalidate();selectStyle(e.target.checked?[...styleCodes,code]:styleCodes.filter(c=>c!==code))
+        }}/>
+        <span>{label}{preview?.ctx.hints.suggestedStyleCodes.includes(code)?' · Suggested':''}<small>{instruction}</small></span>
+      </label>)}
+    </details>
     {questions.map((q,i)=><div key={i} className={s.question}>
       <label>Professional question {i+1}<textarea value={q.label} maxLength={800} rows={2} onChange={e=>update(i,{label:e.target.value})}/></label>
       <label>Character limit<input type="number" min="1" max="10000" value={q.limit||''} onChange={e=>update(i,{limit:Number(e.target.value)})}/></label>
@@ -78,7 +89,7 @@ export default function QualityPanel({profile,job,ids,family,focus,sample,status
     </div>)}
     <div className={s.actions}>
       <button type="button" disabled={busy||questions.length>=12} onClick={()=>{invalidate();change([...questions,{label:'',limit:0}])}}>Add a question</button>
-      <button type="button" disabled={busy} onClick={generate}>Preview package</button>
+      <button type="button" disabled={busy} onClick={()=>generate()}>Preview package</button>
     </div>
     {error&&<p role="alert">{error}</p>}
     {ctx&&<section aria-label="Package preview">
@@ -88,7 +99,10 @@ export default function QualityPanel({profile,job,ids,family,focus,sample,status
         {!ids.length&&<p>Missing direct evidence</p>}
         {ids.map(id=>{const e=ctx.evidence.find(e=>e.id===id),hint=ctx.hints.byItem[id]
           return <div key={id}><p>{e.employer} · {e.id} · {e.text}</p>
-            <small>{[...e.limits,...(hint?.cautions||[]),...(hint?.storyIds||[])].join(' · ')}</small></div>})}
+            <small>{[...e.limits,...(hint?.cautions||[]),...(hint?.storyIds||[])].join(' · ')}</small>
+            <button className={s.pick} type="button" aria-pressed={(ctx.strategy.preferredId||draft?.letterIds[0])===id}
+              onClick={()=>generate(id)}>{(ctx.strategy.preferredId||draft?.letterIds[0])===id?'Lead example':'Lead with this example'}</button>
+          </div>})}
       </div>)}
       {preview.notice&&<p role="alert">{preview.notice}</p>}
       {draft&&<>
@@ -107,11 +121,15 @@ export default function QualityPanel({profile,job,ids,family,focus,sample,status
         <h4>On-device revision · Human review required</h4>
         {!alternative.draft?<p role="alert">Revision withheld. {alternative.flags.join(' · ')}</p>:<>
           <p>Source IDs are suggestions. Check attribution, numbers, limits and any proposed actions.</p>
+          {alternative.limitations.length>0&&<p>Check these statements of limited experience · {alternative.limitations.join(', ')}</p>}
           <pre>{alternative.draft.resume}</pre><pre>{alternative.draft.coverLetter}</pre>
           {alternative.draft.answers.map((text,i)=><div key={i}><b>{questions[i].label}</b><pre>{text}</pre>
             <small>{text.length} / {questions[i].limit} · {alternative.proposals.includes(i+1)?'Proposed action only':alternative.notes.answerIds[i].join(', ')}</small></div>)}
           <details><summary>Critique and open questions</summary>
             <p>Letter sources · {alternative.notes.letterIds.join(', ')}</p>
+            <h5>Final factual review</h5>
+            {alternative.auditRows.map(row=><div key={row.part}><b>{row.part}</b> · {row.reason}
+              {row.citations.map((c,i)=><p key={i}>{c.id} · {c.quote}</p>)}</div>)}
             <p>{alternative.feedback}</p><p>{alternative.notes.gaps.join(' · ')}</p>
           </details>
         </>}
