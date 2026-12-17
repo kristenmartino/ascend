@@ -1,7 +1,7 @@
 // Two snapshots of one review. No profile, provider ID or document in the bundle.
 export const pin='e63379e9d92aee07d4b47f4a0210e167bd74046517f2b0b2a01c29087012dfa6'
 // An upgrade must be pinned alongside its exact PDF before the control is available.
-export const replacement={source:'9c57d231597eb02bf26eff915fa32176f46058007747af94d1be305be73968ce',pdf:'64a7aba52efbb4a868556e813ca370fc30f12b34336cc4a7dff88a11cfbcb76c',bytes:116533}
+export const replacement={source:'9758d0b28fae7fb56d62737265153b99d1a30a315d23da91e5355d75e8925ffc',pdf:'27857ba704f3d12dd1c279127f2e1fe212d30fa3dc5539b34da1708456eafa66',bytes:116570}
 export const hasReplacement=Boolean(replacement.source&&replacement.pdf&&replacement.bytes)
 const check=ok=>{if(!ok)throw new Error('Review file mismatch')}
 function exact(a,b){
@@ -27,6 +27,9 @@ export async function openMaterials(file){
   const source=await sha(JSON.stringify(hashes))
   check(source===pin||(hasReplacement&&source===replacement.source&&hashes[4]===replacement.pdf&&bytes.length===replacement.bytes))
   const [draft,index,listing]=raw.slice(0,3).map(x=>JSON.parse(x))
+  // The approved correction uses this review's verified recipient address.
+  // Existing original packets retain their own historical contact.
+  if(source!==pin)check(await matchesRecipient(draft.contact?.email))
   check(exact(draft,obj.draft)&&exact(index,obj.index)&&exact(listing,obj.listing))
   check(draft.status==='local draft'&&draft.approval===false&&draft.submission===false&&
     draft.locationSelectionVerified===false&&draft.historyVerified===false&&
@@ -68,7 +71,10 @@ export function assertReplacement(original,next){
     original.draft.resume.sha256!==next.draft.resume.sha256)
   const {resume:oldResume,...prior}=original.draft
   const {resume:newResume,...updated}=next.draft
-  check(exact(prior,updated)&&exact(original.listing,next.listing)&&
+  // Both packets have already passed their exact source checks in openMaterials.
+  check(typeof prior.contact?.email==='string'&&typeof updated.contact?.email==='string')
+  const corrected={...prior,contact:{...prior.contact,email:updated.contact.email}}
+  check(exact(corrected,updated)&&exact(original.listing,next.listing)&&
     exact(original.options,next.options)&&original.notice===next.notice)
 }
 export async function decision(owner,revision,answers,source=pin){
