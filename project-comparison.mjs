@@ -78,17 +78,18 @@ export function comparison(items,raw,posting,connected,failure='',reduced=false)
           typeof requirement!=='string'||norm(requirement).length<7||!compact(posting).includes(compact(requirement)))throw Error()
         const shared=signals.filter(([,re])=>re.test(item.text)&&re.test(requirement)).map(([label])=>label)
         const fit=shared.length?'Both mention '+shared.join(', ')+'.':'No clear shared terms for this requirement. Check for transferable experience.'
-        return {...item,reason:fit+' Project — “'+item.text+'” Posting excerpt — “'+requirement.trim()+'”'}
+        return {...item,matched:shared.length>0,reason:fit+' Project — “'+item.text+'” Posting excerpt — “'+requirement.trim()+'”'}
       })
       ranked=ordered
     }
   }catch{/* Invalid, incomplete and generic replies use the local comparison. */}
   const list=ranked||items
   const seats=Math.max(1,list.filter(x=>x.selected).length)
-  const additions=list.slice(0,seats).filter(x=>!x.selected)
+  const supported=item=>ranked?item.matched:item.matches.length>0
+  const additions=list.slice(0,seats).filter(x=>!x.selected&&supported(x))
   const lines=list.map((item,i)=>{
     const {selected,reason,matches,text,name}=item
-    const fit=!!ranked||matches.length>0
+    const fit=supported(item)
     const replacement=i>=seats&&selected?additions.shift():null
     const action=selected?(replacement&&(ranked||replacement.score>item.score)?'Replace with '+replacement.name:fit?'Keep':'Deprioritize'):
       i<seats&&fit?'Consider adding':'Leave out'

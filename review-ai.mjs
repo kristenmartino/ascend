@@ -70,17 +70,37 @@ function sourceLabel(job){
 
 export const contact=/https?:\/\/\S+|(?:www\.)?\b(?:linkedin|github)\.com\/\S+|\S+@\S+|(?:\+?1[ .-]?)?\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4}\b/gi
 const clean=(value,n=700)=>String(value||'').replace(contact,'[removed]').trim().slice(0,n)
+const locationField=/\b(?:where (?:do you|are you|is your) (?:currently )?(?:live|living|based|located|residing|reside|home)|(?:home|current|residential|mailing|your) (?:city|town|state|location|country|residence|address)|city of residence)\b/i
 const personalField=/\b(?:(?:street|mailing|residential|home|postal|email|e-mail|current) address|address line|zip(?: code)?|postal code|phone|telephone|mobile number|work(?:ing)? permit|work entitlement|right to work|permission to work|(?:annual|expected|desired|target|current|yearly) earnings|income expectations|first name|last name|full name|date of birth)\b|^(?:address|email|city|state|country|earnings)\b/i
 const sensitive=/\b(?:salary|pay|compensation|visa|sponsor\w*|eligib\w*|authoriz\w*|immigration|citizen\w*|relocat\w*|criminal|conviction|relative|family member|start date|availability|how many years|years of experience|referr\w*|disclos\w*|previously employed|age|government id|notice period|clearance|willing to)\b/i
 export function reviewMode(q){
   if(!q)return 'edit'
   if(q.blocked||q.personal||privateStep(q.label))return 'off'
-  if(commonAnswer(q)||personalField.test(q.label)||sensitive.test(q.label)||!['text','textarea','combo','select-one','radio'].includes(q.kind))return 'explain'
+  if(commonAnswer(q)||locationField.test(q.label)||personalField.test(q.label)||sensitive.test(q.label)||!['text','textarea','combo','select-one','radio'].includes(q.kind))return 'explain'
   return 'edit'
 }
 
+const signOff=/^(?:best(?: wishes| regards)?|(?:warm |kind |with )?regards|sincerely(?: yours)?|respectfully|yours (?:truly|sincerely|faithfully)|thanks|thank you)[,!.\s]*$/i
+const salutation=/^(?:(?:dear|hello|hi)\b[^!?]{0,80}|to whom it may concern)[,:]$/i
+const postalLine=/^(?:\d+\s+.+\s+(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|blvd|boulevard|way|court|ct)\b|p\.?\s*o\.? box\b|[^,]+,\s*[a-z]{2}\s+\d{5}\b)/i
+const signatureName=/^(?:\p{Lu}\.|\p{Lu}[\p{L}’'-]*)(?:\s+(?:\p{Lu}\.|\p{Lu}[\p{L}’'-]*)){0,3}$/u
+export function letterRows(value,resume){
+  const name=resume?.split(/\r?\n/)[0]?.trim().toLowerCase()
+  const lines=Array.from((value||'').matchAll(/[^\r\n]+/g),m=>{
+    const text=m[0].trim()
+    return {text,start:m.index+m[0].indexOf(text),editable:!salutation.test(text)}
+  }).filter(({text})=>text&&!text.match(contact)&&!postalLine.test(text)&&text.toLowerCase()!==name)
+  // Keep offsets into the original letter. Only a standalone greeting ends a header.
+  const greeting=lines.findIndex(row=>!row.editable)
+  if(greeting>0)lines.splice(0,greeting)
+  if(signOff.test(lines.at(-2)?.text||'')&&signatureName.test(lines.at(-1)?.text||''))lines.pop()
+  if(signOff.test(lines.at(-1)?.text||''))lines.pop()
+  return lines
+}
+
 // Keep the résumé header, dates and all unselected text intact.
-export function passages(field,value){
+export function passages(field,value,resume){
+  if(field==='coverLetter')return letterRows(value,resume).filter(row=>row.editable&&row.text.length<=3500)
   if(field==='resume')return resumeLines(value).filter(r=>r.editable&&r.text.length<=3500&&!r.text.match(contact))
   if(!field)return [{start:0,text:value}]
   if(field!=='resume'&&value.length<=3500&&!value.match(contact))return [{start:0,text:value}]

@@ -57,3 +57,8 @@ test('content constraints permit edits, vetoes forbid them and line review filte
   const {passages}=await import('./review-ai.mjs')
   assert.deepEqual(passages('coverLetter','Contact me directly at 2025550101.'),[])
 })
+
+test('asking for tips never stages a rewrite',async()=>{
+  assert.deepEqual((await chat({...advice,request:'Any tips to improve my resume?'})).changes,[])
+  assert.equal(intent('Please improve my resume'),'edit')
+})

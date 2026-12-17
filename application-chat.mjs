@@ -1,7 +1,7 @@
 import {candidates,comparison,excerpts,rankSchema} from './project-comparison.mjs'
 import {resumeLines,sectionIssue,guidance,style} from './resume-sections.mjs'
 import {languageOptions} from './tailor.mjs'
-import {reviewMode,resolvePosting,directReply,lookupKind,contact} from './review-ai.mjs'
+import {reviewMode,resolvePosting,directReply,lookupKind,contact,letterRows} from './review-ai.mjs'
 
 const clean=s=>String(s??'').replace(contact,'[contact removed]')
 export function matchingProfile(job,p){
@@ -18,7 +18,6 @@ export function screeningContext(check){
     question:clean(q.label),answer:reviewMode(q)==='edit'?clean(check.answers?.[i]):'[personal decision withheld]'
   }))
 }
-const signOff=/^(?:best(?: wishes| regards)?|(?:warm |kind |with )?regards|sincerely(?: yours)?|respectfully|yours (?:truly|sincerely|faithfully)|thanks|thank you)[,!.\s]*$/i
 function historicalText(v,job){
   const resume=String(v.resume||'').trim()
   const visible=documents({...v,resume:v.resume||job.resume?.split(/\r?\n/)[0]}).map(r=>r.text)
@@ -35,18 +34,8 @@ export function documents(job){
     if(row.section==='header'||clean(row.text)!==row.text)continue
     rows.push({...row,id:'R'+(rows.length+1),field:'resume'})
   }
-  const name=job.resume?.split(/\r?\n/)[0]?.trim().toLowerCase()
-  const lines=Array.from((job.coverLetter||'').matchAll(/[^\r\n]+/g),m=>{
-    const text=m[0].trim()
-    return {text,start:m.index+m[0].indexOf(text)}
-  }).filter(({text})=>text&&clean(text)===text&&text.toLowerCase()!==name)
-  // A greeting, an interior thank-you and a header must never terminate the body.
-  const last=lines.at(-1)?.text||''
-  if(signOff.test(lines.at(-2)?.text||'')&&/^[\p{Lu}][\p{L}’'-]*(?:\s+[\p{Lu}][\p{L}’'-]*){0,3}$/u.test(last))lines.pop()
-  if(signOff.test(lines.at(-1)?.text||''))lines.pop()
-  for(const {text,start} of lines){
-    const greeting=/^(?:dear|hello|hi)\b[^.!?]{0,80}[,:]$/i.test(text)
-    rows.push({id:'L'+(rows.length+1),field:'coverLetter',start,text,editable:!greeting})
+  for(const row of letterRows(job.coverLetter,job.resume)){
+    rows.push({...row,id:'L'+(rows.length+1),field:'coverLetter'})
   }
   return rows
 }
@@ -117,7 +106,7 @@ export function asksPay(request,turns=[]){
 }
 export function intent(request){
   const action=request.replace(/\b(?:do not|don['’]t|never)\s+(?:mention|include|add|claim|invent|use|reference|imply|introduce)\b(?!\s+(?:any\s+)?(?:edits?|changes?|revisions?))/gi,'')
-  const caution=/\b(?:how (?:can|could|do|should|would|might) (?:I|we)|how to|should (?:I|we|you)|would (?:I|we|it)|do (?:I|we) need to|what (?:would|should|could) you|do you (?:think|recommend)|do not|don['’]t|not yet|never|just discuss|only discuss|feedback only|advice only|hold off|no (?:suggested |actual )?(?:edits?|changes?|rewrites?|revisions?))\b/i.test(action)
+  const caution=/\b(?:tips? (?:on|to|for)|advice (?:on|to|for)|suggestions? (?:on|to|for)|how (?:can|could|do|should|would|might) (?:I|we)|how to|should (?:I|we|you)|would (?:I|we|it)|do (?:I|we) need to|what (?:would|should|could) you|do you (?:think|recommend)|do not|don['’]t|not yet|never|just discuss|only discuss|feedback only|advice only|hold off|no (?:suggested |actual )?(?:edits?|changes?|rewrites?|revisions?))\b/i.test(action)
   const veto=caution||/\b(?:discuss first|discussion only|no (?:edits?|revisions?|changes?)|(?:do not|don['’]t|without|before) (?:make |making |suggesting |proposing )?(?:any )?(?:edit|revis|rewrit|chang|draft)\w*)\b/i.test(request)
   if(!veto&&/\b(?:revise|rewrite|redraft|reword|improve (?:my|this|the|both)|suggest (?:edits|changes|revisions)|propose (?:specific )?(?:improvements|edits|changes)|edit (?:this|my|the|both)|(?:apply|make) (?:these|those|the|both|all) (?:changes|edits|revisions)|use the (?:first|second|third) suggestion)\b/i.test(request))return 'edit'
   if(/\bprojects?\b/i.test(request)&&/\b(?:compar\w*|rank\w*|evaluat\w*|selection|strongest|best|keep|replace|remove)\b/i.test(request))return 'rank'

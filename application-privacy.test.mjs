@@ -64,3 +64,20 @@ test('headers and interior thanks preserve body offsets, history and trailing si
   for(const text of ['Alex Example\nDear team,\nI test payments.','Dear team,\nThank you\nI test payments.'])
     assert(documents({...job,coverLetter:text}).some(r=>r.text==='I test payments.'))
 })
+
+test('postal headers, location answers and initials never enter letter review or history',async()=>{
+  const {passages}=await import('./review-ai.mjs')
+  const header='Alex Q. Example\r\n123 Fiction Street\r\nSpringfield, ZZ 00000\r\n'
+  const coverLetter=header+'Dear Dr. Smith,\r\nI test payments.\r\nSincerely,\r\nAlex Q. Example'
+  const role={...job,coverLetter,versions:[{resume:job.resume,coverLetter:coverLetter.replace('test','tested')}]}
+  assert.deepEqual(passages('coverLetter',coverLetter,job.resume).map(x=>x.text),['I test payments.'])
+  const questions=screeningContext({questions:['Home city','Where do you currently live?','Describe your work'].map(label=>({kind:'text',label})),answers:['Springfield','Fictionville','Built reports']})
+  let body
+  await chat({job:role,questions,turns:[],request:'Review',signal:new AbortController().signal,progress(){},
+    model:{create:async()=>({destroy(){},prompt:async raw=>{body=raw;return '{"feedback":"Done"}'}})}})
+  assert.doesNotMatch(JSON.stringify([body,questions]),/Springfield|Fiction|Alex Q|Sincerely|00000/i)
+  for(const phrase of ['I test payments','I tested payments','Built reports'])assert(body.includes(phrase))
+  const rows=documents(role),letter=rows.filter(r=>r.field==='coverLetter'&&r.editable)
+  assert.equal(letter.length,1)
+  assert.equal(stageChanges(role,rows,[{id:letter[0].id,after:'I test invoices.'}]).coverLetter,coverLetter.replace('payments','invoices'))
+})

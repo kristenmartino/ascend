@@ -45,3 +45,11 @@ test('a real posting excerpt cannot validate invented, unrelated or contradicted
     }
   }
 })
+
+test('ranking alone cannot justify keeping an unrelated project',async()=>{
+  const evidence='Built Atlas to identify rare orchids.'
+  const model=mock(()=>JSON.stringify({ranking:[{...row,evidence}]}))
+  const out=await chat({...opts,job:{...job,resume:job.resume.replace(row.evidence,evidence)},model})
+  assert.match(out.feedback,/Deprioritize/)
+  assert.doesNotMatch(out.feedback,/Keep/)
+})
