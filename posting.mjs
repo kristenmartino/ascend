@@ -35,7 +35,7 @@ export function publicPosting(link){
     }else if(provider==='ashby'){
       target=url=url.replace(/\/application$/i,'')
     }else if(provider==='lever'){
-      url=url.replace(/\/apply$/,'')
+      url=url.replace(/\/apply$/i,'')
       const api=host==='jobs.eu.lever.co'?'api.eu.lever.co':'api.lever.co'
       target='https://'+api+'/v0/postings/'+parts[1]+'/'+id+'?mode=json'
     }

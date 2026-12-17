@@ -132,6 +132,10 @@ export function parsePosting(src,raw,now=new Date()){
         location:j.location?.name,reqId:j.requisition_id}
     }else{
       if(publicPosting(j.hostedUrl)?.url!==src.url)throw Error('different job')
+      // An explicit application link is corroborating evidence only.
+      // Never follow a provider-supplied destination or forward its query.
+      if(Object.hasOwn(j,'applyUrl')&&(publicPosting(j.applyUrl)?.url!==src.url||
+         !/\/apply\/?$/.test(new URL(j.applyUrl).pathname)))throw Error('different job')
       const lead=fromHtml(j.description)||j.descriptionPlain
       const details=(j.lists||[]).map(l=>[fromHtml(l.text),fromHtml(l.content)].filter(Boolean).join('\n'))
       const range=j.salaryRange

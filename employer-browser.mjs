@@ -1,3 +1,4 @@
+import {leverPreview} from './lever-preview.mjs'
 import {screenPage,fillScreen,questionControls,checkDropdowns} from './employer-questions.mjs'
 import {visitForm} from './form-browser.mjs'
 import {makePdf,filename} from './application-pdf.mjs'
@@ -169,14 +170,14 @@ export async function drive(page,meta,docs,beforeSubmit,guard=async()=>{}){
   return {reason:'uncertain',letter:filled.letter}
 }
 
-export async function inspectDirect(target,job){
-  return runDirect(target,job,null,null)
+export async function inspectDirect(target,job,privateReview=false){
+  return runDirect(target,job,null,null,privateReview===true)
 }
 export async function submitApplication({target,docs},guard){
   if(target.assist)return visitForm(launchBrowser,target,{company:docs.company,title:docs.title,reqId:target.reqId},docs,guard)
   return runDirect(target,docs,docs,guard)
 }
-async function runDirect(target,job,docs,guard){
+async function runDirect(target,job,docs,guard,privateReview=false){
   let browser,attempted=false
   try{
     let mismatch=''
@@ -202,7 +203,11 @@ async function runDirect(target,job,docs,guard){
       const ok=u.protocol==='https:'&&!u.port&&!u.username&&!u.password&&(u.hostname===host||boardAsset||
         (req.method()==='GET'&&staticHosts.includes(u.hostname)&&['script','stylesheet','font'].includes(req.resourceType()))||
         ['challenges.cloudflare.com','www.google.com','www.gstatic.com','hcaptcha.com','newassets.hcaptcha.com','js.hcaptcha.com','api.hcaptcha.com','www.recaptcha.net'].includes(u.hostname))
-      const allowed=ok&&(docs||['GET','HEAD','OPTIONS'].includes(req.method()))
+      const allowed=!docs&&target.provider==='lever'
+        ? ok&&req.method()==='GET'&&(req.isNavigationRequest()
+          ? req.frame()===page.mainFrame()&&!req.redirectChain().length&&u.href===target.url
+          : staticHosts.includes(u.hostname)&&['script','stylesheet','font'].includes(req.resourceType()))
+        : ok&&(docs||['GET','HEAD','OPTIONS'].includes(req.method()))
       void (allowed?req.continue():req.abort()).catch(()=>{})
     })
     const response=await page.goto(target.url,{waitUntil:'domcontentloaded',timeout:14000})
@@ -223,8 +228,24 @@ async function runDirect(target,job,docs,guard){
       const meta={...target,title:mismatch||job.title,screened:true,withLetter:!!job.hasLetter}
       const checked=await page.evaluate(inspectForm,meta)
       if(checked.liveTitle)mismatch=checked.liveTitle
+      if(target.provider==='lever'){
+        if(mismatch||page.url()!==target.url)return {reason:'changed'}
+        if(checked.reason)return {reason:checked.reason}
+        // Classify passively before any widget interaction. Never promote a partial response.
+        const view=await leverPreview(page,meta)
+        const again=await page.evaluate(inspectForm,meta)
+        if(again.reason||page.url()!==target.url)return {reason:again.reason||'changed'}
+        if(view!==null)return privateReview&&view?.preview?view:{reason:view?.reason||'questions'}
+      }
       if(checked.reason&&!mismatch)return {reason:checked.reason}
       const report=await screenPage(page,meta)
+      if(target.provider==='lever'){
+        if(await leverPreview(page,meta)!==null)return {reason:'questions'}
+        const after=await page.evaluate(inspectForm,meta)
+        if(after.reason||page.url()!==target.url)return {reason:after.reason||'changed'}
+        const repeat=await screenPage(page,meta)
+        if(!report.digest||repeat.digest!==report.digest)return {reason:'questions'}
+      }
       if(mismatch)return {...report,blocked:'Live title differs from the saved role. Verify the posting in Role first.',liveTitle:mismatch}
       return {...report,letter:!!checked.letter}
     }

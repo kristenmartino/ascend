@@ -3,11 +3,44 @@
 import {accepts,privateStep,screenTime} from './screening.mjs'
 import {sponsorshipConflict} from './us-work.mjs'
 
+import {publicPosting} from './posting.mjs'
+
 const manual='This form requires a step on the employer site. No answers were saved.'
 const typed=new Set(['text','textarea','number','tel','url','email'])
 const choices=new Set(['select-one','radio'])
 const clean=s=>s.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase()
 const literal=s=>typeof s==='string'&&s.trim()!==''&&!/[\0-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(s)
+
+// Partial reports are display-only. Reject extra keys even when their values are falsy.
+const exact=(o,keys)=>!!o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===keys.length&&keys.every(k=>Object.hasOwn(o,k))
+const codes=new Set(['incomplete','location-dependency','unresolved','ambiguous-group','widget'])
+export function parsePreview(report){
+  if(!report||!Object.hasOwn(report,'preview'))return {kind:'other'}
+  const stop={kind:'stop'}
+  if(!exact(report,['blocked','preview','reason','status'])||report.status!==200||
+     report.reason!=='questions'||report.blocked!=='Partial preview')return stop
+  const p=report.preview
+  if(!exact(p,['reasons','visible'])||!Array.isArray(p.visible)||!p.visible.length||p.visible.length>40||
+    !Array.isArray(p.reasons)||new Set(p.reasons).size!==p.reasons.length||!p.reasons.includes('incomplete')||!p.reasons.every(code=>codes.has(code)))return stop
+  const safe=(s,n)=>typeof s==='string'&&s.trim()&&s===s.trim()&&s.length<=n&&!privateStep(s)&&!/[\u0000-\u001f\u007f]/.test(s)
+  const seen=new Set()
+  for(const row of p.visible){
+    if(!exact(row,['choices','label'])||!safe(row.label,700)||seen.has(clean(row.label)))return stop
+    seen.add(clean(row.label))
+    const a=row.choices
+    if(!Array.isArray(a)||a.length===1||a.length>110||!a.every(s=>safe(s,400))||
+      new Set(a.map(clean)).size!==a.length)return stop
+  }
+  return {kind:'partial',visible:p.visible}
+}
+
+function menuReview(job,report){
+  const fields=report.questions
+  return report.reviewOnly===true&&publicPosting(job.url)?.provider==='greenhouse'&&
+    Array.isArray(fields)&&fields.length===3&&fields[0]?.key==='country'&&fields[0].usPhoneOnly===true&&
+    fields[0].kind==='select-one'&&fields[0].choices?.length===1&&
+    fields.slice(1).every(q=>q?.kind==='select-one'&&JSON.stringify(q.choices)==='["Yes","No"]')
+}
 
 export function formIssue(job,report){
   const v=job?.versions?.at(-1)
@@ -22,11 +55,15 @@ export function formIssue(job,report){
   if(report?.reason==='letter')return 'The employer requires a cover letter. Update and approve your materials first.'
   if(report?.blocked||['questions','prior','login','verification','consent'].includes(report?.reason))return manual
   if(report?.reason)return 'The employer form could not be verified. Check the posting or try again.'
-  if(!report?.screen||report.reason||typeof report.digest!=='string'||!/^[0-9a-f]{64}$/.test(report.digest)||
+  if(report&&(Object.keys(report).some(k=>!['screen','status','reason','blocked','letter','questions','confirmedEmpty','digest','at','reviewOnly'].includes(k))||
+    (Object.hasOwn(report,'status')&&report.status!==200)||
+    (Object.hasOwn(report,'reviewOnly')&&!menuReview(job,report))))return manual
+  if(report?.screen!==true||report.reason||typeof report.digest!=='string'||!/^[0-9a-f]{64}$/.test(report.digest)||
     !Number.isFinite(report.at)||Date.now()-report.at>=screenTime||report.at>Date.now()+30000)
     return 'Check the current employer questions again.'
   const fields=report.questions
   if(!Array.isArray(fields)||fields.length>40)return manual
+  if(fields.length&&report.confirmedEmpty===true)return manual
   if(!fields.length&&report.confirmedEmpty!==true)return 'No required screening questions could be verified.'
   const keys=new Set()
   for(const q of fields){

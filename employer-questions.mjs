@@ -113,6 +113,7 @@ export async function questionControls(provider,mode='inspect',approved=null){
 export async function screenPage(page,meta){
   const result=await page.evaluate(questionControls,meta.provider)
   if(!result.fields)return result
+  if(meta.provider==='lever'&&result.fields.some(q=>['combo','dial','city'].includes(q.kind)))return {reason:'questions'}
   for(const q of result.fields){
     if(q.kind!=='combo'||q.blocked)continue
     const options=await dropdown(page,q).catch(()=>[])
