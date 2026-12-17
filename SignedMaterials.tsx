@@ -1,3 +1,4 @@
+import SelectedTab from './submission/SelectedTab'
 import PrivateUsDefaults from './PrivateUsDefaults'
 import {useState,useEffect,useRef} from 'react'
 import {ready,hasReplacement,pin,replacement} from './signed-materials.mjs'
@@ -234,6 +235,8 @@ function Review({access,packet,state,run,dirty,working,problem,minimumVerified=f
           {minimumVerified&&!working&&!problem&&!dirty.current&&<small role="status">One-time save size verified.</small>}
           <small role="status">{working?'Verifying saved version…':problem?'Reload before making a decision.':dirty.current?'Unsaved edits. Save before leaving Review.':'Saved privately · Revision '+state.revision}</small>
         </section>
+        {source===replacement.source&&!dirty.current&&!working&&!problem&&
+          <SelectedTab listing={d.posting} destination={d.destination}/>}
       </aside>
     </div>
   </>
