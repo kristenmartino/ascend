@@ -16,6 +16,9 @@ function label(text){
   return text.match(/\b(?:[Mm]aintain|[Cc]hanges to|[Bb]uilt|[Cc]reated|[Dd]eveloped) ((?!AI\b|BI\b|SQL\b)[A-Z][\w-]+)\b/)?.[1]||
     text.match(/^([^:]{2,52}?)(?::| — )/)?.[1]||text.split(/\s+/).slice(0,7).join(' ')
 }
+function portfolioItem(p,item){
+  return item.job==='EMP-INDEPENDENT'||p.jobs?.some(j=>j.id===item.job&&/independent|portfolio/i.test(j.name))
+}
 export function candidates(rows,p,job){
   const pool=new Map()
   const current=rows.filter(r=>r.section==='project')
@@ -34,7 +37,7 @@ export function candidates(rows,p,job){
   for(const r of current)add(r.text,true)
   for(const item of p?.items||[]){
     const selected=rows.some(r=>r.field==='resume'&&norm(r.text)===norm(item.text))
-    if(item.job==='EMP-INDEPENDENT'||p.jobs.some(j=>j.id===item.job&&/independent|portfolio/i.test(j.name)))
+    if(portfolioItem(p,item))
       add(item.text,selected,item.limits)
   }
   for(const item of p?.learning?.projects||[])if(item.projectStatus==='Passed')
@@ -103,4 +106,55 @@ export function comparison(items,raw,posting,connected,failure='',reduced=false)
     list.some(x=>!x.selected)?'Alternatives include up to three profile projects shortlisted by shared terms.':'',
     !connected?'Connect a matching profile to compare additional projects.':!list.some(x=>x.selected)?'No current project section identified.':!list.some(x=>!x.selected)?'No additional projects found.':''].filter(Boolean).join(' ')
   return [intro,...lines].join('\n\n')
+}
+
+// Use all known project names, independently of the three-alternative ranking cap.
+// Presence means a literal name match, not proof of ownership or results.
+export function projectSources(rows,profile,previous){
+  const sources=new Map()
+  function record(name,source){
+    const key=norm(name)
+    if(key.length<2||!name.trim())return
+    if(!sources.has(key))sources.set(key,{key,name,origins:new Set()})
+    sources.get(key).origins.add(source)
+  }
+  for(const row of rows)if(row.section==='project')record(label(row.text.replace(/^[•▪◦*-]\s+/,'')),'résumé')
+  for(const item of profile?.items||[]){
+    if(portfolioItem(profile,item))
+      record(label(item.text.replace(/^[•▪◦*-]\s+/,'')),'profile')
+  }
+  for(const item of profile?.learning?.projects||[])if(item.projectStatus==='Passed')record(item.name,'profile')
+  for(const row of previous)if(row.section==='project')record(label(row.text.replace(/^[•▪◦*-]\s+/,'')),'earlier version')
+  const current=rows.map(r=>({...r,key:' '+norm(r.text)+' '}))
+  return [...sources.values()].map(({name,key,origins})=>{
+    const hits=current.filter(r=>r.key.includes(' '+key+' '))
+    const ids=hits.map(r=>r.id)
+    const locations=[...new Set(hits.map(r=>r.field==='resume'?'résumé':'cover letter'))]
+    const source=ids.length?locations.join(' and ')+' ('+ids.join(', ')+')':
+      [...origins].join(' and ')+' · name not found in either current draft'
+    return {name,key,ids,source}
+  })
+}
+
+export function checkAttribution(feedback,sources){
+  const notes=new Set()
+  const kept=[]
+  for(const sentence of feedback.split(/(?<=[.!?])\s+|\n+/)){
+    const words=' '+norm(sentence)+' '
+    const mentions=sources.filter(x=>words.includes(' '+x.key+' '))
+    const refs=sentence.match(/\b[RL]\d+\b/g)||[]
+    const resume=/\br(?:é|e)sum(?:é|e)|\bcv\b/i.test(sentence)
+    const letter=/\bletter\b/i.test(sentence)
+    const draft=/\b(?:application|drafts?|materials|selected projects|project section|already (?:listed|included|featured)|it (?:also )?(?:lists|mentions|includes|shows))\b/i.test(sentence)
+    const assertion=/\b(?:lists?|features?|includes?|highlights?|mentions?|appears?|shows?)\b/i.test(sentence)
+    const proposal=!assertion&&/\b(?:consider adding|could add|should add|would add|could include|recommend adding|not (?:in|on|listed|included)|missing from)\b/i.test(sentence)
+    const conflict=mentions.some(({ids})=>
+      (refs.length&&!refs.some(id=>ids.includes(id)))||
+      (!proposal&&((resume&&!ids.some(id=>id.startsWith('R')))||
+      (letter&&!ids.some(id=>id.startsWith('L')))||(draft&&!ids.length))))
+    for(const x of mentions)if(conflict||!x.ids.length)notes.add(x.name+' — '+x.source)
+    if(!conflict)kept.push(sentence)
+  }
+  if(!notes.size)return feedback
+  return [kept.join(' ').trim(),'Project name check\n'+[...notes].join('\n')].filter(Boolean).join('\n\n')
 }

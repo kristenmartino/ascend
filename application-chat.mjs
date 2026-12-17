@@ -1,4 +1,4 @@
-import {candidates,comparison,excerpts,rankSchema} from './project-comparison.mjs'
+import {candidates,comparison,excerpts,rankSchema,projectSources,checkAttribution} from './project-comparison.mjs'
 import {resumeLines,sectionIssue,guidance,style} from './resume-sections.mjs'
 import {languageOptions} from './tailor.mjs'
 import {reviewMode,resolvePosting,directReply,lookupKind,contact,letterRows} from './review-ai.mjs'
@@ -112,6 +112,19 @@ export function intent(request){
   if(/\bprojects?\b/i.test(request)&&/\b(?:compar\w*|rank\w*|evaluat\w*|selection|strongest|best|keep|replace|remove)\b/i.test(request))return 'rank'
   return 'discuss'
 }
+// For a narrow posting question quote a unique matching sentence directly.
+// Mixed, ambiguous and application questions continue through whole-draft review.
+function postingFact(request,posting){
+  if(!/^(?:what|where|which|when)\b/i.test(request)||!/\b(?:region|location|deadline|date|timezone|time zone|office|hours|schedule)\b/i.test(request)||
+     /\b(?:and|or|my|me|I|you|we|our|application|profile|draft|letter|cv|fit)\b|résumé|resume|[,;&]/i.test(request))return ''
+  const terms=request.toLowerCase().match(/[a-z0-9]+/g).filter(x=>!/^(?:what|where|which|when|the|a|an|is|are|in|on|at|for|of|does|this|posting|job|role|say|list)$/.test(x))
+  if(terms.length<2)return ''
+  const matches=posting.split(/(?<=[.!?])\s+|\n+/).filter(line=>{
+    const words=line.toLowerCase().match(/[a-z0-9]+/g)||[]
+    return terms.every(term=>words.includes(term))
+  })
+  return matches.length===1&&matches[0].length<=420?'Posting excerpt — “'+matches[0].trim()+'”':''
+}
 const discussSchema={type:'object',properties:{feedback:string},required:['feedback'],additionalProperties:false}
 export async function chat({job,profile,questions,turns,request,model,readPosting,signal,progress}){
   questions=safeQuestions(questions)
@@ -148,15 +161,19 @@ export async function chat({job,profile,questions,turns,request,model,readPostin
     return {request,feedback:comparison(items,raw,source,!!p,failure,reduced),reduced:reduced&&raw!=null,changes:[],skipped:0,issues:[],partial:!!found.reviewUnavailable,sectioned:false}
   }
   const editing=mode==='edit'
+  const fact=!editing&&postingFact(request,clean(found.description))
+  if(fact)return {request,feedback:fact,changes:[],issues:[],skipped:0,partial:!!found.reviewUnavailable,sectioned:false}
+  const previous=(job.versions||[]).filter(v=>v.resume!==job.resume||v.coverLetter!==job.coverLetter)
+  const sources=projectSources(rows,p,previous.flatMap(v=>documents(v))).filter(x=>clean(x.name)===x.name)
   const background={
+    projectLocations:sources.map(({name,source})=>[name,source]),
     // Free-form answer blobs lack reliable question boundaries. Only include
     // structured answers filtered by screeningContext, including on follow-up.
     posting:clean(found.description),questions,
     conversation,
     experience:p?.items.map(x=>[p.jobs.find(j=>j.id===x.job)?.name,clean(x.text),x.limits]),
     skills:p?.skills.map(x=>x.label),education:p?.education,
-    history:(job.versions||[]).filter(v=>v.resume!==job.resume||v.coverLetter!==job.coverLetter)
-      .map(v=>historicalText(v,job))
+    history:previous.map(v=>historicalText(v,job))
   }
   const current=rows.map(({id,text,editable,section,employer})=>({id,text,editable,section,employer}))
   const kinds=[...new Set(current.filter(r=>r.editable&&r.section).map(r=>r.section))]
@@ -181,6 +198,7 @@ export async function chat({job,profile,questions,turns,request,model,readPostin
   const out=JSON.parse(result)
   if(!editing&&out)out.changes=[]
   if(typeof out?.feedback!=='string'||!out.feedback.trim()||!Array.isArray(out.changes))throw Error('Invalid reply')
+  out.feedback=checkAttribution(out.feedback,sources)
   const changes=[],issues=new Set()
   for(const c of out.changes){
     if(typeof c?.after!=='string'||typeof c.why!=='string'||changes.some(x=>x.id===c.id))continue
@@ -188,7 +206,7 @@ export async function chat({job,profile,questions,turns,request,model,readPostin
     const issue=sectionIssue(row,c.after)
     if(issue){issues.add(issue);continue}
     try{stageChanges(job,rows,[c])}catch{continue}
-    changes.push({section:row.section,id:c.id,after:c.after,why:c.why,before:row.text,field:row.field,decision:'pending'})
+    changes.push({section:row.section,id:c.id,after:c.after,why:checkAttribution(c.why,sources),before:row.text,field:row.field,decision:'pending'})
   }
   return {request,feedback:out.feedback,issues:[...issues],changes,sectioned,partial:!!found.reviewUnavailable,skipped:out.changes.length-changes.length}
 }

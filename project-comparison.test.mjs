@@ -62,3 +62,62 @@ test('matching outer quotes are formatting, invented text inside them still fail
     if(ok)assert.match(out.feedback,/Posting excerpt — “Test payments regularly.”/)
   }
 })
+
+const profile={contact:'ALEX EXAMPLE',jobs:[],skills:[],items:['River','Forest','Grove','Beacon'].map(name=>({job:'EMP-INDEPENDENT',text:'Built '+name+' for payments testing.'}))}
+const review={...opts,profile,request:'What evidence is in the application?',turns:[]}
+const answer=feedback=>mock(()=>JSON.stringify({feedback}))
+test('free-form review corrects mixed lists, false line references and profile projects beyond the shortlist',async()=>{
+  for(const claim of ['The application highlights Atlas and Beacon.','Your résumé lists Beacon (R2).','Beacon appears in the cover letter.','Beacon is included in your drafts.']){
+    const out=await chat({...review,model:answer('Testing is relevant. '+claim)})
+    assert(!out.feedback.includes(claim))
+    assert.match(out.feedback,/Testing is relevant/)
+    assert.match(out.feedback,/Beacon.*profile.*not found in either current draft/i)
+    assert.deepEqual(out.changes,[])
+  }
+})
+test('distinguishes letter-only projects, exact names and current versus historical evidence after a retry',async()=>{
+  const role={...job,coverLetter:'Dear team,\nI built Beacon for testing.',versions:[{number:1,resume:'ALEX EXAMPLE\nPROJECTS\n• Built Summit for payments testing.'}]}
+  let first=true
+  const model=mock(body=>{
+    if(first){first=false;return null}
+    if(JSON.parse(body).source)return 'Summit and Beacon are mentioned.'
+    return JSON.stringify({feedback:'Your resume includes Beacon and Summit. Consider adding Grove. Beaconry is a separate topic.'})
+  })
+  const out=await chat({...review,job:role,model})
+  assert(out.sectioned)
+  assert.doesNotMatch(out.feedback,/resume includes/i)
+  assert.match(out.feedback,/Beacon.*cover letter/i)
+  assert.match(out.feedback,/Summit.*earlier/i)
+  assert.match(out.feedback,/Consider adding Grove/)
+  assert.match(out.feedback,/Beaconry is a separate topic/)
+})
+test('specific posting facts use only a verified passage, while mixed fit questions retain both documents',async()=>{
+  const role={...job,description:job.description+' The rollout region is Vermont.'}
+  const out=await chat({...review,job:role,request:'Which region is the rollout in?',model:answer('Your résumé includes Beacon.')})
+  assert.match(out.feedback,/The rollout region is Vermont\./)
+  assert.doesNotMatch(out.feedback,/Beacon|Atlas/)
+  const mixed=await chat({...review,job:role,request:'Which region is the rollout in and does my cover letter address it?',model:mock(body=>{
+    const input=JSON.parse(body)
+    assert(input.current.some(r=>r.id.startsWith('L')))
+    assert(input.current.some(r=>r.id.startsWith('R')))
+    return '{"feedback":"Check your letter."}'
+  })})
+  assert.equal(mixed.feedback,'Check your letter.')
+})
+
+test('review preserves correct evidence, scopes edit reasons and respects profile identity',async()=>{
+  const feedback='Your résumé lists Atlas. It also includes Beacon.'
+  const out=await chat({...review,request:'Revise my cover letter',model:mock(body=>{
+    const letter=JSON.parse(body).current.find(r=>r.id.startsWith('L'))
+    return JSON.stringify({feedback,changes:[{id:letter.id,after:'I test billing systems.',why:'Your résumé lists Beacon.'}]})
+  })})
+  assert.match(out.feedback,/Your résumé lists Atlas\./)
+  assert.doesNotMatch(out.feedback,/also includes Beacon/)
+  assert.equal(out.changes.length,1)
+  assert.doesNotMatch(out.changes[0].why,/lists Beacon/)
+  const other=await chat({...review,profile:{...profile,contact:'OTHER'},model:mock(body=>{
+    assert.doesNotMatch(body,/Beacon/)
+    return '{"feedback":"Your résumé lists Atlas."}'
+  })})
+  assert.equal(other.feedback,'Your résumé lists Atlas.')
+})
