@@ -244,7 +244,7 @@ export default function DailyQueue({linkIds,threads,setThreads,data,actor,profil
     <div className={q.top}>
       <div><div className={s.eyebrow}>Daily applications</div>
         <h2>{batch?jobs.length+' in today’s set':pace?'Prepare today’s applications':'Choose a set for today'}</h2>
-        <p>{weekCount(data.jobs,day)} submitted this week · Goal {data.goal.min}–{data.goal.max} · {pace?pace+' suggested today':'Optional today'}</p></div>
+        <p>{weekCount(data.jobs,day)} submitted this week · Goal {data.goal.min}–{data.goal.max} · {pace?pace+' suggested for the next set':'Next set optional'} · Up to {batchLimit} per set</p></div>
       {batch&&<button className={s.btn} disabled={working} onClick={()=>{configure(!edit);select([])}}>{edit?'Close setup':'Change set'}</button>}
     </div>
     {edit&&<div className={q.setup}>
