@@ -155,10 +155,13 @@ export function checkAttribution(feedback,sources){
   const notes=new Set()
   const kept=[]
   for(const sentence of feedback.split(/(?<=[.!?])\s+|\n+|(?:[;,]\s*|\s+)(?:(?:and|but|yet|while)\s+)?(?=(?:your|the|this|my) (?:current )?(?:r[ée]sum[ée]|cv|cover letter|application|draft|materials) (?:already )?(?:lists?|mentions?|includes?|shows?|features?|contains?|highlights?)\b)/i)){
-    // A lowercase modifier like “forecast accuracy” is not a named project.
-    const named=sentence.replace(/\b\p{Ll}+\b(?=\s+(?:accuracy|quality|performance|metrics|analysis|management|skills|experience)\b)/gu,'')
-    const names=' '+norm(named)+' '
-    const mentions=sources.filter(x=>names.includes(' '+x.key+' '))
+    // Ignore ordinary uses such as “forecast accuracy” and “a forecast of
+    // revenue” only when checking single-word names. Keep full titles intact.
+    const full=' '+norm(sentence)+' '
+    const singles=' '+norm(sentence
+      .replace(/\b([Aa]n?\s+)\p{Ll}+(?=\s+of\b)/gu,'$1')
+      .replace(/\b\p{Ll}+\b(?=\s+(?:accuracy|quality|performance|metrics|analysis|management|skills|experience)\b)/gu,''))+' '
+    const mentions=sources.filter(({key})=>(key.includes(' ')?full:singles).includes(' '+key+' '))
     const resume=/\br(?:é|e)sum(?:é|e)|\bcv\b/i.test(sentence)
     const letter=/\bletter\b/i.test(sentence)
     const draft=/\b(?:application|drafts?|materials|selected projects|project section|already (?:listed|included|featured)|it (?:also )?(?:lists|mentions|includes|shows))\b/i.test(sentence)
