@@ -1,3 +1,4 @@
+import {claimIssue} from './claim-review.mjs'
 import {sections} from './resume-sections.mjs'
 import {useEffect,useMemo,useRef,useState} from 'react'
 import {chat,asksPay,intent,documents,matchingProfile,safeQuestions,screeningContext,stageChanges} from './application-chat.mjs'
@@ -24,6 +25,8 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
   const connected=matchingProfile(job,profile)
   const contextRows:Array<{id:string,field:string,editable:boolean,section?:string}>=open?documents(job):[]
   const areas=Array.from(new Set<string>(contextRows.filter(r=>r.section&&sections[r.section]).map(r=>sections[r.section].label)))
+  const warnings=last?.changes.map(x=>claimIssue(contextRows.find(r=>r.id===x.id),x.after,job,profile))||[]
+  const blocked=last?.changes.some((x,i)=>x.decision==='accepted'&&warnings[i])
   const live=check?.questions?JSON.stringify(screeningContext(check)):null
   const questions=live?JSON.parse(live):safeQuestions(threads['questions'+key])
   useEffect(()=>{
@@ -79,7 +82,7 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
   }
   function use(){
     try{
-      const patch=stageChanges(job,documents(job),selected)
+      const patch=stageChanges(job,documents(job),selected,profile)
       if(!stale&&selected.length)onUse(patch)
     }catch(e){report(e.message)}
   }
@@ -121,10 +124,11 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
           <p>{x.why}</p><small>Before</small><div className={c.excerpt}>{x.before}</div>
           <label>After<textarea rows={3} value={x.after} maxLength={3500} disabled={working||disabled}
             onChange={e=>update(i,{after:e.target.value,decision:'pending'})}/></label>
-          <div className={c.prompts}>{['Accept','Reject'].map(a=><button type="button" key={a} disabled={working||disabled}
+          {warnings[i]&&<p role="alert">{warnings[i]}</p>}
+          <div className={c.prompts}>{['Accept','Reject'].map(a=><button type="button" key={a} disabled={working||disabled||(a==='Accept'&&!!warnings[i])}
             aria-pressed={x.decision===a.toLowerCase()+'ed'} onClick={()=>update(i,{decision:a.toLowerCase()+'ed'})}>{a}</button>)}</div>
         </div>)}
-        <button type="button" className={s.primary} disabled={working||disabled||!selected.length} onClick={use}>
+        <button type="button" className={s.primary} disabled={working||disabled||blocked||!selected.length} onClick={use}>
           {stage?'Review selected edits in Materials':'Insert selected edits'} ({selected.length})</button>
         <small>Only accepted edits go into the editor. Check facts and save there. A follow-up replaces the active suggestions.</small>
       </>)}

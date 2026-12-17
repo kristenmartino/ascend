@@ -54,9 +54,9 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
           const question=JSON.parse(body)
           if(Array.isArray(question.current)){
             const line=question.current.find(x=>x.text.includes('Built weekly sales reports')||x.text.includes('Built Power BI dashboards'))
-            return JSON.stringify({feedback:'Check scope.',changes:[{id:line.id,after:'• Created weekly sales reports.',why:'Use a direct verb.'}]})
+            return JSON.stringify({feedback:'Check scope.',changes:[{id:line.id,after:'• Created weekly sales reports using Tableau.',why:'Use a direct verb.'}]})
           }
-          return JSON.stringify({feedback:'Check the audience.',draft:question.section?'• Built weekly sales reports.':question.conversation.length?'I reconciled sales for stores.':'I built weekly sales reports.'})
+          return JSON.stringify({feedback:'Check the audience.',draft:question.section?'• Built weekly sales reports and cut costs by 40%.':question.conversation.length?'I reconciled sales for stores.':'I built weekly sales reports.'})
         }})
       }})
     })
@@ -98,6 +98,15 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
     await p.type('article textarea[aria-label="Application message"]','Revise my résumé')
     await click('Ask about application')
     await p.waitForFunction(()=>document.querySelector('article')?.innerText.includes('Suggested changes (1)'))
+    const correctChat=async scope=>{
+      const panel=scope+' section[aria-label="Application chat"]'
+      await p.waitForFunction(sel=>document.querySelector(sel)?.innerText.includes('Check evidence for tool “Tableau”'),{},panel)
+      assert(await p.$eval(panel,e=>[...e.querySelectorAll('button')].find(b=>b.textContent==='Accept').disabled))
+      const after=panel+' label textarea'
+      await p.$eval(after,e=>e.select())
+      await p.type(after,'• Created weekly sales reports.')
+    }
+    await correctChat('article')
     await click('Review Application')
     await p.waitForFunction(()=>document.querySelector('dialog[open]')?.innerText.includes('Already applied? Mark as Applied'))
     assert.match(await p.$eval('dialog',e=>e.innerText),/Automated submissions are paused/)
@@ -162,6 +171,11 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
     await click('Review materials')
     await p.evaluate(()=>[...document.querySelectorAll('article details')].find(e=>e.querySelector('summary')?.textContent.startsWith('Review materials')).querySelector('button').click())
     await ask('Shorten this bullet')
+    await p.waitForFunction(()=>document.body.innerText.includes('Check evidence for number or metric “40%”'))
+    assert(await p.evaluate(()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='Review in Materials').disabled))
+    const revision='textarea[aria-label="Suggested revision"]'
+    await p.$eval(revision,e=>e.select())
+    await p.type(revision,'• Built weekly sales reports.')
     await click('Review in Materials')
     await p.waitForSelector('dialog[open] textarea[aria-label="Résumé"]')
     const staged=await value('dialog textarea[aria-label="Résumé"]')
@@ -175,6 +189,7 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
     await dialogClick('Fit')
     await dialogClick('Materials')
     await dialogClick('Chat about this application')
+    await correctChat('dialog')
     await dialogClick('Accept')
     await dialogClick('Insert selected edits (1)')
     assert.match(await value('dialog textarea[aria-label="Résumé"]'),/Created weekly sales reports/)

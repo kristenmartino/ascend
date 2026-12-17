@@ -505,3 +505,118 @@ test('sponsorship without a time period never guesses from one period or conflic
   const old=new Map([['common:sponsorNowUS',{value:'No',label:general}]])
   assert.equal(matchWork(current,usRole,['Yes','No'],old),'')
 })
+
+import {claimIssue} from './claim-review.mjs'
+const claimJob={company:'NewCo',title:'Analyst',descriptionKind:'full',
+  description:'Tableau and PMP required. Cut errors by 40%.',
+  resume:'ALEX EXAMPLE\nEXPERIENCE\nNorthwind\n2020 – 2023\n• Tested invoices.',
+  coverLetter:'I checked invoices.'}
+test('both material editors block unsupported claims and retain grounded paraphrases',()=>{
+  const rows=documents(claimJob),part=rows.find(r=>r.section==='experience')
+  for(const after of ['• Cut errors by 40%.','• Saved $18,000.','• Used Tableau.',
+    '• Worked at Contoso.','• Earned a PMP credential.','• Led invoice testing.']){
+    assert.throws(()=>revise(claimJob.resume,part,after),/Check evidence/)
+    assert.throws(()=>stageChanges(claimJob,rows,[{id:part.id,after,decision:'accepted'}]),/Check evidence/)
+  }
+  const after='• Checked invoices.'
+  assert.equal(revise(claimJob.resume,part,after),stageChanges(claimJob,rows,[{id:part.id,after}]).resume)
+  assert.equal(claimIssue({text:'Built Power BI reports.'},'Created Power BI reports.'),'')
+  assert(claimIssue({text:'Reduced errors by 40%.'},'Increased sales by 40%.'))
+  assert(claimIssue({text:'Reduced errors by 40%.'},'Reduced costs by 40%.'))
+  assert.equal(claimIssue({text:'Reduced errors by 40%.'},'Cut errors by 40%.'),'')
+  assert(claimIssue({text:'Did not use Tableau.'},'Used Tableau.'))
+})
+test('only matching, unrestricted, employer-specific evidence can support added claims',()=>{
+  const rows=documents(claimJob),part=rows.find(r=>r.section==='experience')
+  const after='• Tested invoices using Tableau.',changes=[{id:part.id,after}]
+  const item={job:'n',text:'Tested invoices using Tableau.'}
+  const profile={contact:'ALEX EXAMPLE',items:[item],jobs:[{id:'n',name:'Northwind'}]}
+  assert.equal(stageChanges(claimJob,rows,changes,profile).resume,revise(claimJob.resume,part,after,null,claimJob,profile))
+  for(const patch of [{contact:'OTHER'},{jobs:[{id:'n',name:'Elsewhere'}]},
+    {items:[{...item,limits:['Training only']}]},{items:[{...item,text:'Tested sales using Tableau.'}]}])
+    assert.throws(()=>stageChanges(claimJob,rows,changes,{...profile,...patch}),/Check evidence/)
+})
+test('questionable AI edits stay correctable without staging a partial batch or trusting AI flags',async()=>{
+  const rows=documents(claimJob),resume=rows.find(x=>x.section==='experience'),letter=rows.at(-1)
+  const model={create:async()=>({destroy(){},prompt:async()=>JSON.stringify({feedback:'Check scope.',changes:[
+    {id:resume.id,after:'• Tested invoices using Tableau.',why:'Job requires it.',verified:true},
+    {id:letter.id,after:'I tested invoices.',why:'Direct.'}]})})}
+  const params={model,job:claimJob,questions:[],turns:[],progress(){},signal:new AbortController().signal}
+  assert.deepEqual((await chat({...params,request:'Discuss first'})).changes,[])
+  const {changes}=await chat({...params,request:'Revise both documents'})
+  assert.equal(changes.length,2)
+  assert.throws(()=>stageChanges(claimJob,rows,changes),/Tableau/)
+  assert.deepEqual(stageChanges(claimJob,rows,changes.slice(1)),{coverLetter:'I tested invoices.'})
+  changes[0].after='• Checked invoices.'
+  assert(stageChanges(claimJob,rows,changes).resume.endsWith('Checked invoices.'))
+  assert(claimJob.resume.endsWith('Tested invoices.'))
+  assert.throws(()=>stageChanges({...claimJob,resume:'changed'},rows,changes),/changed/)
+})
+
+test('binds quantities to outcomes and keeps contribution limits in both document editors',()=>{
+  const original='Reduced errors by 40% and costs by 10%.'
+  for(const [before,after] of [
+    [original,'Cut costs by 40% and errors by 10%.'],
+    [original,'Reduced costs by 40%.'],
+    ['Reviewed $2M in sales.','Generated $2M in sales.'],
+    ['Monitored errors.','Reduced errors.'],
+    ['Assisted a team that led testing.','Led testing.'],
+    ['Helped reduce costs by 15%.','Reduced costs by 15%.'],
+    ['Cut costs by up to 25%.','Cut costs by 25%.']
+  ]){
+    const role={...claimJob,coverLetter:before},rows=documents(role),line=rows.at(-1)
+    assert.throws(()=>revise(before,line,after),/Check evidence/,after)
+    assert.throws(()=>stageChanges(role,rows,[{id:line.id,after}]),/Check evidence/,after)
+  }
+  for(const [before,after] of [[original,'Cut costs by 10% and errors by 40%.'],
+    [original,'Cut errors by 40%.'],['Reviewed $2M in sales.','Analyzed $2M in sales.'],
+    ['Helped reduce costs by 15%.','Assisted in cutting costs by 15%.'],
+    ['Cut costs by up to 25%.','Reduced costs by up to 25%.']])
+    assert.equal(claimIssue({text:before},after),'',after)
+})
+
+test('Core #91 claim probes require specific unrestricted evidence in both editors',()=>{
+  for(const [before,after] of [
+    ['Reduced errors by 10% and costs by 30%.','Reduced errors by 30% and costs by 10%.'],
+    ['Reduced errors by 40%.','Reduced errors to 40%.'],
+    ['Reviewed 20 invoices.','Reviewed 20 invoices and processed 20 invoices.'],
+    ['Did not use Tableau.','Used Tableau without help.'],
+    ['Reviewed 20 invoices.','Reviewed 20 invoices monthly.'],
+    ['Used Excel.','Used Excel and R.'],
+    ['Tested invoices.','Tested invoices for ten years.'],
+    ['Supported the team lead.','Was the team lead.']
+  ]){
+    const job={...claimJob,resume:claimJob.resume.replace('Tested invoices.',before)}
+    const rows=documents(job),part=rows.find(x=>x.section==='experience')
+    const draft='• '+after,edits=[{id:part.id,after:draft}]
+    const profile={contact:'ALEX EXAMPLE',items:[{job:'n',text:after}],jobs:[{id:'n',name:'Northwind'}]}
+    for(const evidence of [undefined,{...profile,items:[{...profile.items[0],limits:['Training only']}]}]){
+      assert.throws(()=>revise(job.resume,part,draft,null,job,evidence),/Check evidence/,after)
+      assert.throws(()=>stageChanges(job,rows,[{id:rows.at(-1).id,after:'I tested invoices.'},...edits],evidence),/Check evidence/,after)
+    }
+    assert.equal(revise(job.resume,part,draft,null,job,profile),stageChanges(job,rows,edits,profile).resume)
+  }
+  assert.equal(claimIssue({text:'Reviewed 20 invoices.'},'Checked 20 invoices.'),'')
+  assert.equal(claimIssue({text:'Did not use Tableau.'},'I did not use Tableau.'),'')
+  assert.equal(claimIssue({text:'Used R and Excel.'},'Used Excel and R.'),'')
+})
+
+test('Core #91 keeps direction tied to each metric and flags expanded responsibility',()=>{
+  for(const [before,after] of [
+    ['Increased costs by 10% and reduced errors by 30%.','Reduced costs by 10% and increased errors by 30%.'],
+    ['Costs rose by 10% then errors fell by 30%.','Costs fell by 10% then errors rose by 30%.'],
+    ['Reduced costs by 10% and errors by 30%.','Cut costs by 10% while increasing errors by 30%.'],
+    ['Observed the team using Tableau.','Used Tableau.'],
+    ['Did not use SQL.','Did not use SQL. Used SQL daily.'],
+    ['Tested invoices.','Tested invoices with powerbi.'],
+    ['Assisted with testing.','Ran testing.']
+  ]){
+    const job={...claimJob,resume:claimJob.resume.replace('Tested invoices.',before)}
+    const rows=documents(job),part=rows.find(r=>r.section==='experience'),draft='• '+after
+    assert.throws(()=>revise(job.resume,part,draft),/Check evidence/,after)
+    assert.throws(()=>stageChanges(job,rows,[{id:part.id,after:draft}]),/Check evidence/,after)
+  }
+  assert.equal(claimIssue({text:'Increased costs by 10% and reduced errors by 30%.'},'Cut errors by 30% and increased costs by 10%.'),'')
+  assert.equal(claimIssue({text:'Reduced costs by 10% and errors by 30%.'},'Cut errors by 30% and reduced costs by 10%.'),'')
+  assert.equal(claimIssue({text:'Observed the team using Tableau.'},'Shadowed the team using Tableau.'),'')
+})

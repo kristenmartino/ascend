@@ -1,4 +1,4 @@
-import {guidance,sectionIssue,sections} from './resume-sections.mjs'
+import {guidance,sections} from './resume-sections.mjs'
 import {useEffect,useMemo,useRef,useState} from 'react'
 import {lookupKind,directReply,resolvePosting,payPassages,askReview,passages,reviewInput,reviewMode,revise} from './review-ai.mjs'
 import {languageOptions} from './tailor.mjs'
@@ -85,9 +85,9 @@ function Conversation({readPosting,job,profile,field,q,label,value,part,mode,onU
       if(!ctrl.signal.aborted)warn(e?.message==='review-capacity'||e?.name==='QuotaExceededError'?'The full review exceeded this browser’s capacity. No answer was generated. Try a shorter question or start a fresh chat.':'AI couldn’t return a usable response. Try a shorter question or edit the text yourself.')
     }finally{if(pending.current===ctrl){pending.current=null;report('')}}
   }
-  let next=''
+  let next='',issue=''
   if(draft&&!changed){
-    try{next=revise(value,part,draft,q)}catch{}
+    try{next=revise(value,part,draft,q,job,profile)}catch(e){issue=e.message}
   }
   return <>
     <div className={c.bar}><b>{field?label:explain?'Understand this question':'Review this answer'}</b>
@@ -114,7 +114,7 @@ function Conversation({readPosting,job,profile,field,q,label,value,part,mode,onU
         <button type="button" className={s.primary} disabled={disabled||working||!next||next===value}
           onClick={()=>{onUse(next);if(!stage)setUsed(true)}}>{stage?'Review in Materials':field?'Use revision':'Use answer'}</button>
       </div>
-      {!next&&<p role="alert">{sectionIssue(part,draft)||'Check the length, format or available choices before using this revision.'}</p>}
+      {!next&&<p role="alert">{issue||'Check the length, format or available choices before using this revision.'}</p>}
     </>)}
     {used&&<p role="status">{field?'Revision inserted. Save to keep this edit.':'Answer updated. Save to remember it.'}</p>}
     {!explain&&<small>
