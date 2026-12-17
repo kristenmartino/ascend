@@ -71,3 +71,21 @@ test('PDF content stays stable for the same approved source',async()=>{
   assert.deepEqual(await makePdf(docs),a)
   assert.notDeepEqual(await makePdf({...docs,resume:'Edited'}),a)
 })
+
+test('Lever includes a starred first-line question alongside other required fields',async t=>{
+  if(!process.env.ASCEND_TEST_CHROME)return t.skip('Set ASCEND_TEST_CHROME for the browser check.')
+  const {default:puppeteer}=await import('puppeteer-core')
+  const {screenPage}=await import('./employer-questions.mjs')
+  const browser=await puppeteer.launch({executablePath:process.env.ASCEND_TEST_CHROME,headless:true,pipe:true,
+    args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND','--proxy-server=http://127.0.0.1:1']})
+  try{
+    const page=await browser.newPage()
+    await page.setOfflineMode(true)
+    for(const label of ['Project example','I agree to the terms']){
+      await page.setContent('<form id="application-form"><li class="application-question">'+label+' ✱<div><input name="example"></div></li><label>Other ✱<input name="other" required></label></form>')
+      const report=await screenPage(page,{provider:'lever',url:'https://example.invalid',title:'example'})
+      assert.deepEqual(report.questions.map(q=>q.label),[label,'Other'])
+      assert.equal(!!report.blocked,label.startsWith('I agree'))
+    }
+  }finally{await browser.close()}
+})

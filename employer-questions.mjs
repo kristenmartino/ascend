@@ -20,8 +20,10 @@ export async function questionControls(provider,mode='inspect',approved=null){
   }
   const accessible=node=>node?.getAttribute('aria-labelledby')?.split(/\s+/).map(id=>captionOf(document.getElementById(id))).join(' ').trim()||node?.getAttribute('aria-label')
   const direct=node=>captionOf(node.labels?.[0])||accessible(node)||''
+  const leverPrompt=container=>captionOf(container?.querySelector('.application-label'))||
+    container?.innerText.split('\n')[0]?.trim()
   const radioPrompt=node=>captionOf(node.closest('fieldset')?.querySelector(':scope > legend'))||
-    accessible(node.closest('[role=radiogroup]'))||captionOf(node.closest('li.application-question')?.querySelector('.application-label'))
+    accessible(node.closest('[role=radiogroup]'))||leverPrompt(node.closest('li.application-question'))
   const fields=[],handles=[],groups=new Set()
   // Only the digest leaves the server with these machine identities.
   const bindings=[form.action,form.method,form.enctype]
@@ -32,7 +34,7 @@ export async function questionControls(provider,mode='inspect',approved=null){
     const name=lever||radio?el.name:el.id||el.name
     if(el.matches(':disabled')||el.type==='hidden'||basics.includes(lever?el.name:el.id)||!['INPUT','SELECT','TEXTAREA'].includes(el.tagName))continue
     const container=el.closest('li.application-question')
-    const group=captionOf(container?.querySelector('.application-label'))
+    const group=leverPrompt(container)
     const fieldset=el.closest('fieldset')
     const years=!lever&&el.type==='checkbox'&&/^question_\d+\[\]$/.test(name?el.name:'')&&fieldset?.id===el.name&&
       /^how many years\b/i.test(fieldset.querySelector('legend')?.innerText||'')
@@ -54,7 +56,7 @@ export async function questionControls(provider,mode='inspect',approved=null){
       groups.add(el.name)
       members=controls.filter(n=>n.type==='radio'&&n.name===el.name&&!n.matches(':disabled'))
       choices=members.map(n=>clean(direct(n)))
-      ambiguous=members.length<2||members.some(n=>clean(radioPrompt(n))!==label||!n.value)
+      ambiguous=members.length<2||choices.includes(label)||members.some(n=>clean(radioPrompt(n))!==label||!n.value)
       options=members
     }else if(el.type==='select-one'){
       options=[...el.options].filter(o=>!o.matches(':disabled')&&!o.hidden&&!o.closest('optgroup[hidden]')&&o.value)

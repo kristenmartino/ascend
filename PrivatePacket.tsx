@@ -43,7 +43,7 @@ export default function PrivatePacket(props:Props) {
   }
   const {job,report,answers}=props
   // Remount before painting changed content so stale downloads never sit beside a new packet.
-  const key=JSON.stringify([job.id,job.url,job.versions.at(-1).approvedAt,view.docs,
+  const key=JSON.stringify([job.id,job.url,job.reqId,job.versions.at(-1).approvedAt,view.docs,
     report.at,report.digest,report.letter,report.questions,answers])
   return <Review key={key} {...props} {...view}/>
 }
@@ -84,14 +84,14 @@ function Review({job,docs,target,report,answers,onApprove,busy,approved}:Props &
     return ()=>{closed=true;links.forEach(file=>URL.revokeObjectURL(file.url))}
   },[]) // Review is keyed by the complete snapshot.
 
-  const ready=files.length>0 && !busy && !pending && !approved && !stale && typeof onApprove==='function'
+  const ready=files.length>0 && !error && !busy && !pending && !approved && !stale && typeof onApprove==='function'
   async function record(){
     if(!ready || inFlight.current || Date.now()>=expires)return
     inFlight.current=true
     setPending(true)
     setError('')
     try {await onApprove(files.map(({kind,sha256,size})=>({kind,sha256,size})))}
-    catch {setError('Approval could not be verified. Reopen the saved record before trying again. Nothing was sent.')}
+    catch {setError('Approval could not be verified. Reopen the saved record before trying again.')}
     finally {inFlight.current=false;setPending(false)}
   }
 
@@ -132,7 +132,7 @@ function Review({job,docs,target,report,answers,onApprove,busy,approved}:Props &
     <div className={s.record}>
       {error && <p className={s.warning} role="alert">{error}</p>}
       <p role="status">{stale?'The form check expired. Recheck the employer questions.':
-        approved?'Approved for your records. Nothing was sent.':
+        error?'Nothing was sent.':approved?'Approved for your records. Nothing was sent.':
         'This saves your private approval only. It does not send or schedule an application.'}</p>
       {!approved && <button type="button" disabled={!ready} onClick={record}>
         {pending?'Saving approval…':'Approve for my records'}
