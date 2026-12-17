@@ -74,6 +74,8 @@ export function comparison(items,raw,posting,connected,failure='',reduced=false)
       const compact=s=>s.replace(/\s+/g,' ').trim()
       const ordered=ranking.map(({id,evidence,requirement,reason})=>{
         const item=items.find(x=>x.id===id)
+        // Chrome occasionally wraps a verbatim posting excerpt in matching quotes.
+        if(typeof requirement==='string')requirement=requirement.trim().replace(/^"([\s\S]+)"$|^“([\s\S]+)”$/,'$1$2')
         if(!item||reason!==undefined||typeof evidence!=='string'||compact(evidence)!==compact(item.text)||
           typeof requirement!=='string'||norm(requirement).length<7||!compact(posting).includes(compact(requirement)))throw Error()
         const shared=signals.filter(([,re])=>re.test(item.text)&&re.test(requirement)).map(([label])=>label)

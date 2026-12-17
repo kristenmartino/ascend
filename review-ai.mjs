@@ -73,12 +73,22 @@ const clean=(value,n=700)=>String(value||'').replace(contact,'[removed]').trim()
 // Treat geography fields as personal even when the form omits its privacy flag.
 // "State" also describes business processes, so require a location cue for it.
 const locationField=/\b(?:city|town|location|country|residence|province|postcode|where (?:do you|are you|is your) (?:currently )?(?:live|living|based|located|residing|reside|home)|(?:home|current|residential|mailing|your) address|(?:what|which|your|home|current) (?:state|region)\b(?! of\b)|(?:you|currently) (?:live in|reside in|based in|located in))\b/i
+// Ignore only the professional phrase. Still check the rest of a mixed prompt
+// for a personal location and always check other personal fields unmodified.
+function asksLocation(label){
+  const professional=/\b(?:experience|project|product|rollout|delivery|clients?|services?|work with|localized|launched|analytics|payments?)\b/i
+  const technicalTerms=/\bstate (?:management|machines?|diagrams?)\b/gi
+  const geographyTerms=/\b(?:multi[- ](?:location|country|city)|location[- ]based services?|location (?:data|analytics)|(?:city|town) governments?|country markets?|(?:another|a new) country)\b/gi
+  const text=String(label).replace(technicalTerms,'')
+  if(/\b(?:current|home|residential|mailing) location\b/i.test(text))return true
+  return locationField.test(professional.test(text)?text.replace(geographyTerms,''):text)
+}
 const personalField=/\b(?:(?:street|mailing|residential|home|postal|email|e-mail|current) address|address line|zip(?: code)?|postal code|phone|telephone|mobile number|work(?:ing)? permit|work entitlement|right to work|permission to work|(?:annual|expected|desired|target|current|yearly) earnings|income expectations|first name|last name|full name|date of birth)\b|^(?:address|email|city|state|country|earnings)\b/i
 const sensitive=/\b(?:salary|pay|compensation|visa|sponsor\w*|eligib\w*|authoriz\w*|immigration|citizen\w*|relocat\w*|criminal|conviction|relative|family member|start date|availability|how many years|years of experience|referr\w*|disclos\w*|previously employed|age|government id|notice period|clearance|willing to)\b/i
 export function reviewMode(q){
   if(!q)return 'edit'
   if(q.blocked||q.personal||privateStep(q.label))return 'off'
-  if(commonAnswer(q)||locationField.test(q.label)||personalField.test(q.label)||sensitive.test(q.label)||!['text','textarea','combo','select-one','radio'].includes(q.kind))return 'explain'
+  if(commonAnswer(q)||asksLocation(q.label)||personalField.test(q.label)||sensitive.test(q.label)||!['text','textarea','combo','select-one','radio'].includes(q.kind))return 'explain'
   return 'edit'
 }
 

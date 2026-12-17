@@ -88,3 +88,21 @@ test('location questions with varied wording withhold the answer but preserve pr
   assert(rows.slice(0,4).every(r=>r.answer==='[personal decision withheld]'))
   assert.equal(rows.at(-1).answer,'Automated invoice checks')
 })
+
+test('professional geography and software questions retain evidence without exposing mixed location requests',()=>{
+  const work=['Describe a product you launched in a new country market.',
+    'Tell us about a multi-location rollout you led.',
+    'What experience do you have with location-based services?',
+    'Describe your work with city government clients.',
+    'Explain a time you localized a product for another country.',
+    'Which state management library do you prefer?',
+    'Describe an example of using location data to improve delivery.',
+    'Describe your experience with multi-country payments.']
+  const personal=['What city are you in?','Location','Which state do you live in?','Where are you based?',
+    'County of residence','What region are you in?','Your current location data',
+    'What is your location and what experience do you have with location-based services?',
+    'Describe your location data project and tell us which state you live in.']
+  const questions=[...work,...personal].map(label=>({label,kind:'textarea'}))
+  const rows=screeningContext({questions,answers:questions.map(()=>'Example')})
+  for(const [i,row] of rows.entries())assert.equal(row.answer,i<work.length?'Example':'[personal decision withheld]',row.question)
+})

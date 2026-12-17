@@ -53,3 +53,12 @@ test('ranking alone cannot justify keeping an unrelated project',async()=>{
   assert.match(out.feedback,/Deprioritize/)
   assert.doesNotMatch(out.feedback,/Keep/)
 })
+
+test('matching outer quotes are formatting, invented text inside them still fails verification',async()=>{
+  for(const [requirement,ok] of [['"Test payments regularly."',true],['“Test payments regularly.”',true],['“Test payments daily.”',false]]){
+    const model=mock(()=>JSON.stringify({ranking:[{...row,requirement}]}))
+    const out=await chat({...opts,model})
+    assert.equal(out.feedback.includes('AI ranked projects'),ok)
+    if(ok)assert.match(out.feedback,/Posting excerpt — “Test payments regularly.”/)
+  }
+})

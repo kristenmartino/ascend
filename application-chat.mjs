@@ -161,7 +161,7 @@ export async function chat({job,profile,questions,turns,request,model,readPostin
   const current=rows.map(({id,text,editable,section,employer})=>({id,text,editable,section,employer}))
   const kinds=[...new Set(current.filter(r=>r.editable&&r.section).map(r=>r.section))]
   const guide=kinds.length?' For résumé rows only, follow these section rules. '+style+' '+kinds.map(k=>k+' — '+guidance(k)).join(' '):''
-  const system=editing?instructions+guide:rules+' Review the entire application. R and L identifiers locate passages within the résumé and cover letter. They do not restrict the review to a single line. Answer now in feedback only. Give concrete evidence from the application and actual posting. Do not describe the input, promise future analysis or draft replacements.'
+  const system=editing?instructions+guide:rules+' Review the entire application. Answer factual posting questions directly in one sentence without assessing the candidate. Only current rows are in the drafts. Never attribute profile examples, earlier versions or screening answers to the résumé unless the matching current row contains them. R and L identifiers locate passages within the résumé and cover letter. They do not restrict the review to a single line. Answer now in feedback only. Give concrete evidence from the application and actual posting. Do not describe the input, promise future analysis or draft replacements.'
   const ask=(materials,evidence)=>run(model,system,JSON.stringify({...context,current:materials,evidence}),signal,editing?schema:discussSchema,progress)
   progress('Reviewing application…')
   let result=await ask(current,background)
