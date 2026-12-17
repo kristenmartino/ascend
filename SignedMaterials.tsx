@@ -1,5 +1,6 @@
+import PrivateUsDefaults from './PrivateUsDefaults'
 import {useState,useEffect,useRef} from 'react'
-import {ready} from './signed-materials.mjs'
+import {ready,hasReplacement,pin,replacement} from './signed-materials.mjs'
 import p from './PrivatePacket.module.css'
 import m from './SignedMaterials.module.css'
 
@@ -12,26 +13,91 @@ export default function SignedMaterials({access,issue}){
   const epoch=useRef(0)
   const dirty=useRef(false)
   const running=useRef(false)
-  async function run(action='read',change?:any){
+  const displayed=useRef<any>(null)
+  const channel=useRef<BroadcastChannel|null>(null)
+  const again=useRef(false)
+  const refresh=useRef<()=>void>(()=>{})
+  async function run(action='read',change?:any,returning=false){
     if(running.current)return
     running.current=true
     const id=++epoch.current
-    busy(true);warn('')
+    busy(true)
+    if(!returning)warn('')
     try{
       const result=await access(action,change)
       if(id!==epoch.current)return
-      dirty.current=false
-      remount(id)
-      setEntry(result.saved)
+      if(!Number.isSafeInteger(result.expires)||result.expires<=Date.now())throw Error()
       until(result.expires)
+      const prior=displayed.current,next=result.saved
+      if(prior){
+        if(!next)throw Error()
+        // Revisions are local to a verified packet. Only a forward
+        // replacement can restart them, with an up-to-date original.
+        const parent=x=>x.conflict?.revision??x.state.parentRevision??0
+        if(next.packet.source!==prior.packet.source){
+          if(!hasReplacement||prior.packet.source!==pin||next.packet.source!==replacement.source||
+            parent(next)<prior.state.revision)throw Error()
+        }else{
+          if(next.state.revision<prior.state.revision||parent(next)<parent(prior))throw Error()
+          if(next.state.revision===prior.state.revision){
+            const expected=next.conflict?{...prior.state,approval:null}:prior.state
+            if(JSON.stringify(expected)!==JSON.stringify(next.state)||(prior.conflict&&!next.conflict))throw Error()
+            if(returning&&JSON.stringify(prior.conflict)===JSON.stringify(next.conflict))return
+          }
+        }
+        if(returning&&dirty.current){
+          warn('A newer private revision was saved elsewhere. Your unsaved answers are still shown here. Copy any edits you want to keep before reloading.')
+          return
+        }
+      }
+      dirty.current=false
+      displayed.current=next
+      warn('')
+      remount(id)
+      setEntry(next)
+      // No identity or content in cross-tab messages. Announce initial
+      // verified reads and explicit changes only. A refresh never echoes.
+      if(!returning&&next){
+        try{channel.current?.postMessage('refresh')}catch{}
+      }
     }catch{
       if(id!==epoch.current)return
       warn(action==='read'?'Could not open your private materials. Use the Chrome profile that saved them and check your sign-in.':
         'Could not verify the save. Keep a copy of your edits and reload the saved review before trying again.')
     }finally{
-      if(id===epoch.current){busy(false);running.current=false}
+      if(id===epoch.current){
+        running.current=false
+        if(again.current){
+          again.current=false
+          if(!document.hidden){refresh.current();return}
+        }
+        busy(false)
+      }
     }
   }
+  refresh.current=()=>{
+    if(document.hidden)return
+    if(running.current){again.current=true;return}
+    void run('read',undefined,true)
+  }
+  useEffect(()=>{
+    const revisit=()=>refresh.current()
+    try{
+      channel.current=new BroadcastChannel('ascend.private-review.refresh.v1')
+      channel.current.onmessage=e=>{if(e.data==='refresh')revisit()}
+    }catch{channel.current=null}
+    const restored=(e:PageTransitionEvent)=>{if(e.persisted)revisit()}
+    window.addEventListener('focus',revisit)
+    window.addEventListener('pageshow',restored)
+    document.addEventListener('visibilitychange',revisit)
+    return ()=>{
+      channel.current?.close()
+      channel.current=null
+      window.removeEventListener('focus',revisit)
+      window.removeEventListener('pageshow',restored)
+      document.removeEventListener('visibilitychange',revisit)
+    }
+  },[])
   useEffect(()=>{
     const leave=(e:Event)=>{
       if(running.current||(dirty.current&&!window.confirm('Discard unsaved private answers?')))e.preventDefault()
@@ -40,7 +106,7 @@ export default function SignedMaterials({access,issue}){
     void run()
     const unload=(e:BeforeUnloadEvent)=>{if(dirty.current||running.current){e.preventDefault();e.returnValue=''}}
     const clear=()=>{
-      ++epoch.current;running.current=false;dirty.current=false
+      ++epoch.current;running.current=false;dirty.current=false;displayed.current=null;again.current=false
       setEntry(null);busy(false);warn('Reopen your private review to check access.')
     }
     window.addEventListener('beforeunload',unload)
@@ -50,7 +116,7 @@ export default function SignedMaterials({access,issue}){
   useEffect(()=>{
     if(!expires)return
     const expire=()=>{
-      ++epoch.current;running.current=false;setEntry(null);busy(false)
+      ++epoch.current;running.current=false;displayed.current=null;again.current=false;setEntry(null);busy(false)
       warn('Your review session expired. Reopen to check access.')
     }
     const timer=setTimeout(expire,Math.min(2147483647,Math.max(0,expires-Date.now())))
@@ -66,7 +132,7 @@ export default function SignedMaterials({access,issue}){
     </div>
     {problem&&<div role="alert" className={m.card}><p className={m.warn}>{problem}</p>
       <button type="button" className={m.secondary} disabled={working} onClick={reload}>Reload saved review</button></div>}
-    {entry?<Review key={version} {...entry} run={run} dirty={dirty} working={working} problem={problem}/>:
+    {entry?.conflict?<CompareAnswers key={version} {...entry} run={run} disabled={working||!!problem}/>:entry?<Review access={access} key={version} {...entry} run={run} dirty={dirty} working={working} problem={problem}/>:
       working?<p role="status">Checking your private materials…</p>:!problem&&<section className={m.card}>
         <h2>{issue?'Private import unconfirmed':'Add a private review'}</h2>
         <p>Choose the original packet only once. It is encrypted in this Chrome profile and saved to your private account. Clearing site data can make this review unavailable.</p>
@@ -77,13 +143,13 @@ export default function SignedMaterials({access,issue}){
   </section>
 }
 
-function Review({packet,state,run,dirty,working,problem}){
-  const {draft:d,listing,notice,bytes}=packet
+function Review({access,packet,state,run,dirty,working,problem}){
+  const {draft:d,listing,notice,bytes,source}=packet
   const [values,setValues]=useState<string[]>(state.answers)
   const [checked,setChecked]=useState([false,false,false])
   const [opened,setOpened]=useState(false)
   const [pdf,setPdf]=useState('')
-  const approved=!!state.approval
+  const approved=!!state.approval&&!working&&!problem
   const disabled=approved||working||!!problem
   useEffect(()=>{
     const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}))
@@ -101,7 +167,7 @@ function Review({packet,state,run,dirty,working,problem}){
     setChecked(checked.map((v,k)=>i===k?!v:v))
   }
   function act(action:string){
-    void run(action,{answers:values,revision:state.revision,opened,checks:checked})
+    void run(action,{source,answers:values,revision:state.revision,opened,checks:checked})
   }
   const complete=ready(values,[true,true,true])
   const salary=listing.salaryRange
@@ -131,18 +197,30 @@ function Review({packet,state,run,dirty,working,problem}){
           </fieldset>)}
           <details><summary>Employer’s AI disclosure and application destination</summary><p>{notice}</p><small>{d.destination}</small></details>
         </section>
+        <PrivateUsDefaults access={access} packet={packet} answers={values} disabled={working||!!problem}/>
       </div>
       <aside className={m.stack}>
         <section className={m.card}>
+          {state.parentRevision&&<p>Updated résumé · Based on original private revision {state.parentRevision}. A separate review is required for this version.</p>}
           <span className={p.kicker}>Verified attachment</span><h2>Résumé</h2>
           <div>{d.resume.filename}<br/><small>PDF · {Math.ceil(bytes.length/1024)} KB · {d.resume.sha256.slice(0,12)}</small></div>
           {pdf&&<a className={m.pdf} href={pdf} target="_blank" rel="noopener noreferrer" onClick={()=>setOpened(true)}>Open résumé PDF ↗</a>}
+          {hasReplacement&&source===pin&&<details className={m.copy}>
+            <summary>Update résumé from a verified packet</summary>
+            <p>Choosing the revised packet creates a separate review with this job’s saved answers. The original stays private. Approval and review checks start over.</p>
+            {dirty.current&&<p>Save your edited draft first.</p>}
+            <label>Choose revised review packet<input type="file" accept=".json,application/json"
+              disabled={working||!!problem||dirty.current} onChange={e=>{
+                const file=e.currentTarget.files?.[0];e.currentTarget.value=''
+                if(file&&!dirty.current)void run('replaceResume',{file,source,revision:state.revision})
+              }}/></label>
+          </details>}
         </section>
         <section className={m.card}>
           <h2>Materials approval</h2>
           <p>Only your account can access this review in this Chrome profile. Keep this browser’s site data to retain access.</p>
           <p>Sending stays paused. The live employer form and your final permission to apply are still required.</p>
-          {approved?<div className={m.result}>
+          {state.approval&&(working||problem)?<p role="status">{working?'Checking your saved decision…':'Current decision unavailable. Reopen the saved review.'}</p>:approved?<div className={m.result}>
             <strong>Materials approved · Sending paused</strong>
             <p>Saved {new Date(state.approval.at).toLocaleString()}. No application sent.</p>
             <button type="button" disabled={working||!!problem} onClick={()=>act('clear')}>Clear approval to edit</button>
@@ -158,4 +236,27 @@ function Review({packet,state,run,dirty,working,problem}){
       </aside>
     </div>
   </>
+}
+
+
+function CompareAnswers({packet,state,conflict,run,disabled}){
+  const [choices,select]=useState<string[]>(()=>state.answers.map((v,i)=>v===conflict.answers[i]?'same':''))
+  return <section className={m.card}>
+    <h2>{packet.draft.employer} · Compare saved answers</h2>
+    <p>The original review changed in another tab. Choose what to keep with the updated résumé. This saves an unapproved draft and leaves the original intact.</p>
+    {packet.draft.questions.map((q,i)=><fieldset className={m.field} key={i} disabled={disabled}>
+      <legend>{i+1}. {q.prompt}</legend>
+      {choices[i]==='same'?<p>Same in both · {state.answers[i]||'Unanswered'}</p>:
+       [['original','Latest original',conflict.answers[i]],['revised','Updated résumé draft',state.answers[i]]].map(([key,label,text])=>
+        <label key={key} className={m.compare}>
+          <input type="radio" name={'merge-'+i} checked={choices[i]===key}
+            onChange={()=>select(choices.map((v,k)=>k===i?key:v))}/>
+          <span><strong>{label}</strong><br/>{text||'Unanswered'}</span>
+        </label>)}
+    </fieldset>)}
+    <button type="button" className={m.secondary} disabled={disabled||choices.some(v=>!v)}
+      onClick={()=>void run('reconcile',{source:packet.source,revision:state.revision,parentRevision:conflict.revision,choices})}>
+      Save answers for fresh review
+    </button>
+  </section>
 }

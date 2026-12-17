@@ -44,3 +44,11 @@
 .panel .field{margin:10px 0 4px}
 .panel .stack .card{grid-template-columns:minmax(0,1fr)}
 @media(max-width:880px){.panel .layout{grid-template-columns:minmax(0,1fr)}}
+.preferenceGrid{display:grid;gap:14px}
+.preferenceGrid label{display:grid;gap:8px;grid-template-columns:minmax(0,1fr) 152px;align-items:center}
+.preferenceGrid select{border:1px solid var(--line);border-radius:8px;background:white;padding:10px;min-height:44px;width:100%}
+.preferenceActions{display:flex;flex-wrap:wrap;gap:8px}
+.preferenceActions:empty{display:none}
+@media(max-width:560px){.preferenceGrid label{grid-template-columns:1fr}.preferenceGrid select{font-size:16px}}
+.compare{display:flex;gap:12px;align-items:baseline;white-space:pre-wrap;cursor:pointer;margin:8px 0;padding:14px;border:1px solid var(--line);border-radius:8px}
+.compare:has(:checked){background:var(--soft);border-color:var(--pine)}
