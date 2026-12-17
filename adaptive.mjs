@@ -116,8 +116,21 @@ export function recommend({day,data,date,current,now,history,goals,durations={},
   const daysLeft=Math.max(1,week.filter(d=>d>=date&&!weekend(d)).length)
   const weekly=weekCount(data.jobs,date)
   const sent=data.jobs.filter(j=>isSubmitted(j)&&j.appliedOn===date).length
-  // Pace is a planning reference. Preparation and delivery retain their own limits.
-  const pace=goal=>Math.max(0,Math.ceil((goal-weekly+sent)/daysLeft)-sent)
+  // Earlier, still-upcoming reviews reserve planning capacity only. Never count
+  // them as submissions or credit yesterday's unfinished work against today.
+  const pipe=new Map(data.jobs.map(j=>[j.id,j]))
+  const reserved=new Set()
+  for(const row of ahead){
+    if(row.plan_date>=date||!week.includes(row.plan_date))continue
+    for(const t of tasks(row.data)){
+      const job=t.jobId&&pipe.get(t.jobId)
+      if(!job||t.done||t.start==null||area(t)!=='apply'||isSubmitted(job)||
+        job.status==='Closed'||job.historyDuplicate||lockedRun(job))continue
+      reserved.add(t.jobId)
+    }
+  }
+  const plannedEarlier=reserved.size
+  const pace=goal=>Math.max(0,Math.ceil((goal-weekly-plannedEarlier+sent)/daysLeft)-sent)
   const floor=pace(data.goal.min)
   const stretch=pace(data.goal.max)
   const capacity=!weekend(date)&&prefs.volume==='capacity'
@@ -127,10 +140,9 @@ export function recommend({day,data,date,current,now,history,goals,durations={},
   const open=gaps.reduce((n,g)=>n+g.end-g.start,0)
   let budget=Math.max(0,open-prefs.buffer)
   const changes=[],deferred=[],omitted=[]
-  const report={base,changes,deferred,omitted,weekly,target,floor,stretch,capacity,open,hold,date,replaceable:replaceable.length,replaced:replace.size,
+  const report={base,changes,deferred,omitted,weekly,plannedEarlier,target,floor,stretch,capacity,open,hold,date,replaceable:replaceable.length,replaced:replace.size,
     goals:prefs,weekend:weekend(date),kept:kept.length,scheduled,free:open,completed:kept.filter(t=>t.done).length}
   if(hold)return report
-  const pipe=new Map(data.jobs.map(j=>[j.id,j]))
   const nextDay=plus(date,1)
   const placed=new Set()
   const active=new Set(data.dailyBatch?.date===date&&Array.isArray(data.dailyBatch.ids)?data.dailyBatch.ids:[])

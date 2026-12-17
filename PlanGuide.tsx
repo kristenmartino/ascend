@@ -137,7 +137,7 @@ export function Suggestions({day,data,date,today:current,now,timestamp,history,b
           changes.length+' '+(changes.length===1?'block':'blocks')+' · '+timeText(total)+' of work')}</h2>
         {!hold&&<div className={s.sub}>
           <span>{reviews} new application reviews fit</span>
-          <span>{report.capacity?'Use available time':target?target+' remaining at today’s pace':'On pace today'}</span>
+          <span>{report.capacity?'Use available time':target?target+' at this day’s pace':'On pace for this day'}</span>
           <span>{timeText(expanded?free:open)} left open</span>
           {day&&<span>{report.completed} of {report.kept} saved tasks done</span>}
         </div>}
@@ -155,7 +155,7 @@ export function Suggestions({day,data,date,today:current,now,timestamp,history,b
             <option value="capacity">Use available time</option>
           </select>
         </label>
-        <p>Remaining pace today · {report.floor} for the minimum · {report.stretch} for the target.
+        <p>{report.plannedEarlier>0&&<span>Pace accounts for {report.plannedEarlier} earlier scheduled reviews this week. Only submissions count toward the weekly goal. </span>}Remaining pace · {report.floor} for the minimum · {report.stretch} for the target.
           {report.capacity?'Reviews can continue beyond the weekly target while protecting other goals and your buffer. ':''}This choice carries forward when saved.
           Reviews never submit applications.</p>
       </div>}

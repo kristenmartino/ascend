@@ -647,3 +647,37 @@ test('private volume choice survives reload and rejects another owner’s plan',
   for(const [id,mode] of [['first','capacity'],['second','target']])assert.equal(preferences((await call(id)).data,[],date).volume,mode)
   await assert.rejects(call('second',null,true),/verify planner access/)
 })
+
+test('planning a week ahead reserves earlier reviews without giving submission credit',()=>{
+  for(const volume of ['minimum','target','capacity']){
+    const data=workspace({goal:{min:100,max:150},jobs:Array.from({length:500},(_,i)=>lead('week'+i,{resume:'Draft'}))})
+    const history=historyOf(),ids=new Set()
+    for(const day of [14,15,16,17,18]){
+      const date='2026-12-'+day
+      const plan=highVolume({date,data,history,goals:{...defaults,volume}})
+      assert.equal(plan.weekly,0)
+      assert.equal(plan.plannedEarlier,ids.size)
+      assert.ok(plan.free>=defaults.buffer)
+      const reviews=plan.changes.filter(t=>t.jobId)
+      if(volume==='capacity')assert.ok(reviews.length>30)
+      else assert.equal(reviews.length,volume==='minimum'?20:30)
+      for(const t of reviews){
+        assert.ok(!ids.has(t.jobId))
+        ids.add(t.jobId)
+      }
+      history.rows.push({plan_date:date,data:saveRecommendation(plan,date,480)})
+    }
+  }
+})
+test('advance pacing releases old reservations and counts each submitted role once',()=>{
+  const data=workspace({goal:{min:100,max:150},jobs:Array.from({length:60},(_,i)=>lead('j'+i,{resume:'Draft'}))})
+  const plan=highVolume({data})
+  const history=historyOf([monday,saveRecommendation(plan,monday,480)])
+  const tuesday='2026-12-15'
+  const first=data.jobs.find(j=>j.id===plan.changes.find(t=>t.jobId).jobId)
+  Object.assign(first,{status:'Applied',appliedOn:monday})
+  const future=highVolume({data,history,date:tuesday})
+  assert.deepEqual([future.weekly,future.plannedEarlier,future.target],[1,19,20])
+  const today=highVolume({data,history,date:tuesday,current:tuesday})
+  assert.deepEqual([today.weekly,today.plannedEarlier,today.target],[1,0,25])
+})
