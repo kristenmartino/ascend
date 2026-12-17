@@ -20,6 +20,9 @@ async function attachmentProof(job,email,letter){
 
 export async function privateReview({config,auth,snapshot,scan,latest,active,request=fetch},jobId,version,action,change){
   const owner=auth.user.id
+  // Freeze the revision inspected by check-form. Never refresh it to retry a write.
+  const screenRevision=snapshot.revision
+  requireCurrent(Number.isSafeInteger(screenRevision)&&screenRevision>=0&&screenRevision<=2147483647)
   const job=snapshot.data.jobs.find(j=>j.id===jobId)
   const v=job?.versions?.at(-1)
   const target=job&&destination(job)
@@ -28,7 +31,7 @@ export async function privateReview({config,auth,snapshot,scan,latest,active,req
   const check=async()=>{
     requireCurrent(active())
     const row=await latest()
-    requireCurrent(active()&&row.revision===snapshot.revision&&equal(row.data.jobs.find(j=>j.id===jobId),job)&&reviewEmail(row.data,job)===email)
+    requireCurrent(active()&&snapshot.revision===screenRevision&&row.revision===screenRevision&&equal(row.data.jobs.find(j=>j.id===jobId),job)&&reviewEmail(row.data,job)===email)
   }
   const report=await scan()
   await check()
@@ -37,7 +40,7 @@ export async function privateReview({config,auth,snapshot,scan,latest,active,req
   const materialDigest=await hash([target,v,job.location,job.country,email,report.letter])
   const binding={jobId,version,digest:report.digest,materialDigest}
   const scoped=(url,init)=>{requireCurrent(active());return request(url,init)}
-  const args=[{...config,owner},auth,binding]
+  const args=[{...config,owner,screenRevision},auth,binding]
   let row=await readReview(...args,scoped)
   requireCurrent(active())
   const seal=async (revision,answers,files)=>hash([owner,binding,revision,answers,files])

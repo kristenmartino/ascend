@@ -89,3 +89,25 @@ test('Lever includes a starred first-line question alongside other required fiel
     }
   }finally{await browser.close()}
 })
+
+test('each private save carries the inspected workspace revision without storing it in drafts',async()=>{
+  const {saveReview}=await import('./private-review-store.mjs')
+  const auth={user:{id:'sample'},access_token:'fixture'}
+  const binding={jobId:'one',version:1,digest:'1'.repeat(64),materialDigest:'2'.repeat(64)}
+  const config={base:'https://example.invalid',key:'fixture',screenRevision:5}
+  let stored=null
+  const methods=[]
+  async function request(link,{method,headers,body}){
+    if(method==='GET'){
+      assert(!headers['x-ascend-screen-v1'])
+      return Response.json(link.includes('/members?')?[auth.user]:stored?[stored]:[])
+    }
+    methods.push(method)
+    assert.deepEqual(JSON.parse(headers['x-ascend-screen-v1']),{...binding,revision:5})
+    stored={owner_id:auth.user.id,revision:1,...stored,...JSON.parse(body)}
+    assert(!('revision' in JSON.parse(stored.payload)))
+    return Response.json([stored])
+  }
+  for(const revision of [0,1])await saveReview(config,auth,binding,{revision,answers:['Example']},request)
+  assert.deepEqual(methods,['POST','PATCH'])
+})

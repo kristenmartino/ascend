@@ -1,7 +1,7 @@
 // A private annotation only. An editable career record cannot grant delivery,
 // attest application history or establish that a team member is the applicant.
 const unavailable='Private answers unavailable. Check access and reopen this role.'
-const conflict='Another tab changed this draft. Copy your edits and recheck the questions.'
+const conflict='The workspace or draft changed. Copy your edits, refresh and recheck the questions.'
 const uncertain='The save could not be verified. Reopen and check your private answers before saving again.'
 const invalid='Check the job, materials, questions and current private answers.'
 const check=(ok,message=invalid)=>{if(!ok)throw Error(message)}
@@ -41,6 +41,7 @@ async function scope(config,auth,binding,request){
   check(url.protocol==='https:'&&!url.username&&!url.password&&url.origin===base.replace(/\/$/,''),unavailable)
   check(fields(binding,'digest,jobId,version')||fields(binding,'digest,jobId,materialDigest,version'))
   const {jobId,version,digest,materialDigest}=binding
+  const revision=config.screenRevision
   check(typeof jobId==='string'&&jobId.length<=420&&jobId.trim()===jobId&&jobId&&
     !/[\x00-\x1f\x7f]/.test(jobId)&&Number.isSafeInteger(version)&&version>0&&hex(digest)&&
     (materialDigest===undefined||hex(materialDigest)))
@@ -53,7 +54,15 @@ async function scope(config,auth,binding,request){
   async function call(table,params,method='GET',content){
     current()
     const headers={apikey:key,Authorization:'Bearer '+token}
-    if(method!=='GET')Object.assign(headers,{'Content-Type':'application/json',Prefer:'return=representation'})
+    if(method!=='GET'){
+      check(Number.isSafeInteger(revision)&&revision>=0&&revision<=maxRevision&&hex(materialDigest))
+      // ASCII JSON preserves non-ASCII job IDs through HTTP header transport.
+      // This proof belongs to this write only, never to the key, marker or payload.
+      const proof=JSON.stringify({revision,jobId,version,digest,materialDigest})
+        .replace(/[^\x20-\x7e]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'))
+      check(proof.length<=4096)
+      Object.assign(headers,{'Content-Type':'application/json',Prefer:'return=representation','x-ascend-screen-v1':proof})
+    }
     const r=await request(url.origin+'/rest/v1/'+table+'?'+new URLSearchParams(params),{
       method,headers,body:content===undefined?undefined:JSON.stringify(content),
       credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(12000)
