@@ -29,9 +29,25 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
   useEffect(()=>{
     if(live)setThreads(prev=>({...prev,['questions'+key]:JSON.parse(live)}))
   },[live,key,setThreads])
-  // Only an opaque identity enters the thread. Raw answers and contact headers stay out.
-  const snapshot=useMemo(()=>Symbol(),[job.resume,job.coverLetter,job.answers,job.description,job.title,job.company,JSON.stringify(questions),connected&&profile.version])
-  const stale=last&&last.snapshot!==snapshot
+  // The workspace retains turns across remounts. Store only a digest in each
+  // turn, and block staging while checking a new context (including a remount).
+  const context=useMemo(()=>({key,resume:job.resume,letter:job.coverLetter,answers:job.answers,
+    description:job.description,kind:job.descriptionKind,versions:job.versions,questions,profile:connected?profile:null}),
+    [key,job.resume,job.coverLetter,job.answers,job.description,job.descriptionKind,job.versions,JSON.stringify(questions),connected,profile])
+  const [verified,verify]=useState<{context:typeof context,digest:string}|null>(null)
+  useEffect(()=>{
+    if(!open)return
+    let active=true
+    async function fingerprint(){
+      const bytes=new TextEncoder().encode(JSON.stringify(context))
+      const hash=await crypto.subtle.digest('SHA-256',bytes)
+      if(active)verify({context,digest:btoa(String.fromCharCode(...new Uint8Array(hash)))})
+    }
+    fingerprint().catch(()=>{if(active)verify({context,digest:''})})
+    return ()=>{active=false}
+  },[open,context])
+  const snapshot=verified?.context===context?verified.digest:null
+  const stale=!snapshot||last?.snapshot!==snapshot
   const working=!!status
   const prompt=useRef<HTMLTextAreaElement>(null)
   useEffect(()=>()=>pending.current?.abort(),[])
@@ -43,7 +59,7 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
   }
   async function ask(){
     const request=input.trim()
-    if(disabled||pending.current||!request)return
+    if(disabled||pending.current||!request||!snapshot)return
     const ctrl=new AbortController()
     pending.current=ctrl
     statusTo('Checking on-device AI…');report('')
@@ -95,7 +111,9 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
         <p><small>{last.partial?'Full posting unavailable. Check the original listing.':last.reduced?'Full posting available · AI retry used excerpts':'Full posting'}{last.sectioned?' · Reviewed in sections using summarized evidence.':''}</small></p>
         {last.issues?.map(issue=><p key={issue}>{issue}</p>)}
         {!!last.skipped&&<p>{last.skipped} unsupported edits omitted. Ask for another revision.</p>}</div>}
-      {last?.changes.length>0&&(stale?<p>Application context changed. Ask again to revise the current draft.</p>:<>
+      {snapshot===''&&<p role="alert">Unable to verify the draft. Reopen the workspace in a secure browser.</p>}
+      {last?.changes.length>0&&snapshot===null&&<small>Checking application context…</small>}
+      {last?.changes.length>0&&!!snapshot&&(stale?<p>Application context changed. Ask again to revise the current draft.</p>:<>
         <b>Suggested changes ({last.changes.length})</b>
         <small>Each card shows one proposed change from the application review.</small>
         {last.changes.map((x,i)=><div className={c.history} key={x.id}>
@@ -118,7 +136,7 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
           rows={3} maxLength={1800} value={input} disabled={working||disabled} onChange={e=>write(e.target.value)}
           onKeyDown={e=>{if(e.key==='Enter'&&(e.metaKey||e.ctrlKey)){e.preventDefault();void ask()}}}/>
         {working?<button type="button" className={s.btn} onClick={()=>pending.current?.abort()}>Stop</button>:
-          <button type="button" className={s.primary} disabled={disabled||!input.trim()} onClick={ask}>Ask about application</button>}
+          <button type="button" className={s.primary} disabled={disabled||!input.trim()||!snapshot} onClick={ask}>Ask about application</button>}
       </div>
       {working&&<small role="status">{status}</small>}
       {error&&<p role="alert">{error}</p>}

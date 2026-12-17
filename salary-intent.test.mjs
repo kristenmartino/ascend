@@ -62,3 +62,57 @@ test('asking for tips never stages a rewrite',async()=>{
   assert.deepEqual((await chat({...advice,request:'Any tips to improve my resume?'})).changes,[])
   assert.equal(intent('Please improve my resume'),'edit')
 })
+
+test('salary advice uses both documents even after a verified posting lookup',async()=>{
+  const lookup=await chat(opts)
+  for(const request of ['Does my experience justify asking for a higher salary?',
+    'Is the salary competitive?', 'How can I negotiate compensation?', 'What is the salary and am I a fit?',
+    'Is this pay fair for my background?', 'Should I mention wages in my letter?']){
+    const out=await chat({...advice,turns:[lookup],request,model:{create:async()=>({destroy(){},prompt:async body=>{
+      const {current}=JSON.parse(body)
+      assert(current.some(x=>x.id.startsWith('R')))
+      assert(current.some(x=>x.id.startsWith('L')))
+      return '{"feedback":"Discuss scope."}'
+    }})}})
+    assert.equal(out.feedback,'Discuss scope.',request)
+    assert.deepEqual(out.changes,[])
+  }
+  for(const request of ['Salary?', 'What’s the posted salary range?', 'How much does this position pay?',
+    'Does the posting include a salary range?', 'Show me the base pay for this role.']){
+    assert(asksPay(request),request)
+  }
+})
+
+test('conversational posting questions still work offline without capturing advice or mixed requests',async()=>{
+  const facts=['What is the salary listed in the posting?', 'What salary range is listed?',
+    'Can you tell me the salary?', 'Does it list a salary?', 'How much does it pay?',
+    'What does this role pay per year?', 'Please show me the pay band for this position.',
+    'What compensation does the employer offer?', 'Is a salary range provided in this listing?']
+  for(const request of facts){
+    const reply=await chat({...opts,request})
+    assert.equal(reply.payLookup,true,request)
+    assert.match(reply.feedback,/105,000–\$115,000/)
+    assert.deepEqual(reply.changes,[])
+  }
+  for(const request of ['What salary should I ask for?', 'What is the salary expectation?',
+    'Does it pay enough for my experience?', 'Can you tell me the salary and assess my fit?',
+    'How much does it pay compared with my current job?', 'What salary range is realistic for me?',
+    'Can you tell me the salary? Should I negotiate?']){
+    assert.equal(asksPay(request,[{payLookup:true}]),false,request)
+  }
+})
+
+test('factual salary variants still quote the posting without invoking a model',async()=>{
+  for(const request of ['What is the salary per year?','Is there salary information?',
+    'What is the salary for this position according to the job posting?',
+    'Can you check the posting for salary?','What is the pay range for this role in USD?',
+    'Does the job posting mention salary or compensation?','Is a salary listed in the job post?']){
+    assert.equal(asksPay(request),true,request)
+    const out=await chat({...opts,request})
+    assert.match(out.feedback,/105,000–\$115,000/)
+    assert.deepEqual(out.changes,[])
+  }
+  for(const request of ['Check the posting for salary and advise me','Is there salary information I should add?',
+    'What is the salary per year I should ask for?','Does the job posting mention salary or benefits?'])
+    assert.equal(asksPay(request),false,request)
+})
