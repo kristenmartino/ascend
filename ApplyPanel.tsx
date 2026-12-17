@@ -7,6 +7,7 @@ import {reviewRow} from './daily.mjs'
 import {browserPath} from './assist.mjs'
 import {useRef,useState} from 'react'
 import {destination,packet,emailIn,validEmail,lockedRun,reasons} from './delivery.mjs'
+import LocalHandoff from './LocalHandoff'
 import s from './Workspace.module.css'
 
 export default function ApplyPanel({readPosting,job,profile,data,busy,dirty,applyNow,checkForm,move,done,save,actor}:any){
@@ -68,6 +69,9 @@ export default function ApplyPanel({readPosting,job,profile,data,busy,dirty,appl
       <SavedAnswers forms={forms} disabled={!!forms.reading||dirty||busy||sending}/>
       <Questions {...{readPosting,row,forms}} disabled={!!forms.reading||dirty||busy||sending} inspect={()=>forms.inspect?.([job])}/>
     </>}
+    {!screen&&!route&&!locked&&<LocalHandoff job={job} busy={busy||sending} dirty={dirty}/>}
+    {screen&&!locked&&(check?.blocked||['login','consent','verification','assessment','steps','interactive'].includes(check?.reason||run?.reason))&&
+      <LocalHandoff job={job} busy={busy||sending||!!forms.reading} dirty={dirty}/>}
     {route&&!locked&&<FormAssist {...{job,route,check}} approved={!!docs} disabled={!!forms.reading||dirty||busy||sending}
       running={!!forms.reading} inspect={forms.inspect&&run?.state!=='manual'?()=>forms.inspect([job]):null}/>}
     <label>Application email<input type="email" value={email} disabled={busy||locked} onChange={e=>change(e.target.value.trim())}/></label>
