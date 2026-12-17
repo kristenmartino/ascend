@@ -1,5 +1,8 @@
-// One reviewed release, one source snapshot. No profile, provider ID or document in the bundle.
+// Two snapshots of one review. No profile, provider ID or document in the bundle.
 export const pin='e63379e9d92aee07d4b47f4a0210e167bd74046517f2b0b2a01c29087012dfa6'
+// An upgrade must be pinned alongside its exact PDF before the control is available.
+export const replacement={source:'9c57d231597eb02bf26eff915fa32176f46058007747af94d1be305be73968ce',pdf:'64a7aba52efbb4a868556e813ca370fc30f12b34336cc4a7dff88a11cfbcb76c',bytes:116533}
+export const hasReplacement=Boolean(replacement.source&&replacement.pdf&&replacement.bytes)
 const check=ok=>{if(!ok)throw new Error('Review file mismatch')}
 function exact(a,b){
   if(a===b)return true
@@ -21,7 +24,8 @@ export async function openMaterials(file){
   check([...raw,resumeBase64].every(v=>typeof v==='string'&&v.length>0))
   const bytes=Uint8Array.from(atob(resumeBase64),c=>c.charCodeAt(0))
   const hashes=await Promise.all([...raw,bytes].map(sha))
-  check(await sha(JSON.stringify(hashes))===pin)
+  const source=await sha(JSON.stringify(hashes))
+  check(source===pin||(hasReplacement&&source===replacement.source&&hashes[4]===replacement.pdf&&bytes.length===replacement.bytes))
   const [draft,index,listing]=raw.slice(0,3).map(x=>JSON.parse(x))
   check(exact(draft,obj.draft)&&exact(index,obj.index)&&exact(listing,obj.listing))
   check(draft.status==='local draft'&&draft.approval===false&&draft.submission===false&&
@@ -44,7 +48,7 @@ export async function openMaterials(file){
       pos>0&&lines[pos+1]==='✱'&&typeof q.answer==='string')
     if(i<2){check(exact(lines.slice(pos+2,pos+4),r.visibleOptions));q.answer=''}
   })
-  return {draft,listing,notice,bytes,source:pin}
+  return {draft,listing,notice,bytes,source,options:index.questions.map(q=>q.visibleOptions)}
 }
 export function ready(answers,checks){
   return answers.length===4&&answers.slice(0,2).every(v=>v==='Yes'||v==='No')&&
@@ -59,7 +63,15 @@ export async function matchesRecipient(email){
   return typeof email==='string'&&email.length>0&&
     await sha(JSON.stringify(['recipient.v1',pin,email.trim().toLowerCase()]))===recipient
 }
-export async function decision(owner,revision,answers){
+export function assertReplacement(original,next){
+  check(hasReplacement&&original.source===pin&&next.source===replacement.source&&
+    original.draft.resume.sha256!==next.draft.resume.sha256)
+  const {resume:oldResume,...prior}=original.draft
+  const {resume:newResume,...updated}=next.draft
+  check(exact(prior,updated)&&exact(original.listing,next.listing)&&
+    exact(original.options,next.options)&&original.notice===next.notice)
+}
+export async function decision(owner,revision,answers,source=pin){
   check(owner&&Number.isSafeInteger(revision)&&revision>0&&ready(answers,[true,true,true]))
-  return sha(JSON.stringify(['ascend.materials-only.v1',owner,pin,revision,answers]))
+  return sha(JSON.stringify(['ascend.materials-only.v1',owner,source,revision,answers]))
 }

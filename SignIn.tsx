@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react'
-import {openMaterials} from './signed-materials.mjs'
+import {openMaterials,pin} from './signed-materials.mjs'
 import s from './Workspace.module.css'
 
 export default function SignIn({login,busy,error,configured}:any){
@@ -13,7 +13,7 @@ export default function SignIn({login,busy,error,configured}:any){
   async function prepare(file:File){
     check(true);reject(false);setPending(null)
     try{
-      await openMaterials(file)
+      if((await openMaterials(file)).source!==pin)throw Error('Update the existing review after signing in.')
       setPending(file)
     }catch{reject(true)}
     finally{check(false)}
