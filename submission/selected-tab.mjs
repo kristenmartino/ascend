@@ -6,6 +6,11 @@ import {publicPosting} from '../posting.mjs'
 export const companionId='nfmedgkbiedibikphjebhhgenjkflhap'
 const name='ascend-review-tab-v1'
 const validId=value=>typeof value==='string'&&/^[a-p]{32}$/.test(value)
+// Chromium serializes its document token as 32 hex digits. Accept the dashed
+// representation as well, without rewriting the helper's document identity.
+const validDocumentId=value=>typeof value==='string'&&
+  /^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i.test(value)&&
+  /[1-9a-f]/i.test(value)
 export function eligibleTab(listing,destination){
   const parsed=publicPosting(listing)
   return parsed?.provider==='lever'&&parsed.host==='jobs.lever.co'&&parsed.url===listing&&destination===listing+'/apply'
@@ -37,7 +42,7 @@ export function observeTab({id,listing,destination,connect,active,show}){
     if(selected||!active()||now<started||now-started>=5000||!row||
       Object.keys(row).sort().join(' ')!=='challenge destination documentId type until'||
       row.type!=='selected'||row.challenge!==challenge||row.destination!==destination||
-      typeof row.documentId!=='string'||!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(row.documentId)||
+      !validDocumentId(row.documentId)||
       !Number.isSafeInteger(row.until)||row.until<=now||row.until>now+120000)return lost()
     selected=true
     clearTimeout(timer)
