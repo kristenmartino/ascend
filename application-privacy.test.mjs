@@ -81,3 +81,10 @@ test('postal headers, location answers and initials never enter letter review or
   assert.equal(letter.length,1)
   assert.equal(stageChanges(role,rows,[{id:letter[0].id,after:'I test invoices.'}]).coverLetter,coverLetter.replace('payments','invoices'))
 })
+
+test('location questions with varied wording withhold the answer but preserve professional state examples',()=>{
+  const labels=['What city are you in?','Location','Which state do you live in?','In what region are you based?','Describe the current state of a process you improved']
+  const rows=screeningContext({questions:labels.map(label=>({label,kind:'text'})),answers:['Example City','Fictionville','ZZ','Midwest','Automated invoice checks']})
+  assert(rows.slice(0,4).every(r=>r.answer==='[personal decision withheld]'))
+  assert.equal(rows.at(-1).answer,'Automated invoice checks')
+})

@@ -70,7 +70,9 @@ function sourceLabel(job){
 
 export const contact=/https?:\/\/\S+|(?:www\.)?\b(?:linkedin|github)\.com\/\S+|\S+@\S+|(?:\+?1[ .-]?)?\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4}\b/gi
 const clean=(value,n=700)=>String(value||'').replace(contact,'[removed]').trim().slice(0,n)
-const locationField=/\b(?:where (?:do you|are you|is your) (?:currently )?(?:live|living|based|located|residing|reside|home)|(?:home|current|residential|mailing|your) (?:city|town|state|location|country|residence|address)|city of residence)\b/i
+// Treat geography fields as personal even when the form omits its privacy flag.
+// "State" also describes business processes, so require a location cue for it.
+const locationField=/\b(?:city|town|location|country|residence|province|postcode|where (?:do you|are you|is your) (?:currently )?(?:live|living|based|located|residing|reside|home)|(?:home|current|residential|mailing|your) address|(?:what|which|your|home|current) (?:state|region)\b(?! of\b)|(?:you|currently) (?:live in|reside in|based in|located in))\b/i
 const personalField=/\b(?:(?:street|mailing|residential|home|postal|email|e-mail|current) address|address line|zip(?: code)?|postal code|phone|telephone|mobile number|work(?:ing)? permit|work entitlement|right to work|permission to work|(?:annual|expected|desired|target|current|yearly) earnings|income expectations|first name|last name|full name|date of birth)\b|^(?:address|email|city|state|country|earnings)\b/i
 const sensitive=/\b(?:salary|pay|compensation|visa|sponsor\w*|eligib\w*|authoriz\w*|immigration|citizen\w*|relocat\w*|criminal|conviction|relative|family member|start date|availability|how many years|years of experience|referr\w*|disclos\w*|previously employed|age|government id|notice period|clearance|willing to)\b/i
 export function reviewMode(q){
