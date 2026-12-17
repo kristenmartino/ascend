@@ -29,18 +29,43 @@ const results=[
   /\b(?:save[ds]?|saving|savings)\b/i
 ]
 
+const clauses=text=>normalize(text).split(/(?<=;)|(?<=[.!?])\s+|,\s+|\s+(?:and|while|but|then|whereas)\s+/)
+
+// In a mixed-role bullet, "led reporting" cannot substantiate "led testing".
+// Carry a shared verb across a list, but reset at a new role or sentence.
+function ownedActivities(text){
+  const activities=new Set()
+  let leading=false
+  for(const clause of clauses(text)){
+    const role=clause.match(ownership)?.[0]
+    if(contribution.test(clause))leading=false
+    else if(role)leading=true
+    if(leading){
+      const action=role?clause.slice(clause.indexOf(role)+role.length):clause
+      const activity=words(action).trim().replace(/^(?:the|a|an) /,'')
+      if(activity)activities.add(activity)
+    }
+    if(/[;.!?]$/.test(clause))leading=false
+  }
+  return activities
+}
+
 // Bind amounts to the surrounding metric rather than treating all the numbers
 // in a bullet as interchangeable. Handle both "costs by 10%" and "10% of costs".
 function metrics(text){
   const pairs=[]
   let result=-1
-  for(const clause of normalize(text).split(/(?<=;)|(?<=[.!?])\s+|,\s+|\s+(?:and|while|but|then|whereas)\s+/)){
+  for(const clause of clauses(text)){
     // A shared verb can apply to multiple outcomes within one sentence.
     const verb=results.findIndex(pattern=>pattern.test(clause))
     if(verb!==-1)result=verb
     const frequency=clause.match(/\b(?:hourly|daily|weekly|monthly|quarterly|annually|yearly|(?:per|each|every) (?:hour|day|week|month|quarter|year))\b/g)?.join(' ')
     const measures=[...clause.matchAll(measure)]
-    for(const match of [...clause.matchAll(quantity),...clause.matchAll(spelledCount)]){
+    const amounts=[...clause.matchAll(quantity),...clause.matchAll(spelledCount)]
+    if(!amounts.length&&result!==-1){
+      for(const [subject] of measures)pairs.push({subject,result})
+    }
+    for(const match of amounts){
       const prior=measures.findLast(m=>m.index<match.index)
       const subject=prior||measures[0]
       const prefix=clause.slice(0,match.index)
@@ -61,7 +86,7 @@ export function claimIssue(part,draft,job,profile){
   const proposed=metrics(draft)
   for(const {amount,subject,limit,relation,frequency,result} of proposed){
     const index=original.findIndex(item=>item.amount===amount&&item.limit===limit&&item.subject===subject&&item.relation===relation&&item.frequency===frequency&&item.result===result)
-    if(index<0)issues.add('number or metric “'+amount+'”')
+    if(index<0)issues.add('number or metric “'+(amount??subject)+'”')
     else original.splice(index,1)
   }
   function check(label,pattern){
@@ -91,6 +116,12 @@ export function claimIssue(part,draft,job,profile){
   if(contribution.test(part.text)&&!contribution.test(draft)&&
     (draft.match(ownership)||/\b(?:used|using|implemented|built)\b/i.test(draft)||results.some(pattern=>pattern.test(draft))))
     issues.add('a change from supporting work to claiming the result')
+  if(contribution.test(part.text)&&draft.match(ownership)){
+    const owned=ownedActivities(part.text)
+    for(const activity of ownedActivities(draft)){
+      if(!owned.has(activity))issues.add('a change in responsibility for “'+activity+'”')
+    }
+  }
   check('tool',technology)
   check('credential',credential)
   check('ownership',ownership)

@@ -620,3 +620,21 @@ test('Core #91 keeps direction tied to each metric and flags expanded responsibi
   assert.equal(claimIssue({text:'Reduced costs by 10% and errors by 30%.'},'Cut errors by 30% and reduced costs by 10%.'),'')
   assert.equal(claimIssue({text:'Observed the team using Tableau.'},'Shadowed the team using Tableau.'),'')
 })
+
+test('#46 checks unnumbered outcomes and responsibility per activity in both editors',()=>{
+  for(const [before,after] of [
+    ['Reduced costs and increased sales.','Increased costs and reduced sales.'],
+    ['Costs rose while sales fell.','Sales rose while costs fell.'],
+    ['Assisted with testing and led reporting.','Led testing and assisted with reporting.'],
+    ['Led client reporting and supported client testing.','Supported client reporting and led client testing.'],
+    ['Assisted with testing and reporting.','Led testing and assisted with reporting.']
+  ]){
+    const job={...claimJob,resume:claimJob.resume.replace('Tested invoices.',before)}
+    const rows=documents(job),part=rows.find(r=>r.section==='experience'),draft='• '+after
+    assert.throws(()=>revise(job.resume,part,draft),/Check evidence/,after)
+    assert.throws(()=>stageChanges(job,rows,[{id:part.id,after:draft}]),/Check evidence/,after)
+  }
+  assert.equal(claimIssue({text:'Reduced costs and increased sales.'},'Boosted sales and cut costs.'),'')
+  assert.equal(claimIssue({text:'Assisted with testing and led reporting.'},'Led reporting and supported testing.'),'')
+  assert.equal(claimIssue({text:'Reduced costs and errors.'},'Cut errors and reduced costs.'),'')
+})
