@@ -552,3 +552,25 @@ test('questionable AI edits stay correctable without staging a partial batch or 
   assert(claimJob.resume.endsWith('Tested invoices.'))
   assert.throws(()=>stageChanges({...claimJob,resume:'changed'},rows,changes),/changed/)
 })
+
+test('binds quantities to outcomes and keeps contribution limits in both document editors',()=>{
+  const original='Reduced errors by 40% and costs by 10%.'
+  for(const [before,after] of [
+    [original,'Cut costs by 40% and errors by 10%.'],
+    [original,'Reduced costs by 40%.'],
+    ['Reviewed $2M in sales.','Generated $2M in sales.'],
+    ['Monitored errors.','Reduced errors.'],
+    ['Assisted a team that led testing.','Led testing.'],
+    ['Helped reduce costs by 15%.','Reduced costs by 15%.'],
+    ['Cut costs by up to 25%.','Cut costs by 25%.']
+  ]){
+    const role={...claimJob,coverLetter:before},rows=documents(role),line=rows.at(-1)
+    assert.throws(()=>revise(before,line,after),/Check evidence/,after)
+    assert.throws(()=>stageChanges(role,rows,[{id:line.id,after}]),/Check evidence/,after)
+  }
+  for(const [before,after] of [[original,'Cut costs by 10% and errors by 40%.'],
+    [original,'Cut errors by 40%.'],['Reviewed $2M in sales.','Analyzed $2M in sales.'],
+    ['Helped reduce costs by 15%.','Assisted in cutting costs by 15%.'],
+    ['Cut costs by up to 25%.','Reduced costs by up to 25%.']])
+    assert.equal(claimIssue({text:before},after),'',after)
+})

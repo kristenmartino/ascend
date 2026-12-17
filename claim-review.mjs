@@ -20,13 +20,40 @@ function supported(part,draft,job,profile){
   })
 }
 
+const contribution=/\b(?:help(?:ed|ing)?|assist(?:ed|ing)?|support(?:ed|ing)?|contribut(?:e|ed|ing)|collaborated|participated|partnered)\b/i
+const results=[
+  /\b(?:increase[ds]?|increasing|grew|boost(?:ed|ing)?|raise[ds]?|growth)\b/i,
+  /\b(?:cut|cutting|reduce[ds]?|reduction|reducing|lowered|decreased|decrease)\b/i,
+  /\b(?:generate[ds]?|generating|brought in|secured|won)\b/i,
+  /\b(?:save[ds]?|saving|savings)\b/i
+]
+
+// Bind amounts to the surrounding metric rather than treating all the numbers
+// in a bullet as interchangeable. Handle both "costs by 10%" and "10% of costs".
+function metrics(text){
+  const pairs=[]
+  for(const clause of normalize(text).split(/;|[.!?]\s+|,\s+|\s+(?:and|while|but)\s+/)){
+    const measures=[...clause.matchAll(measure)]
+    for(const match of clause.matchAll(quantity)){
+      const prior=measures.findLast(m=>m.index<match.index)
+      const subject=prior||measures[0]
+      const limit=clause.slice(0,match.index).match(/\b(up to|at most|at least|nearly|about|around|approximately|over|more than|less than)\s*$|~\s*$/)?.[0].trim()
+      pairs.push({amount:match[0],subject:subject?.[0].replace(/s$/,''),limit})
+    }
+  }
+  return pairs
+}
+
 export function claimIssue(part,draft,job,profile){
   if(!draft||!part?.text)return ''
   const before=words(part.text),issues=new Set()
   const seen=new Set()
-  const amounts=new Set((part.text.match(quantity)||[]).map(normalize))
-  for(const amount of draft.match(quantity)||[]){
-    if(!amounts.has(normalize(amount)))issues.add('number or metric “'+amount+'”')
+  const original=metrics(part.text)
+  const proposed=metrics(draft)
+  for(const {amount,subject,limit} of proposed){
+    const index=original.findIndex(item=>item.amount===amount&&item.limit===limit&&item.subject===subject)
+    if(index<0)issues.add('number or metric “'+amount+'”')
+    else original.splice(index,1)
   }
   function check(label,pattern){
     for(const match of draft.matchAll(pattern)){
@@ -38,12 +65,11 @@ export function claimIssue(part,draft,job,profile){
   }
   if(/\b(?:never|not|without|no)\b/i.test(part.text)&&!/\b(?:never|not|without|no)\b/i.test(draft))
     issues.add('a removed qualification or denial')
-  if(amounts.size&&draft.match(quantity)){
-    check('metric',measure)
-    for(const direction of [/\b(?:increased|grew|boosted|raised)\b/i,/\b(?:cut|reduced|lowered|decreased)\b/i]){
-      if(direction.test(draft)&&!direction.test(part.text))issues.add('a changed result')
-    }
-  }
+  if(proposed.length)check('metric',measure)
+  if(results.some(pattern=>pattern.test(draft)&&!pattern.test(part.text)))issues.add('a changed result')
+  if(contribution.test(part.text)&&!contribution.test(draft)&&
+    (draft.match(ownership)||results.some(pattern=>pattern.test(draft))))
+    issues.add('a change from supporting work to claiming the result')
   check('tool',technology)
   check('credential',credential)
   check('ownership',ownership)
