@@ -3,9 +3,10 @@
 const normalize=text=>String(text??'').normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim()
 const sentence=text=>normalize(text).replace(/^[•▪◦*-]\s*/,'').replace(/[.!]$/,'')
 const quantity=/(?:[$£€]\s*)?\d+(?:,\d{3})*(?:\.\d+)?(?:\s*(?:%|percent\b|[kmbx]\b|million\b|billion\b|thousand\b))?\+?|\b(?:doubled|tripled|halved|twice|half|percent|fold)\b/gi
-const technology=/\b(?:power bi|power query|salesforce(?: cpq)?|tableau|python|sql|excel|looker|dbt|snowflake|aws|azure|gcp|jira|netsuite|databricks|spark|pandas|java(?:script)?|react|stripe|figma|sap|kubernetes|docker|alteryx|github|chatgpt|claude|copilot|oracle|mongodb|rust|scala|airflow|qlik|r studio|bigquery|hadoop|mysql|postgresql|kafka|redis)\b/gi
+const spelledCount=/\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion)(?:[- ](?:one|two|three|four|five|six|seven|eight|nine))?(?=\s+(?:years?|months?|weeks?|days?|hours?|customers?|accounts?|invoices?|people|employees|projects?|reports?|transactions?|percent)\b)/g
+const technology=/\b(?:r|power bi|power query|salesforce(?: cpq)?|tableau|python|sql|excel|looker|dbt|snowflake|aws|azure|gcp|jira|netsuite|databricks|spark|pandas|java(?:script)?|react|stripe|figma|sap|kubernetes|docker|alteryx|github|chatgpt|claude|copilot|oracle|mongodb|rust|scala|airflow|qlik|r studio|bigquery|hadoop|mysql|postgresql|kafka|redis)\b/gi
 const credential=/\b(?:certifi(?:ed|cates?|cations?)|licensed|degrees?|bachelor['’]?s?|master['’]?s?|doctorate|ph\.?d|mba|pmp|pspo|cpa|scrum master|six sigma|accredited)\b/gi
-const ownership=/\b(?:led|managed|owned|directed|spearheaded|oversaw|headed|founded|solely|independently)\b/gi
+const ownership=/\b(?:led|lead|leader|managed|owned|directed|spearheaded|oversaw|headed|founded|solely|independently)\b/gi
 const measure=/\b(?:costs?|revenue|sales|errors?|defects?|savings|profits?|margin|churn|retention|accuracy|latency|time|hours?|days?|weeks?|months?|years?|customers?|users?|accounts?|transactions?|invoices?|people|employees|reports?|projects?)\b/gi
 const names=/\b(?:[A-Z]{2,}[A-Za-z0-9]*|[A-Z][a-z]+[A-Z]\w*|(?<=\w )[A-Z][a-z]+)\b/g
 const employer=/\b(?:at|employed by|worked for|joined|hired by|working for)\s+([A-Z][\w&.-]*)/g
@@ -33,12 +34,15 @@ const results=[
 function metrics(text){
   const pairs=[]
   for(const clause of normalize(text).split(/;|[.!?]\s+|,\s+|\s+(?:and|while|but)\s+/)){
+    const frequency=clause.match(/\b(?:hourly|daily|weekly|monthly|quarterly|annually|yearly|(?:per|each|every) (?:hour|day|week|month|quarter|year))\b/g)?.join(' ')
     const measures=[...clause.matchAll(measure)]
-    for(const match of clause.matchAll(quantity)){
+    for(const match of [...clause.matchAll(quantity),...clause.matchAll(spelledCount)]){
       const prior=measures.findLast(m=>m.index<match.index)
       const subject=prior||measures[0]
-      const limit=clause.slice(0,match.index).match(/\b(up to|at most|at least|nearly|about|around|approximately|over|more than|less than)\s*$|~\s*$/)?.[0].trim()
-      pairs.push({amount:match[0],subject:subject?.[0].replace(/s$/,''),limit})
+      const prefix=clause.slice(0,match.index)
+      const limit=prefix.match(/\b(?:up to|at most|at least|nearly|about|around|approximately|over|more than|less than)\s*$|~\s*$/)?.[0]||''
+      const relation=prefix.slice(0,prefix.length-limit.length).trim().match(/\b(?:by|to|from|at)$/)?.[0]
+      pairs.push({amount:match[0],subject:subject?.[0],limit,relation,frequency})
     }
   }
   return pairs
@@ -50,8 +54,8 @@ export function claimIssue(part,draft,job,profile){
   const seen=new Set()
   const original=metrics(part.text)
   const proposed=metrics(draft)
-  for(const {amount,subject,limit} of proposed){
-    const index=original.findIndex(item=>item.amount===amount&&item.limit===limit&&item.subject===subject)
+  for(const {amount,subject,limit,relation,frequency} of proposed){
+    const index=original.findIndex(item=>item.amount===amount&&item.limit===limit&&item.subject===subject&&item.relation===relation&&item.frequency===frequency)
     if(index<0)issues.add('number or metric “'+amount+'”')
     else original.splice(index,1)
   }
@@ -63,8 +67,11 @@ export function claimIssue(part,draft,job,profile){
       for(const word of normalize(term).split(' '))seen.add(word)
     }
   }
-  if(/\b(?:never|not|without|no)\b/i.test(part.text)&&!/\b(?:never|not|without|no)\b/i.test(draft))
-    issues.add('a removed qualification or denial')
+  // A denial in a different clause cannot substantiate a positive claim.
+  const denial=/\b(?:never|not|without|no|cannot|lacked|lack of|[a-z]+n['’]t)\b[^.,;!?]*/g
+  for(const [phrase] of normalize(part.text).matchAll(denial)){
+    if(!words(draft).includes(words(phrase)))issues.add('a removed qualification or denial')
+  }
   if(proposed.length)check('metric',measure)
   if(results.some(pattern=>pattern.test(draft)&&!pattern.test(part.text)))issues.add('a changed result')
   if(contribution.test(part.text)&&!contribution.test(draft)&&

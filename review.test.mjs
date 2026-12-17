@@ -574,3 +574,29 @@ test('binds quantities to outcomes and keeps contribution limits in both documen
     ['Cut costs by up to 25%.','Reduced costs by up to 25%.']])
     assert.equal(claimIssue({text:before},after),'',after)
 })
+
+test('Core #91 claim probes require specific unrestricted evidence in both editors',()=>{
+  for(const [before,after] of [
+    ['Reduced errors by 10% and costs by 30%.','Reduced errors by 30% and costs by 10%.'],
+    ['Reduced errors by 40%.','Reduced errors to 40%.'],
+    ['Reviewed 20 invoices.','Reviewed 20 invoices and processed 20 invoices.'],
+    ['Did not use Tableau.','Used Tableau without help.'],
+    ['Reviewed 20 invoices.','Reviewed 20 invoices monthly.'],
+    ['Used Excel.','Used Excel and R.'],
+    ['Tested invoices.','Tested invoices for ten years.'],
+    ['Supported the team lead.','Was the team lead.']
+  ]){
+    const job={...claimJob,resume:claimJob.resume.replace('Tested invoices.',before)}
+    const rows=documents(job),part=rows.find(x=>x.section==='experience')
+    const draft='• '+after,edits=[{id:part.id,after:draft}]
+    const profile={contact:'ALEX EXAMPLE',items:[{job:'n',text:after}],jobs:[{id:'n',name:'Northwind'}]}
+    for(const evidence of [undefined,{...profile,items:[{...profile.items[0],limits:['Training only']}]}]){
+      assert.throws(()=>revise(job.resume,part,draft,null,job,evidence),/Check evidence/,after)
+      assert.throws(()=>stageChanges(job,rows,[{id:rows.at(-1).id,after:'I tested invoices.'},...edits],evidence),/Check evidence/,after)
+    }
+    assert.equal(revise(job.resume,part,draft,null,job,profile),stageChanges(job,rows,edits,profile).resume)
+  }
+  assert.equal(claimIssue({text:'Reviewed 20 invoices.'},'Checked 20 invoices.'),'')
+  assert.equal(claimIssue({text:'Did not use Tableau.'},'I did not use Tableau.'),'')
+  assert.equal(claimIssue({text:'Used R and Excel.'},'Used Excel and R.'),'')
+})
