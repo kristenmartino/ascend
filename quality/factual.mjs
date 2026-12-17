@@ -10,12 +10,22 @@ const ownership=/\b(?:approved|deployed|owned|implemented|led|managed|commanded|
 const action=/\b(?:achieved|automated|built|created|delivered|designed|developed|drove|earned|established|grew|improved|increased|introduced|maintained|measured|raised|ran|recovered|reduced|released|saved|secured|sold|trained|used|won|wrote|generated|cut|doubled|tripled)\b/i
 const pastStatement=/\b(?:I|we) (?!would\b|could\b|might\b|want\b|hope\b|am interested\b|look forward\b)\w+|\b(?:I|we)'ve\b|\b(?:my|our) (?:project|work|experience|role|team|contribution|responsibility|results?)\b/i
 const boundary=/^I (?:(?:cannot|can't|couldn't|could not) (?:claim|confirm|verify|trace|attribute|substantiate|quantify|establish|document)|have no (?:documented experience|verified experience|evidence|record|basis))\s+(.+)/i
+// A missing qualification may cover several duties. Match only a closed
+// list of noun phrases. No free-form object, actor, verb or relative clause.
+function responsibilityGap(tail){
+  const match=/^responsibility for ([a-z ]+)\.$/.exec(tail)
+  if(!match)return false
+  const duties=match[1].split(/ (?:or|and) /)
+  return duties.length<=3&&duties.every(duty=>
+    /^(?:a |an |the )?(?:(?:department|project|program|team|annual|operating) )?(?:budget|schedule|hiring|staffing|payroll|approvals)$/.test(duty)||
+    /^(?:(?:staff|writer|employee|team) supervision|(?:publication|release|budget|contract|policy) approval)$/.test(duty))
+}
 function limitation(line,employers,sources=[]){
   const tail=boundary.exec(line)?.[1]
   // A limit on what can be verified does not support a second action,
   // an employer attribution or a subordinate clause about the applicant.
   if(tail&&!employers.length&&referencedGap(tail,sources))return true
-  if(tail&&!employers.length&&/^responsibility for (?:a |an |the )?(?:(?:department|project|program|team|annual|operating) )?(?:budget|schedule|hiring|staffing|payroll|approvals)\.$/.test(tail))return true
+  if(tail&&!employers.length&&responsibilityGap(tail))return true
   if(!tail||employers.length||/[,()\[\]{}]|\b(?:at|for|through|where|from|as|personally|having|with whom|by|including|following|of \w+ing|founder|cofounder|owner|director|manager|chief|president|head of)\b/i.test(tail))return false
   if(/\band\b/i.test(tail)&&nounList(tail))return true
   if(/[\d%$;:!?]|\b(?:but|however|yet|although|though|instead|despite|only|while|because|after|before|then|until|since|also|except|whereas|which|who|when|that I|that we|we|our|my|and|did|do|have|was|am|is|now|still|not|never)\b/i.test(tail))return false

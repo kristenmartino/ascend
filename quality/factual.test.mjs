@@ -161,3 +161,16 @@ test('an unknown schedule or follow-up refers only to documented groups and task
     'I cannot verify whether students did the exercise after I managed the team.'])
     assert.deepEqual(run(s).issues,[1])
 })
+
+test('uncertainty about multiple responsibilities is bounded to complete noun phrases',()=>{
+  const run=text=>check('Edited manuals.',[],text)
+  for(const duties of ['writer supervision or publication approval','staff supervision and budget approval','hiring or payroll'])
+    assert.deepEqual(run('I cannot verify responsibility for '+duties+'.'),{issues:[],limitations:[1]})
+  for(const tail of ['writer supervision or publication approval at Fictional Works.',
+    'writer supervision and I approved releases.', 'staff supervision or hiring 20 developers.',
+    'payroll and staffing after I led a team.', 'staff supervision and approving releases.',
+    'staff supervision, but I approved releases.', 'publication approval or ownership of the company.'])
+    assert.deepEqual(run('I cannot verify responsibility for '+tail).issues,[1],tail)
+  assert.deepEqual(run('I cannot verify responsibility for hiring or payroll. I approved releases.').issues,[2])
+  assert.deepEqual(run('I never had responsibility for writer supervision or publication approval.').issues,[1])
+})
