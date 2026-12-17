@@ -150,13 +150,13 @@ export function Suggestions({day,data,date,today:current,now,timestamp,history,b
       {!weekend(date)&&<div className={s.settings}>
         <label>Weekday application reviews
           <select value={goals.volume} onChange={e=>fix('volume',e.target.value)}>
-            <option value="minimum">Pace toward the minimum ({data.goal.min})</option>
-            <option value="target">Pace toward the target ({data.goal.max})</option>
-            <option value="capacity">Use available time, even beyond the target</option>
+            <option value="minimum">Weekly minimum ({data.goal.min})</option>
+            <option value="target">Weekly target ({data.goal.max})</option>
+            <option value="capacity">Use available time</option>
           </select>
         </label>
         <p>Remaining pace today · {report.floor} for the minimum · {report.stretch} for the target.
-          Extra reviews use open time after other goals and your buffer. This choice carries forward when saved.
+          {report.capacity?'Reviews can continue beyond the weekly target while protecting other goals and your buffer. ':''}This choice carries forward when saved.
           Reviews never submit applications.</p>
       </div>}
       <div className={s.options}>

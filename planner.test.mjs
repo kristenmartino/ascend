@@ -629,3 +629,21 @@ test('short review can fit after twelve oversized suggestions',()=>{
   assert.equal(reviewCount(report),2)
   assert.equal(report.deferred.length,12)
 })
+
+test('private volume choice survives reload and rejects another owner’s plan',async()=>{
+  const db=new Map(),date='2026-12-14'
+  function call(id,mode,wrong=false){
+   return remoteDay({base:'https://fixture.invalid',key:'fixture'},{user:{id},access_token:'fixture'},date,mode?{expected:0,data:{...createDay(false),adaptive:{date,goals:{...defaults,volume:mode}}}}:null,async(url,o)=>{
+   if(o.method==='POST'){
+   const row=JSON.parse(o.body);assert(!('owner_id' in row))
+   db.set(id,{...row,owner_id:id,revision:1})
+   }else assert.equal(new URL(url).searchParams.get('owner_id'),'eq.'+id)
+   return Response.json([db.get(wrong?'first':id)].filter(Boolean))
+   })
+  }
+  await call('first','capacity')
+  assert.equal(await call('second'),null)
+  await call('second','target')
+  for(const [id,mode] of [['first','capacity'],['second','target']])assert.equal(preferences((await call(id)).data,[],date).volume,mode)
+  await assert.rejects(call('second',null,true),/verify planner access/)
+})
