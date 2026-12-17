@@ -62,3 +62,23 @@ test('asking for tips never stages a rewrite',async()=>{
   assert.deepEqual((await chat({...advice,request:'Any tips to improve my resume?'})).changes,[])
   assert.equal(intent('Please improve my resume'),'edit')
 })
+
+test('salary advice uses both documents even after a verified posting lookup',async()=>{
+  const lookup=await chat(opts)
+  for(const request of ['Does my experience justify asking for a higher salary?',
+    'Is the salary competitive?', 'How can I negotiate compensation?', 'What is the salary and am I a fit?',
+    'Is this pay fair for my background?', 'Should I mention wages in my letter?']){
+    const out=await chat({...advice,turns:[lookup],request,model:{create:async()=>({destroy(){},prompt:async body=>{
+      const {current}=JSON.parse(body)
+      assert(current.some(x=>x.id.startsWith('R')))
+      assert(current.some(x=>x.id.startsWith('L')))
+      return '{"feedback":"Discuss scope."}'
+    }})}})
+    assert.equal(out.feedback,'Discuss scope.',request)
+    assert.deepEqual(out.changes,[])
+  }
+  for(const request of ['Salary?', 'What’s the posted salary range?', 'How much does this position pay?',
+    'Does the posting include a salary range?', 'Show me the base pay for this role.']){
+    assert(asksPay(request),request)
+  }
+})

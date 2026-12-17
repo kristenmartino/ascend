@@ -103,10 +103,20 @@ async function digest(model,context,source,signal,progress){
   return notes.join('\n')
 }
 // A factual pay lookup must not depend on model availability or context size.
+// Only a complete factual request may skip whole-application discussion.
+const employer='(?:(?:the|this) )?(?:posting|job(?: posting| description)?|role|listing|ad|position|employer|company)'
+const payTerm='(?:(?:the|a|any) )?(?:(?:listed|posted|stated|annual|base|total|starting|hourly) )*(?:salary|salaries|pay|compensation|wages?|base rate|hourly rate|remuneration)(?: range| band| rate)?'
+const payFact=[
+  '(?:(?:what is|how much is|show me|tell me|find|check) )?'+payTerm+'(?: (?:for|in|on) '+employer+'| (?:listed|posted|stated))?',
+  '(?:what|how much) does '+employer+' pay',
+  '(?:what does|does) '+employer+' (?:say about|list|offer|state|specify|mention|show|include|provide)(?: for)? '+payTerm,
+  '(?:is there|is) '+payTerm+'(?: (?:listed|posted|stated|specified))?(?: (?:for|in|on) '+employer+')?'
+].map(pattern=>new RegExp('^'+pattern+'$','i'))
 export function asksPay(request,turns=[]){
-  const current=request.replace(/\bpay (attention|close attention|off|down|for)\b/gi,'')
-  if(intent(current)!=='discuss')return false
-  return lookupKind({request:current.trim(),target:turns.at(-1)?.payLookup?'salary':''})==='pay'
+  const current=request.trim().replace(/\s+/g,' ').replace(/^what['’]s /i,'what is ').replace(/[?.!]+$/,'').trim()
+  if(payFact.some(pattern=>pattern.test(current)))return true
+  return !!turns.at(-1)?.payLookup&&lookupKind({request:current,target:'salary'})==='pay'&&
+    !lookupKind({request:current,target:''})
 }
 export function intent(request){
   const action=request.replace(/\b(?:do not|don['’]t|never)\s+(?:mention|include|add|claim|invent|use|reference|imply|introduce)\b(?!\s+(?:any\s+)?(?:edits?|changes?|revisions?))/gi,'')
