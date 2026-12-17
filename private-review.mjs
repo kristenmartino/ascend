@@ -43,7 +43,9 @@ export async function privateReview({config,auth,snapshot,scan,latest,active,req
   const args=[{...config,owner,screenRevision},auth,binding]
   let row=await readReview(...args,scoped)
   requireCurrent(active())
-  const seal=async (revision,answers,files)=>hash([owner,binding,revision,answers,files])
+  // Keep saved answers available across unrelated shared edits. Reconfirm the
+  // personal marker after any shared revision, including on a fresh sign-in.
+  const seal=async (revision,answers,files)=>hash(['review-v2',owner,binding,screenRevision,revision,answers,files])
   if(action!=='read'){
     requireCurrent(['save','confirm','approve'].includes(action)&&change?.digest===report.digest&&
       change.revision===row.revision&&validDraft(job,report,change.answers,action!=='save'))
