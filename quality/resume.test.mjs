@@ -23,14 +23,14 @@ test('the preferred reviewed example leads once, with relevant skills and no bor
   assert.equal(JSON.stringify(ctx),before)
 })
 
-test('an older lead appears with its own employer and preserves the dated job order',()=>{
+test('an older lead keeps its entire dated role together without repeating the employer',()=>{
   const ctx=prepare({profile:sampleProfile,job})
   const text=verifiedResume(ctx,['launch','report','mapping'])
-  const [top,timeline]=text.split('\n\nEXPERIENCE\n\n')
-  assert.ok(top.includes('Example Logistics\n• '+source('launch')))
-  assert.deepEqual(bullets(text),['launch','report','mapping'].map(source))
+  const [top,timeline]=text.split('\n\nADDITIONAL EXPERIENCE\n\n')
+  assert.ok(top.includes('Example Logistics\nImplementation Analyst  |  09/2020 – 04/2023\n• '+source('launch')+'\n• '+source('mapping')))
+  assert.equal(text.split('Example Logistics').length,2)
+  assert.deepEqual(bullets(text),['launch','mapping','report'].map(source))
   assert.equal(timeline.split('\n\n')[0],'Example Retail\nReporting Analyst  |  05/2023 – Present\n• '+source('report'))
-  assert.equal(timeline.split('\n\n')[1],'Example Logistics\nImplementation Analyst  |  09/2020 – 04/2023\n• '+source('mapping'))
 })
 
 test('an omitted preference never expands evidence, skills, or employment history',()=>{
@@ -54,7 +54,8 @@ test('an independent lead appears once with complete scope and portfolio-only sk
   assert.ok(top.includes('Independent project — '+example.text))
   assert.equal(text.split(example.text).length,2)
   assert.match(top,/SKILLS\nPower BI\nPortfolio projects — SQL$/)
-  assert.ok(timeline.includes('Independent projects\nResearch portfolio  |  05/2025 – Present'))
+  assert.ok(top.includes('Independent projects\nResearch portfolio  |  05/2025 – Present'))
+  assert.doesNotMatch(timeline,/Independent projects/)
   assert.deepEqual(bullets(timeline),[source('report')])
 })
 

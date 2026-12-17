@@ -26,19 +26,21 @@ export function verifiedResume(ctx,ids){
   const jobs=profile.jobs.filter(j=>selected.some(i=>i.job===j.id))
   const sections=[profile.contact,plan.family.name.toUpperCase()]
   const {opening}=leadFamily(plan.family,lead)
-  // A lead from a different role would otherwise be buried. Feature it
-  // once, with attribution, and retain its dated role in the timeline.
-  const featured=opening||jobs[0].id!==lead.job
-  if(opening)sections.push(opening)
-  else if(featured)sections.push(jobs.find(j=>j.id===lead.job).name+'\n• '+lead.text)
+  // Feature the complete role, including dates, rather than repeating
+  // an employer or leaving a dated entry without any work beneath it.
+  const featured=jobs.find(j=>j.id===lead.job)
+  const entry=(job,intro)=>{
+    const rows=selected.filter(i=>i.job===job.id&&!(intro&&i===lead))
+    return [job.name,job.title+'  |  '+datePart(job.start)+' – '+datePart(job.end),
+      ...(intro?[intro]:[]),...rows.map(i=>'• '+i.text)].join('\n')
+  }
+  if(opening)sections.push(entry(featured,opening))
   const skills=skillLines(ctx,selected)
   if(skills.length)sections.push('SKILLS\n'+skills.join('\n'))
-  sections.push('EXPERIENCE')
-  for(const job of jobs){
-    const rows=selected.filter(i=>i.job===job.id&&!(featured&&i===lead))
-    sections.push([job.name,job.title+'  |  '+datePart(job.start)+' – '+datePart(job.end),
-      ...rows.map(i=>'• '+i.text)].join('\n'))
-  }
+  const older=!opening&&jobs[0]!==featured
+  if(older)sections.push('RELEVANT EXPERIENCE',entry(featured))
+  const remaining=jobs.filter(j=>j!==featured||(!opening&&!older))
+  if(remaining.length)sections.push(older?'ADDITIONAL EXPERIENCE':'EXPERIENCE',...remaining.map(j=>entry(j)))
   const projects=plan.learning?.projects.filter(x=>x.selected)||[]
   if(projects.length)sections.push('SELECTED COURSE PROJECTS\n'+projects.map(x=>'• '+x.name+' — '+x.text).join('\n'))
   const education=profile.education.filter(line=>!plan.learning?.credentials.some(c=>c.label===line&&!c.selected))
