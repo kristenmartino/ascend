@@ -67,3 +67,13 @@ test('private scope and projection, duplicate conflicts, missing inputs',()=>{
   assert.equal(run([person('bad key')]).invalid,1)
   assert.doesNotMatch(JSON.stringify(run()),/private|Proof|notes|permission|ownerKey/)
 })
+test('contradictory C1 clearance, missing rows and expiring C3 grants',()=>{
+  const p=person('a','C1')
+  for(const state of ['declined','pending','revoked']){
+    p.permission.state=state
+    assert.equal(run([p],{purpose:'C1'}).candidates.length,0)
+  }
+  const r=run([null,person()])
+  assert.equal(r.invalid,1)
+  assert.deepEqual(r.candidates[0].warnings,['grant-expires-by-deadline'])
+})
