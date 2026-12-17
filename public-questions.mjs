@@ -1,7 +1,8 @@
 import {createHash} from 'node:crypto'
 import {publicPosting,fitsJob} from './posting.mjs'
 import {privateStep} from './screening.mjs'
-import {inspectDirect} from './employer-browser.mjs'
+import {menuInspection} from './greenhouse-review.mjs'
+import {launchBrowser,inspectDirect} from './employer-browser.mjs'
 
 const ordinary=new Map([['first_name','input_text'],['last_name','input_text'],['email','input_text'],['phone','input_text'],['resume','input_file'],['cover_letter','input_file']])
 const manual={reason:'questions'}
@@ -70,5 +71,10 @@ export async function privateInspection(target,job,request=fetch){
   if(!response.ok||!response.headers.get('content-type')?.includes('application/json'))return {reason:'unavailable'}
   const body=await response.text()
   if(body.length>2000000)return manual
-  return greenhouseQuestions(target,job,JSON.parse(body))
+  const record=JSON.parse(body)
+  const result=greenhouseQuestions(target,job,record)
+  if(result.reason==='questions'&&Array.isArray(record.compliance)&&record.compliance.length){
+    return menuInspection(target,job,record,greenhouseQuestions,launchBrowser)
+  }
+  return result
 }

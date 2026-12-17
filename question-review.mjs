@@ -34,6 +34,8 @@ export function formIssue(job,report){
        q.blocked||q.personal||privateStep(q.label)||!Array.isArray(q.choices)||
        (q.limit!=null&&(!Number.isInteger(q.limit)||q.limit<=0)))return manual
     keys.add(q.key)
+    if(report.reviewOnly===true&&q.usPhoneOnly===true&&q.key==='country'&&q.kind==='select-one'&&
+      q.choices.length===1&&/^United States\s*\+1$/.test(q.choices[0]))continue
     if(typed.has(q.kind)&&!q.choices.length)continue
     if(!choices.has(q.kind)||q.choices.length<2||q.choices.length>110||
       q.choices.some(v=>!literal(v)||v.length>400||privateStep(v))||new Set(q.choices.map(clean)).size!==q.choices.length)return manual
