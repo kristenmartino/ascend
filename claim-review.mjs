@@ -9,10 +9,13 @@ const credential=/\b(?:certifi(?:ed|cates?|cations?)|licensed|degrees?|bachelor[
 const ownership=/\b(?:ran|led|lead|leader|managed|owned|directed|spearheaded|oversaw|headed|founded|solely|independently)\b/gi
 const measure=/\b(?:costs?|revenue|sales|errors?|defects?|savings|profits?|margin|churn|retention|accuracy|latency|delays?|renewals?|waits?|backlogs?|returns?|orders?|requests?|tickets?|time|hours?|days?|weeks?|months?|years?|kilograms?|grams?|pounds?|kg|[kmg]bps|customers?|users?|accounts?|transactions?|invoices?|people|employees|reports?|projects?)\b/gi
 const academic=/\b(?:coursework|courses?|class(?:es)?|classroom|academic|capstone|university|college|school|student|seminars?|boot ?camps?|simulations?|training exercises?|practice labs?)\b/i
-const simulated=/\b(?:mock|sandbox|simulated|simulation|practice|role[- ]play(?:ing)?|rehearsals?|training (?:lab|environment|exercise)|lab exercise|test environment|hypothetical|imaginary|fictitious|fictional|demonstration only|(?:tabletop|training|emergency|safety|evacuation|fire|rescue|practice|disaster|disaster recovery|business continuity|response|recovery|failover|preparedness) (?:drills?|exercises?))\b/i
-const internalAudience=/\b(?:(?:internal|in-house|employee-only|staff-only) (?:reviewers?|teams?|staff|stakeholders?|users?|clients?|customers?|audiences?|testers?|colleagues?|employees?|panels?|previews?|presentations?|demos?|demonstrations?|briefings?)|(?:to|for|with) (?:our |the )?(?:staff|employees|colleagues) only)\b/i
+const simulated=/\b(?:mock|sandbox|simulated|simulation|practice|role[- ]play(?:ing)?|rehears(?:als?|e[ds]?|ing)|training (?:lab|environment|exercise)|lab exercise|test environment|hypothetical|imaginary|fictitious|fictional|demonstration only|(?:tabletop|training|emergency|safety|evacuation|fire|rescue|practice|disaster|disaster recovery|business continuity|response|recovery|failover|preparedness) (?:drills?|exercises?))\b/i
+// Practicing a profession is different from practicing a presentation.
+const practicedEvent=/\bpracti[cs](?:ed|ing) (?:[a-z-]+ ){0,4}(?:workshop|session|talk|speech|presentation|demo|demonstration|webinar|briefing|pitch|interview|scenario|drill|exercise|lesson)s?\b/i
+const isSimulation=text=>simulated.test(text)||practicedEvent.test(text)
+const internalAudience=/\b(?:(?:internal|in-house|employee-only|staff-only) (?:reviewers?|teams?|staff|stakeholders?|users?|clients?|customers?|audiences?|testers?|colleagues?|employees?|panels?|previews?|presentations?|demos?|demonstrations?|briefings?)|(?:to|for|with) (?:our |the )?(?:staff|employees|colleagues) only|(?:staff|employees|colleagues|coworkers) (?:in|from|of) (?:my|our|the) (?:[a-z-]+ ){0,3}(?:department|team|division|office|company))\b/i
 const staffOnly=/\b(?:only (?:(?:to|for|with) )?(?:our |the )?(?:[a-z-]+ ){0,2}(?:staff|employees|colleagues|team)|(?:staff|employees|colleagues) only)\b/i
-const externalAudience=/\b(?:(?:external|outside|paying|prospective|potential|enterprise|public) (?:users?|audiences?|reviewers?|stakeholders?|customers?|clients?|buyers?|participants?|retailers?|partners?|vendors?|distributors?|suppliers?)|(?<!internal )(?<!in-house )(?:clients?|customers?|buyers?)(?=$|[,.!?;]|\s+(?:at|on|in|and|during|for|from|with)\b)|the public)\b/i
+const externalAudience=/\b(?:(?:external|outside|paying|prospective|potential|enterprise|public) (?:[a-z-]+ )?(?:users?|subscribers?|audiences?|reviewers?|stakeholders?|customers?|clients?|buyers?|participants?|retailers?|partners?|vendors?|distributors?|suppliers?)|(?<!internal )(?<!in-house )(?:clients?|customers?|buyers?|subscribers?)(?=$|[,.!?;]|\s+(?:at|on|in|and|during|for|from|with)\b)|the public)\b/i
 const employment=/\b(?:paid|paying|salaried|on the job|at work|professional(?:ly)?|employ(?:ed|ment|er|ee)|client work|production|live (?:work|operations|incidents?|customers?))\b/i
 const automation=/\b(?:automat(?:e[ds]?|ing|ion))\b/i
 const names=/\b(?:[A-Z]{2,}[A-Za-z0-9]*|[A-Z][a-z]+[A-Z]\w*|(?<=\w )[A-Z][a-z]+)\b/g
@@ -205,6 +208,12 @@ function attribution(text,employers){
   }
   return actions
 }
+const pendingReview=/\b(?:for (?:[a-z'-]+ ){0,3}(?:review|approval|sign[- ]off|to approve)|pending (?:review|approval)|subject to (?:review|approval))\b/i
+function personalApproval({actor,verb,object}){
+  return (actor==='i'||actor==='we')&&(/^(?:approved|authori[sz]ed)$/.test(verb)||
+    (verb==='signed'&&/^off\b/.test(object))||
+    (/^(?:gave|granted)$/.test(verb)&&/^(?:final )?approval\b/.test(object)))
+}
 function checkAttribution(source,draft,profile,issues){
   // Fronted locations in the original can establish context even if no
   // profile is attached. Never learn a new employer from the proposed edit.
@@ -213,6 +222,9 @@ function checkAttribution(source,draft,profile,issues){
     .map(name=>words(name).trim()).filter(Boolean).sort((a,b)=>b.length-a.length)
   const original=attribution(source,employers)
   const proposed=attribution(draft,employers)
+  // Routing work to a reviewer does not confer approval authority.
+  if(pendingReview.test(source)&&!original.some(personalApproval)&&proposed.some(personalApproval))
+    issues.add('approval authority beyond preparation for review')
   for(const edit of proposed){
     const sameVerb=original.filter(a=>a.verb===edit.verb)
     const sameObject=edit.object?original.filter(a=>a.object===edit.object):[]
@@ -241,11 +253,19 @@ const observation=/\b(?:recorded|observed|tracked|documented|measured|monitored|
 const causation=/\b(?:caused|drove|achieved|brought about|led to|resulted in|contributed to|responsible for|enabled|produced|directly improved)\b/i
 const simulatedData=/\b(?:synthetic|mock|simulated|dummy|fictitious|test|sample) (?:[a-z-]+ ){0,2}(?:data|datasets?|records?|files?|orders?|accounts?|payments?|transactions?|entries|invoices?|tickets?)\b/i
 const liveData=/\b(?:live|actual|real|production) (?:[a-z-]+ ){0,2}(?:data|datasets?|records?|files?|orders?|accounts?|payments?|transactions?|entries|invoices?|tickets?)\b/i
-const jointWork=/\b(?:jointly|together|collaborat(?:ed|ively)|(?:with|alongside) (?:a |an |my |our |the )?(?:[a-z]+ ){0,2}(?:colleagues?|coworkers?|teammates?|partners?|peers?|team)|(?:colleague|coworker|teammate|partner|team) and i)\b/i
-const soloWork=/\b(?:alone|solo|solely|independently|single[- ]handedly|by myself|on my own|without (?:help|assistance))\b/i
+const jointWork=/\b(?:jointly|together|co[- ]?(?:author(?:s|ed|ing)?|wrote|created|designed|developed|led|produced|presented|founded)|collaborat(?:ed|ively)|(?:with|alongside) (?:a |an |my |our |the )?(?:[a-z]+ ){0,2}(?:colleagues?|coworkers?|teammates?|partners?|peers?|team)|(?:colleague|coworker|teammate|partner|team) and i)\b/i
+const soloWork=/\b(?:alone|solo|solely|(?:sole|only) (?:author|writer|creator|designer|contributor|developer|founder|presenter)|independently|single[- ]handedly|by myself|on my own|without (?:help|assistance))\b/i
 const forecast=/\b(?:projected|estimated|forecast(?:ed|ing|s)?|predicted|anticipated|expected|projections?|estimates?)\b/i
 const realized=/\b(?:realized|realised|achieved|delivered|generated|secured|saved|actual|resulted in)\b/i
+const writtenOnly=/\b(?:(?:only|exclusively|solely) (?:in writing|(?:via|by|through) e-?mail)|(?:in writing|(?:via|by|through) e-?mail|written (?:responses|communication)) (?:only|exclusively|solely)|e-?mail[- ]only)\b/i
+const spoken=/\b(?:(?:by|over|on|via) (?:the )?(?:tele)?phone|phone calls?|in person|verbally|orally|on (?:the )?calls?|video calls?)\b/i
+const examPrep=/\b(?:(?:prepar(?:e[ds]?|ing)|study(?:ing)?|studied|training) for (?:[\w-]+ ){0,5}(?:exam(?:ination)?|certification|credential|licen[cs]e)|exam prep(?:aration)?)\b/i
+const attained=/\b(?:(?:hold|held|earned|obtained|received|awarded|gained) (?:[\w-]+ ){0,5}(?:credential|licen[cs]e|certification|certificate)|certified|licensed|credentialed|passed (?:[\w-]+ ){0,5}exam(?:ination)?)\b/i
 function checkScope(source,draft,issues){
+  if(writtenOnly.test(source)&&!spoken.test(source)&&spoken.test(draft))
+    issues.add('a spoken channel beyond written communication')
+  if(examPrep.test(source)&&!attained.test(source)&&attained.test(draft))
+    issues.add('a credential claimed during exam preparation')
   if(simulatedData.test(source)&&(!simulatedData.test(draft)||(!liveData.test(source)&&liveData.test(draft))))
     issues.add('a change from simulated records to live work')
   if(jointWork.test(source)&&!soloWork.test(source)&&soloWork.test(draft))
@@ -443,7 +463,7 @@ export function claimIssue(part,draft,job,profile){
   if(reassigned(part,draft,job,profile))issues.add('an activity attributed to a different employer')
   if(academic.test(part.text)&&(!academic.test(draft)||(employment.test(draft)&&!employment.test(part.text))))
     issues.add('a change in coursework or employment scope')
-  if(simulated.test(part.text)&&(!simulated.test(draft)||(employment.test(draft)&&!employment.test(part.text))))
+  if(isSimulation(part.text)&&(!isSimulation(draft)||(employment.test(draft)&&!employment.test(part.text))))
     issues.add('a change from training or simulation to real work')
   check('tool',technology)
   // Include physical instruments, software and coordinated additions.
