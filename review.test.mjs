@@ -1129,7 +1129,28 @@ for(const [label,field,source,safe,unsafe,reason] of [
     'I presented the demo to our operations team and external suppliers.',/internal audience/],
   ['preserved clearance denial','coverLetter','I inspected freight but did not clear shipments.',
     'I inspected freight without clearing shipments.',
-    'I inspected freight and cleared shipments.',/denial/]
+    'I inspected freight and cleared shipments.',/denial/],
+  ['joint authorship','resume','Co-authored a field guide with a biologist.',
+    'Wrote a field guide jointly with a biologist.',
+    'Wrote a field guide as its only author.',/shared responsibility/],
+  ['rehearsal status','coverLetter','I rehearsed a workshop with my peers.',
+    'I practiced a workshop with my peers.',
+    'I delivered a workshop to subscribers.',/simulation/],
+  ['department audience','coverLetter','I showed a prototype to employees from our finance division.',
+    'I showed employees from our finance division a prototype.',
+    'I showed a prototype to external finance partners.',/internal audience/],
+  ['review authority','resume','Prepared requests for manager review.',
+    'Prepared requests for a manager to review.',
+    'Prepared and approved requests.',/approval authority/],
+  ['approval still pending','coverLetter','I submitted claims for a director to approve.',
+    'I submitted claims for director approval.',
+    'I signed off on claims.',/approval authority/],
+  ['written contact','coverLetter','I answered questions exclusively in writing.',
+    'I answered questions in writing only.',
+    'I answered questions in writing and by phone.',/spoken channel/],
+  ['exam preparation','coverLetter','I am studying for the licensing exam.',
+    'I am preparing for the licensing exam.',
+    'I passed the licensing exam.',/credential/]
 ]){
   test('#46 both editors retain evidence for '+label,()=>{
     const bullet=field==='resume'?'• ':''
@@ -1148,6 +1169,14 @@ for(const [label,field,source,safe,unsafe,reason] of [
     }
   })
 }
+
+test('#46 practicing a profession does not imply a simulation',()=>{
+  const role={...claimJob,coverLetter:'I practiced law at a small firm.'}
+  const rows=documents(role),part=rows.find(row=>row.field==='coverLetter')
+  const after='I worked in law at a small firm.'
+  assert.equal(revise(role.coverLetter,part,after,null,role),after)
+  assert.deepEqual(stageChanges(role,rows,[{id:part.id,after}]),{coverLetter:after})
+})
 
 test('#46 equivalent terms identify misplaced work but cannot grant employer evidence',()=>{
   const original='Managed requests and logged invoices at Northwind.'
