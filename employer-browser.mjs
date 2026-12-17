@@ -226,7 +226,7 @@ async function runDirect(target,job,docs,guard){
       if(checked.reason&&!mismatch)return {reason:checked.reason}
       const report=await screenPage(page,meta)
       if(mismatch)return {...report,blocked:'Live title differs from the saved role. Verify the posting in Role first.',liveTitle:mismatch}
-      return report
+      return {...report,letter:!!checked.letter}
     }
     return await drive(page,{...target,title:docs.title,withLetter:!!docs.coverLetter},docs,async()=>{
       if(!target.screen)await guard()

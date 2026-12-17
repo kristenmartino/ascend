@@ -1,3 +1,5 @@
+import {QuestionAccess,type QuestionAction} from './QuestionAccess'
+import {privateReview} from './private-review.mjs'
 import {records,localRecords} from './career-store.mjs'
 import {pauseMessage} from './submission-pause.mjs'
 import {sendInOrder} from './daily.mjs'
@@ -122,17 +124,26 @@ export default function Home() {
     return result.json()
   }
 
-  async function checkForm(id:string,version:number,signal:AbortSignal){
+  async function checkForm(id:string,version:number,signal:AbortSignal,privateTab=false){
     const auth=await activeSession()
     if(!snapshot||snapshot.preview||session.current!==auth)throw Error('Sign in first.')
     const response=await fetch('/api/check-form',{
       method:'POST',credentials:'omit',cache:'no-store',signal,
-      headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token},
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token,...(privateTab?{'X-Ascend-Review':'private'}:{})},
       body:JSON.stringify({id,version,revision:snapshot.revision})
     })
     if(response.status===409)return {reason:'stale'}
     if(!response.ok)return {reason:'unavailable'}
     return response.json()
+  }
+
+  const questions:QuestionAction=async(id,version,action,change)=>{
+    const start=generation.current
+    const auth=await activeSession()
+    const active=()=>session.current===auth&&generation.current===start&&!writing.current
+    if(!snapshot||snapshot.preview||!active())throw Error('Sign in again.')
+    return privateReview({config:{base,key},auth,snapshot,active,latest:()=>shared(auth),
+      scan:()=>checkForm(id,version,AbortSignal.timeout(65000),true)},id,version,action,change)
   }
 
   async function sendOne(input:any,revision:number) {
@@ -245,12 +256,12 @@ export default function Home() {
       <meta name="viewport" content="width=device-width, initial-scale=1"/>
     </Head>
     <style jsx global>{`body{margin:0}`}</style>
-    {snapshot ? <Workspace key={refreshId} data={snapshot.data} actor={snapshot.actor} preview={snapshot.preview}
+    {snapshot ? <QuestionAccess.Provider value={snapshot.preview?null:questions}><Workspace key={refreshId} data={snapshot.data} actor={snapshot.actor} preview={snapshot.preview}
       careerAccess={careerAccess} studyLinks={studyLinks} planHistory={planHistory} owner={session.current?.user.id||"preview"}
       planAccess={process.env.NEXT_PUBLIC_ASCEND_PLANNER==='0'?undefined:planAccess}
       checkForm={snapshot.preview?undefined:checkForm}
       applySelected={snapshot.preview?undefined:applySelected}
-      applyNow={snapshot.preview?undefined:applyNow} readPosting={snapshot.preview?undefined:readPosting} busy={busy} error={error} save={sync} refresh={()=>sync()} lock={lock}/>
+      applyNow={snapshot.preview?undefined:applyNow} readPosting={snapshot.preview?undefined:readPosting} busy={busy} error={error} save={sync} refresh={()=>sync()} lock={lock}/></QuestionAccess.Provider>
       : <SignIn login={login} busy={busy} error={error} configured={configured}/>}
   </>
 }

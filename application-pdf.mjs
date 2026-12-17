@@ -3,7 +3,7 @@ import {PDFDocument,StandardFonts,rgb} from 'pdf-lib'
 export const filename=(d,kind)=>[d.first,d.last,kind==='resume'?'Resume':'Cover_Letter',d.company].join('_').replace(/[^A-Za-z0-9_-]+/g,'_').slice(0,110)+'.pdf'
 
 export async function makePdf(d,kind='resume'){
-  const pdf=await PDFDocument.create()
+  const pdf=await PDFDocument.create({updateMetadata:false}) // Keep the reviewed document stable across reopens.
   const regular=await pdf.embedFont(StandardFonts.Helvetica)
   const strong=await pdf.embedFont(StandardFonts.HelveticaBold)
   const ink=rgb(.10,.17,.21),accent=rgb(.03,.33,.30)
