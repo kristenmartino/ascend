@@ -38,7 +38,13 @@ async function run(){
     async function login(){
       const auth=await post('/auth/v1/token?grant_type=password',anon,anon,{email,password})
       check(auth.user.id===u.id && auth.access_token)
-      return {id:u.id,login,rows:change=>records({base,key:anon},auth,change,local),
+      const call=(route,method,body)=>local(base+'/rest/v1/'+route,{method,
+        headers:{apikey:anon,Authorization:'Bearer '+auth.access_token,'Content-Type':'application/json'},
+        body:JSON.stringify(body)})
+      return {id:u.id,login,
+        badRevision:()=>call('career_records?record_key=eq.v:item:'+draftId,'PATCH',{revision:3}),
+        rpc:(name,body)=>call('rpc/networking_'+name,'POST',body),
+        rows:change=>records({base,key:anon},auth,change,local),
         claim:(p_permit,p_action='reserve')=>post('/rest/v1/rpc/networking_claim',anon,auth.access_token,{p_permit,p_action})}
     }
     return login()
@@ -47,16 +53,32 @@ async function run(){
   const a=await account(),b=await account(),outsider=await account()
   sql("insert into public.members values ('"+a.id+"'),('"+b.id+"');")
   stage='private draft isolation'
-  const key='v:item:'+randomUUID()
+  const draftId=randomUUID(),key='v:item:'+draftId
   const item=text=>({key,data:{text}})
   await a.rows([item('alpha')])
   await b.rows([item('beta')])
   check((await a.rows())[0].data.text==='alpha' && (await b.rows())[0].data.text==='beta')
   check((await outsider.rows()).length===0)
-  const person=randomUUID(),tokens=[randomUUID(),randomUUID()]
-  sql("insert into networking_private.contacts values ('"+person+"',1,true);"+
-    [a,b].map((user,i)=>"insert into networking_private.permits(permit_id,member_id,item_key,expected_revision,contact_id,epoch,expires_at) values ('"+
-    tokens[i]+"','"+user.id+"','"+key+"',1,'"+person+"',1,now()+interval '10 minutes');").join(''))
+  stage='revision conflict returns 409 promptly'
+  const conflict=await a.badRevision()
+  check(conflict.status===409)
+  stage='service-only contact policy and permit issuance'
+  const person=randomUUID()
+  const service=(name,body)=>post('/rest/v1/rpc/networking_'+name,admin,admin,body)
+  const policy={p_contact:person,p_epoch:0,p_allowed:true}
+  const epoch=await service('policy',policy)
+  check(epoch===1)
+  check(await service('policy',policy)===null)
+  const permit=user=>service('issue',{p_member:user.id,p_item:key,p_revision:1,p_contact:person,p_epoch:epoch})
+  const tokens=await Promise.all([permit(a),permit(b)])
+  check(tokens.every(x=>typeof x==='string' && x.length===36) && tokens[0]!==tokens[1])
+  check(await permit(a)===tokens[0])
+  for(const name of ['policy','issue']){
+    const body=name==='policy'?{...policy,p_epoch:1,p_allowed:false}:
+      {p_member:b.id,p_item:key,p_revision:1,p_contact:person,p_epoch:epoch}
+    const denied=await a.rpc(name,body)
+    check([401,403,404].includes(denied.status))
+  }
   stage='owner and outsider checks'
   check(await outsider.claim(tokens[0])==='unavailable' && await a.claim(tokens[1])==='unavailable')
   stage='race and retry after fresh sign-in'
@@ -65,8 +87,8 @@ async function run(){
   const i=results.indexOf('reserved'), winner=await [a,b][i].login(), other=[a,b][1-i]
   check(await winner.claim(tokens[i])==='reserved')
   check(await winner.claim(tokens[i],'begin_handoff')==='handoff_started')
-  check(await winner.claim(tokens[i],'begin_handoff')==='unavailable')
-  check(await winner.claim(tokens[i],'cancel')==='unavailable')
+  check(await winner.claim(tokens[i],'begin_handoff')==='reconcile')
+  check(await winner.claim(tokens[i],'cancel')==='reconcile')
   stage='revocation and retained uncertainty'
   sql("delete from public.members where id='"+winner.id+"';")
   check((await winner.rows()).length===0)
