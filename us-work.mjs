@@ -112,3 +112,35 @@ export function optionFor(key,value,q){
   return matches.length===1?matches[0]:''
 }
 
+// Validate only explicit answers. A combined Yes does not identify the
+// period. Untimed sponsorship and work authorization are separate facts.
+export const sponsorshipPeriods=Object.freeze(['sponsorUS','sponsorNowUS','sponsorFutureUS'])
+export function inconsistentSponsorship(both,now,future){
+  return (both==='No'&&(now==='Yes'||future==='Yes'))||
+    (both==='Yes'&&now==='No'&&future==='No')
+}
+// Add role may have no country or location. Compare explicit periods on
+// this form only, without classifying the role or authorizing any reuse.
+function localPeriod(q){
+  if(!q?.label||q.personal||q.blocked||!['text','textarea'].includes(q.kind))return ''
+  const match=wording(q.label).match(/^(?:do|will|would) you (?:(now or in the future|in the future|currently|now|ever) )?(?:need|require) (?:visa |employment |work visa |immigration )?sponsorship(?: (now or in the future|in the future|currently|now|ever))?$/)
+  if(!match||match[1]&&match[2])return ''
+  const when=match[1]||match[2]
+  if(!when)return ''
+  if(when==='now or in the future')return 'both'
+  return when==='currently'||when==='now'?'now':'future'
+}
+export function sponsorshipConflict(questions,answers,job){
+  const facts=new Map()
+  const unlocated=job&&!normalize(job.country)&&!normalize(job.location)
+  for(const [i,q] of questions.entries()){
+    const key=usQuestion(job,q)||(unlocated&&localPeriod(q))
+    if(!sponsorshipPeriods.includes(key)&&!['both','now','future'].includes(key))continue
+    const value=binaryAnswer(key,answers[i])
+    if(!value)continue
+    if(facts.has(key)&&facts.get(key)!==value)return true
+    facts.set(key,value)
+  }
+  return inconsistentSponsorship(...sponsorshipPeriods.map(key=>facts.get(key)))||
+    inconsistentSponsorship(facts.get('both'),facts.get('now'),facts.get('future'))
+}

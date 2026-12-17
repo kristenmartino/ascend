@@ -1,3 +1,5 @@
+import {QuestionAccess,type QuestionAction} from './QuestionAccess'
+import {privateReview} from './private-review.mjs'
 import {records,localRecords} from './career-store.mjs'
 import {pauseMessage} from './submission-pause.mjs'
 import {sendInOrder} from './daily.mjs'
@@ -7,6 +9,9 @@ import { useEffect, useRef, useState } from 'react'
 import { workspace, validateSave } from './workflow.mjs'
 import Workspace from './Workspace'
 import SignIn from './SignIn'
+import SignedMaterials from './SignedMaterials'
+import {matchesRecipient} from './signed-materials.mjs'
+import {privateMaterials} from './signed-materials-store.mjs'
 
 const base = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, '')
 const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
@@ -85,14 +90,38 @@ export default function Home() {
     }
   }
 
-  async function login(email:string,password:string) {
+  async function login(email:string,password:string,pending?:File) {
     return run(async()=>{
       if(!configured) throw Error('Shared workspace configuration is missing.')
       const auth=await sessionFor('password',{email:email.trim(),password})
       const snapshot=await shared(auth)
+      const eligible=await matchesRecipient(auth.user.email)
+      if(pending&&!eligible)throw Error('This private review belongs to another sign-in. Remove it or use the intended account.')
       session.current=auth
+      setReviewOwner(eligible?auth.user.id:'')
+      setImportIssue(false)
+      if(pending&&eligible){
+        const start=generation.current
+        try{
+          await privateMaterials({base,key},auth,()=>session.current===auth&&generation.current===start,'import',pending)
+        }catch{setImportIssue(true)}
+        window.history.replaceState(null,'',window.location.pathname+'#review')
+      }
       return snapshot
     })
+  }
+
+  const [reviewOwner,setReviewOwner]=useState('')
+  const [importIssue,setImportIssue]=useState(false)
+  async function materialsAccess(action:string,change?:any){
+    const start=generation.current
+    const auth=await activeSession()
+    const active=()=>generation.current===start&&session.current===auth&&auth.user.id===reviewOwner
+    if(!snapshot||snapshot.preview||!active())throw Error('Reopen your account.')
+    const saved=await privateMaterials({base,key},auth,active,action,change)
+    if(!active())throw Error('Reopen your account.')
+    if(saved)setImportIssue(false)
+    return {saved,expires:auth.expires_at*1000}
   }
 
   const renewing=useRef<Promise<Session>|null>(null)
@@ -122,17 +151,26 @@ export default function Home() {
     return result.json()
   }
 
-  async function checkForm(id:string,version:number,signal:AbortSignal){
+  async function checkForm(id:string,version:number,signal:AbortSignal,privateTab=false){
     const auth=await activeSession()
     if(!snapshot||snapshot.preview||session.current!==auth)throw Error('Sign in first.')
     const response=await fetch('/api/check-form',{
       method:'POST',credentials:'omit',cache:'no-store',signal,
-      headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token},
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token,...(privateTab?{'X-Ascend-Review':'private'}:{})},
       body:JSON.stringify({id,version,revision:snapshot.revision})
     })
     if(response.status===409)return {reason:'stale'}
     if(!response.ok)return {reason:'unavailable'}
     return response.json()
+  }
+
+  const questions:QuestionAction=async(id,version,action,change)=>{
+    const start=generation.current
+    const auth=await activeSession()
+    const active=()=>session.current===auth&&generation.current===start&&!writing.current
+    if(!snapshot||snapshot.preview||!active())throw Error('Sign in again.')
+    return privateReview({config:{base,key},auth,snapshot,active,latest:()=>shared(auth),
+      scan:()=>checkForm(id,version,AbortSignal.timeout(65000),true)},id,version,action,change)
   }
 
   async function sendOne(input:any,revision:number) {
@@ -226,6 +264,8 @@ export default function Home() {
   function lock() {
     ++generation.current
     const current=session.current
+    setReviewOwner('')
+    setImportIssue(false)
     session.current=null
     renewing.current=null
     show(null)
@@ -245,12 +285,14 @@ export default function Home() {
       <meta name="viewport" content="width=device-width, initial-scale=1"/>
     </Head>
     <style jsx global>{`body{margin:0}`}</style>
-    {snapshot ? <Workspace key={refreshId} data={snapshot.data} actor={snapshot.actor} preview={snapshot.preview}
+    {snapshot ? <QuestionAccess.Provider value={snapshot.preview?null:questions}><Workspace key={refreshId} data={snapshot.data} actor={snapshot.actor} preview={snapshot.preview}
+      privatePanel={!snapshot.preview&&reviewOwner&&session.current?.user.id===reviewOwner?
+        <SignedMaterials key={reviewOwner} access={materialsAccess} issue={importIssue}/>:null}
       careerAccess={careerAccess} studyLinks={studyLinks} planHistory={planHistory} owner={session.current?.user.id||"preview"}
       planAccess={process.env.NEXT_PUBLIC_ASCEND_PLANNER==='0'?undefined:planAccess}
       checkForm={snapshot.preview?undefined:checkForm}
       applySelected={snapshot.preview?undefined:applySelected}
-      applyNow={snapshot.preview?undefined:applyNow} readPosting={snapshot.preview?undefined:readPosting} busy={busy} error={error} save={sync} refresh={()=>sync()} lock={lock}/>
+      applyNow={snapshot.preview?undefined:applyNow} readPosting={snapshot.preview?undefined:readPosting} busy={busy} error={error} save={sync} refresh={()=>sync()} lock={lock}/></QuestionAccess.Provider>
       : <SignIn login={login} busy={busy} error={error} configured={configured}/>}
   </>
 }

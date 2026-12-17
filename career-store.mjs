@@ -1,3 +1,8 @@
+// Dedicated screening records must not enter the general career hub or imports.
+const privateScreen=key=>typeof key==='string'&&(key.startsWith('v:screen1:')||key.startsWith('v:materials1:'))
+function rejectScreenChanges(change){
+  if(change?.some(r=>privateScreen(r?.key)))throw Error('Use the private question review.')
+}
 const conflict='Another tab changed this record. Copy your edits and refresh before retrying.'
 function decode(row,owner){
   if(row?.owner_id!==owner||!Number.isInteger(row.revision)||row.revision<1||!/^[phtnv]:./.test(row.record_key))
@@ -7,6 +12,7 @@ function decode(row,owner){
   return {key:row.record_key,data,rev:row.revision}
 }
 export async function records(config,auth,change,request=fetch){
+  rejectScreenChanges(change)
   const owner=auth?.user?.id
   if(!owner||!auth.access_token)throw Error('Please sign in again.')
   const headers={apikey:config.key,Authorization:'Bearer '+auth.access_token,'Content-Type':'application/json',Prefer:'return=representation'}
@@ -26,6 +32,8 @@ export async function records(config,auth,change,request=fetch){
       params.set('revision','eq.'+change[0].rev)
     }
     if(!change){
+      params.set('record_key','not.like.v:screen1:*')
+      params.append('record_key','not.like.v:materials1:*')
       params.set('order','record_key.asc')
       params.set('limit','500')
       params.set('offset',String(all.length))
@@ -36,6 +44,7 @@ export async function records(config,auth,change,request=fetch){
     const rows=await res.json()
     if(!Array.isArray(rows))throw Error('Invalid records response.')
     for(const row of rows){
+      if(privateScreen(row?.record_key))throw Error('Unable to verify private records.')
       const r=decode(row,owner)
       if(seen.has(r.key))throw Error('Records changed during loading. Reload to refresh.')
       seen.add(r.key);all.push(r)
@@ -49,9 +58,10 @@ export async function records(config,auth,change,request=fetch){
   return all
 }
 export function localRecords(storage,change){
+  rejectScreenChanges(change)
   const key='ascend.preview.career.v1'
   const rows=new Map(JSON.parse(storage.getItem(key)||'[]').map(r=>[r.key,r]))
-  if(!change)return [...rows.values()]
+  if(!change)return [...rows.values()].filter(r=>!privateScreen(r.key))
   const saved=change.map(r=>{
     const rev=rows.get(r.key)?.rev||0
     if((r.rev||0)!==rev)throw Error(conflict)

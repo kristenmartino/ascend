@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto'
 import {accepts,currentProof,privateStep} from './screening.mjs'
 
 // This function is serialized into the employer browser. The inspection
-// branch reads labels and option text only. Opening a dropdown is safe here,
+// branch reads labels and control metadata only. Opening a dropdown is safe here,
 // selecting answers is isolated to the approved execution branch.
 export async function questionControls(provider,mode='inspect',approved=null){
   const form=document.querySelector('form#application-form')
@@ -10,24 +10,40 @@ export async function questionControls(provider,mode='inspect',approved=null){
   const lever=provider==='lever'
   const clean=s=>String(s||'').replace(/\s+/g,' ').replace(/[✱*]\s*$/,'').trim()
   const visible=e=>!!e?.getClientRects().length&&getComputedStyle(e).visibility!=='hidden'
+  // Wrapping labels include every select option in innerText.
+  const captionOf=node=>{
+    if(!node)return ''
+    if(!node.querySelector('input,select,textarea,button'))return node.innerText||''
+    const copy=node.cloneNode(true)
+    copy.querySelectorAll('input,select,textarea,button,script,style,[hidden]').forEach(child=>child.remove())
+    return copy.textContent.trim()
+  }
+  const accessible=node=>node?.getAttribute('aria-labelledby')?.split(/\s+/).map(id=>captionOf(document.getElementById(id))).join(' ').trim()||node?.getAttribute('aria-label')
+  const direct=node=>captionOf(node.labels?.[0])||accessible(node)||''
+  const leverPrompt=container=>captionOf(container?.querySelector('.application-label'))||
+    container?.innerText.split('\n')[0]?.trim()
+  const radioPrompt=node=>captionOf(node.closest('fieldset')?.querySelector(':scope > legend'))||
+    accessible(node.closest('[role=radiogroup]'))||leverPrompt(node.closest('li.application-question'))
   const fields=[],handles=[],groups=new Set()
+  // Only the digest leaves the server with these machine identities.
+  const bindings=[form.action,form.method,form.enctype]
   const basics=lever?['name','email','phone','resume']:['first_name','last_name','email','phone','resume','cover_letter']
   const controls=[...form.elements]
   for(const el of controls){
-    const name=lever?el.name:el.id
-    if(el.disabled||el.type==='hidden'||basics.includes(name)||!['INPUT','SELECT','TEXTAREA'].includes(el.tagName))continue
+    const radio=el.type==='radio'
+    const name=lever||radio?el.name:el.id||el.name
+    if(el.matches(':disabled')||el.type==='hidden'||basics.includes(lever?el.name:el.id)||!['INPUT','SELECT','TEXTAREA'].includes(el.tagName))continue
     const container=el.closest('li.application-question')
-    const direct=el.labels?.[0]?.innerText||el.getAttribute('aria-label')||''
-    const group=container?.querySelector('.application-label')?.innerText||container?.innerText.split('\n')[0]
+    const group=leverPrompt(container)
     const fieldset=el.closest('fieldset')
     const years=!lever&&el.type==='checkbox'&&/^question_\d+\[\]$/.test(name?el.name:'')&&fieldset?.id===el.name&&
       /^how many years\b/i.test(fieldset.querySelector('legend')?.innerText||'')
-    const caption=(years?fieldset.querySelector('legend').innerText:lever?group:direct)||direct||el.placeholder
+    const caption=radio?radioPrompt(el):years?fieldset.querySelector('legend').innerText:(lever&&group)||direct(el)||el.placeholder
     const label=clean(caption)
-    if(!years&&!el.required&&el.getAttribute('aria-required')!=='true'&&!/[✱*]\s*$/.test(caption||'')&&!el.closest('.required-field'))continue
+    if(!years&&!el.closest('[role=radiogroup][aria-required=true]')&&!el.required&&el.getAttribute('aria-required')!=='true'&&!/[✱*]\s*$/.test(caption||'')&&!el.closest('.required-field'))continue
     if(!name&&!lever&&el.getAttribute('aria-hidden')==='true'&&el.parentElement?.querySelector('input[role=combobox][id]'))continue
     if(!visible(el)&&el.type!=='file'&&el.type!=='radio'&&el.type!=='checkbox'&&!el.required)continue
-    let kind=el.type,choices=[],members=[el]
+    let kind=el.type,choices=[],members=[el],options=[],ambiguous=false
     if(years){
       if(groups.has(el.name))continue
       groups.add(el.name)
@@ -35,18 +51,26 @@ export async function questionControls(provider,mode='inspect',approved=null){
       members=controls.filter(n=>n.type==='checkbox'&&n.name===el.name&&n.closest('fieldset')===fieldset&&!n.disabled)
       choices=members.map(n=>clean(n.labels?.[0]?.innerText))
       if(members.length<2||choices.some(c=>!/^\d+(?:\s*[-–]\s*\d+|\+)?\s*(?:yrs?|years?)\b/i.test(c)))kind='checkbox'
-    }else if(el.type==='radio'){
+    }else if(radio){
       if(groups.has(el.name))continue
       groups.add(el.name)
-      members=controls.filter(n=>n.type==='radio'&&n.name===el.name&&!n.disabled)
-      choices=members.map(n=>clean(n.labels?.[0]?.innerText||n.value))
+      members=controls.filter(n=>n.type==='radio'&&n.name===el.name&&!n.matches(':disabled'))
+      choices=members.map(n=>clean(direct(n)))
+      ambiguous=members.length<2||choices.includes(label)||members.some(n=>clean(radioPrompt(n))!==label||!n.value)
+      options=members
     }else if(el.type==='select-one'){
-      choices=[...el.options].filter(o=>!o.disabled&&o.value).map(o=>clean(o.textContent))
+      options=[...el.options].filter(o=>!o.matches(':disabled')&&!o.hidden&&!o.closest('optgroup[hidden]')&&o.value)
+      choices=options.map(o=>clean(o.label))
+      ambiguous=!options.length
     }else if(el.getAttribute('role')==='combobox'){
       kind=el.id==='country'?'dial':el.id==='candidate-location'?'city':'combo'
     }
     const key=years?el.name:(name||'unidentified-'+fields.length)
-    const blocked=!label||!name||el.readOnly||label.length>700||!['text','number','url','email','tel','textarea','radio','range','combo','city','dial','select-one'].includes(kind)
+    if(options.length!==new Set(options.map(o=>o.value)).size||choices.some(x=>!x||x.length>400)||
+      choices.length!==new Set(choices.map(x=>x.toLowerCase())).size||choices.length>110)ambiguous=true
+    if(mode==='inspect')bindings.push([members.map(n=>[n.name,n.id,n.type,n.required,n.getAttribute('aria-required'),n.min,n.max,n.step,n.pattern,n.minLength,n.maxLength,
+      years||radio?n.value:null]),options.map(o=>o.value)])
+    const blocked=ambiguous||!label||!name||el.readOnly||label.length>700||!['text','number','url','email','tel','textarea','radio','range','combo','city','dial','select-one'].includes(kind)
     fields.push({key,kind,label:kind==='dial'?'Phone country code':label.slice(0,700)||'Additional field',choices,blocked,limit:el.maxLength>0?el.maxLength:2500})
     handles.push({el,members})
   }
@@ -60,9 +84,9 @@ export async function questionControls(provider,mode='inspect',approved=null){
   if(mode==='inspect'){
     for(const q of fields){
       if(q.kind==='dial')q.choices=['United States +1']
-      if(q.choices.length!==new Set(q.choices).size)q.blocked=true
+      if(fields.some(other=>other!==q&&other.key===q.key))q.blocked=true
     }
-    return {fields}
+    return {fields,bindings}
   }
   if(!approved||fields.length!==approved.fields.length)return {reason:'changed'}
   for(const [i,q] of fields.entries()){
@@ -77,7 +101,7 @@ export async function questionControls(provider,mode='inspect',approved=null){
       if(!check&&!members[n].checked)members[n].click()
       if(!members[n].checked||members.some((x,k)=>k!==n&&x.checked))return {reason:'questions'}
     }else{
-      const expected=q.kind==='select-one'?[...el.options].find(o=>!o.disabled&&clean(o.textContent)===value)?.value:value
+      const expected=q.kind==='select-one'?[...el.options].find(o=>!o.matches(':disabled')&&!o.hidden&&!o.closest('optgroup[hidden]')&&o.value&&clean(o.label)===value)?.value:value
       if(!expected)return {reason:'changed'}
       if(!check){set(el,expected);el.blur()}
       if(el.value!==expected||!el.validity.valid)return {reason:'questions'}
@@ -89,6 +113,7 @@ export async function questionControls(provider,mode='inspect',approved=null){
 export async function screenPage(page,meta){
   const result=await page.evaluate(questionControls,meta.provider)
   if(!result.fields)return result
+  if(meta.provider==='lever'&&result.fields.some(q=>['combo','dial','city'].includes(q.kind)))return {reason:'questions'}
   for(const q of result.fields){
     if(q.kind!=='combo'||q.blocked)continue
     const options=await dropdown(page,q).catch(()=>[])
@@ -97,8 +122,8 @@ export async function screenPage(page,meta){
       q.problem='The employer dropdown did not return a unique list of choices.'
     }else q.choices=options
   }
-  const questions=result.fields.map(q=>({...q,personal:privateStep(q.label)}))
-  const digest=createHash('sha256').update(JSON.stringify([meta.url,meta.title,questions])).digest('hex')
+  const questions=result.fields.map(q=>({...q,personal:privateStep(q.label)||q.choices.some(privateStep)}))
+  const digest=createHash('sha256').update(JSON.stringify([meta.provider,meta.url,meta.title,questions,result.bindings])).digest('hex')
   const blocked=questions.some(q=>q.personal)?'This form asks for a personal choice or acknowledgement. Review it on the employer site.':
     questions.some(q=>q.blocked)?'One or more required controls need a manual answer on the employer site.':''
   return {screen:true,questions,digest,at:Date.now(),blocked}

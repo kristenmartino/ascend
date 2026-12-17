@@ -659,3 +659,257 @@ test('#92 permits dropping a number and reordering supported work in both editor
     assert.equal(stageChanges(job,rows,[{id:part.id,after:draft}]).resume,expected)
   }
 })
+
+for (const [before,after,allow=false] of [
+  ['Coordinated scheduling and helped with onboarding.','Coordinated onboarding and helped with scheduling.'],
+  ['Coordinated scheduling and helped with onboarding.','Helped with onboarding and coordinated scheduling.',true],
+  ['Managed intake and assisted with billing.','Assisted with intake while managing billing.'],
+  ['Led reporting and supported testing.','Led reporting and testing with support from analysts.'],
+  ['Led reporting and supported testing.','Supported reporting while leading testing.'],
+  ['Led reporting and supported testing.','Supported testing while leading reporting.',true],
+  ['During the pilot, delays decreased and renewals increased.','During the pilot, renewals decreased and delays increased.'],
+  ['During the pilot, delays decreased and renewals increased.','Renewals increased as delays decreased during the pilot.',true],
+  ['Reviewed at most 35 requests per shift.','Reviewed up to 35 requests per shift.',true],
+  ['Processed up to 12 orders per shift.','Processed at most 12 orders per shift.',true],
+  ['Processed up to 12 orders per shift.','Processed at least 12 orders per shift.'],
+  ['Processed up to 12 orders per shift.','Processed up to 12 orders per day.'],
+  ['Documented returns at Alder Works.','Automated returns at Alder Works.'],
+  ['Documented returns at Alder Works.','Recorded returns at Alder Works.',true],
+  ['In a statistics course, I modeled demand.','As a paid analyst, I modeled demand.'],
+  ['In a statistics course, I modeled demand.','I modeled demand in a statistics course.',true],
+  ['Forecast sales for a class project.','Forecast sales for an employer.'],
+  ['Forecast sales for a class project.','Forecast sales as coursework.',true]
+]){
+  test('#46 '+(allow?'accepts ':'flags ')+after+' (both editors)',()=>{
+    const job={...claimJob,coverLetter:before}
+    const rows=documents(job),row=rows.at(-1)
+    const edits=[()=>revise(before,row,after,null,job),
+      ()=>stageChanges(job,rows,[{id:row.id,after}]).coverLetter]
+    for(const edit of edits)if(allow)assert.equal(edit(),after)
+    else assert.throws(edit,/Check evidence/)
+    assert.equal(job.coverLetter,before)
+  })
+}
+
+test('#46 automation evidence must match the current employer and be unrestricted',()=>{
+  const job={...claimJob,resume:claimJob.resume.replace('Tested invoices.','Documented returns.')}
+  const rows=documents(job),part=rows.find(r=>r.section==='experience'),after='• Automated returns.'
+  const profile={contact:'ALEX EXAMPLE',jobs:[{id:'n',name:'Northwind'},{id:'b',name:'Birch Lab'}]}
+  const check=items=>{
+    const evidence={...profile,items}
+    return [()=>revise(job.resume,part,after,null,job,evidence),
+      ()=>stageChanges(job,rows,[{id:part.id,after}],evidence).resume]
+  }
+  for(const item of [{job:'b',text:after},{job:'n',text:after,limits:['Training only']}]){
+    for(const edit of check([item]))assert.throws(edit,/Check evidence/)
+  }
+  for(const edit of check([{job:'n',text:after}]))assert.equal(edit(),job.resume.replace(part.text,after))
+})
+
+test('#46 checks unfamiliar outcomes and mixed activities without assuming word order',()=>{
+  for(const [before,wrong,right] of [
+    ['During rollout, complaints dropped and referrals grew.','Referrals dropped and complaints grew.','Referrals grew while complaints dropped.'],
+    ['Escalations fell and signups rose.','Escalations rose and signups fell.','Signups rose while escalations fell.'],
+    ['Arranged workshops and assisted with billing.','Arranged billing and assisted with workshops.','Assisted with billing and arranged workshops.']
+  ]){
+    const role={...claimJob,coverLetter:before},rows=documents(role),part=rows.at(-1)
+    for(const edit of [text=>revise(before,part,text),text=>stageChanges(role,rows,[{id:part.id,after:text}]).coverLetter]){
+      assert.throws(()=>edit(wrong),/Check evidence/)
+      assert.equal(edit(right),right)
+    }
+  }
+})
+
+test('#46 rejects an activity copied from another employer unless separately supported here',()=>{
+  const role={...claimJob,resume:claimJob.resume.replace('Tested invoices.','Reviewed shipments at Northwind.')}
+  const rows=documents(role),part=rows.find(r=>r.section==='experience')
+  const profile={contact:'ALEX EXAMPLE',jobs:[{id:'a',name:'Northwind'},{id:'b',name:'Cloud Pine'}],
+    items:[{job:'b',text:'Scheduled shipments at Cloud Pine.'}]}
+  const after='• Scheduled shipments at Northwind.'
+  for(const edit of [text=>revise(role.resume,part,text,null,role,profile),
+    text=>stageChanges(role,rows,[{id:part.id,after:text}],profile).resume]){
+    assert.throws(()=>edit(after),/different employer/)
+    assert.ok(edit('• Checked shipments at Northwind.').endsWith('Checked shipments at Northwind.'))
+  }
+  profile.items.push({job:'a',text:after})
+  assert.ok(stageChanges(role,rows,[{id:part.id,after}],profile).resume.endsWith(after))
+})
+
+test('#46 preserves facilitation, trend direction and equivalent numeric ceilings in both editors',()=>{
+  for(const [original,unsafe,safe] of [
+    ['Facilitated planning and contributed to training.','Facilitated training and contributed to planning.','Contributed to training and facilitated planning.'],
+    ['The backlog shrank while throughput climbed.','Throughput shrank while the backlog climbed.','Throughput climbed while the backlog shrank.'],
+    ['Defects declined while renewals surged.','Renewals declined while defects surged.','Renewals surged while defects declined.'],
+    ['Audited no more than 42 entries a week.','Audited at least 42 entries a week.','Audited up to 42 entries a week.'],
+    ['Audited up to 42 entries a week.','Audited 42 entries a week.','Audited no more than 42 entries a week.'],
+    ['No more than 12 reports. No SQL access.','Up to 12 reports. SQL access.','Up to 12 reports. No SQL access.'],
+    ['No more than 12 reports. No SQL access.','Up to 12 reports. No SQL access. Used SQL.','At most 12 reports. No SQL access.']
+  ]){
+    const role={...claimJob,coverLetter:original},rows=documents(role),row=rows.at(-1)
+    for(const edit of [s=>revise(original,row,s),s=>stageChanges(role,rows,[{id:row.id,after:s}]).coverLetter]){
+      assert.throws(()=>edit(unsafe),/Check evidence/,unsafe)
+      assert.equal(edit(safe),safe)
+    }
+  }
+})
+
+// Exercise both editors with real passage extraction, including the exact
+// replacement text and the subject to which each supported claim belongs.
+for(const [label,source,unsafe,safe,warning] of [
+  ['meeting roles','Chaired the review board and took notes at planning meetings.',
+    'Chaired planning meetings and took notes at the review board.',
+    'Took notes at planning meetings and chaired the review board.',/responsibility/],
+  ['authority','I drafted a change request. My supervisor approved the rollout.',
+    'I drafted a change request and approved the rollout.',
+    'My supervisor approved the rollout, and I drafted a change request.',/who performed/],
+  ['team attribution','I checked attendance while the events team recruited speakers.',
+    'I recruited speakers while the events team checked attendance.',
+    'While the events team recruited speakers, I checked attendance.',/who performed/],
+  ['employer attribution','At Northwind, I counted stock. At Cloud Pine, I placed orders.',
+    'At Northwind, I placed orders. At Cloud Pine, I counted stock.',
+    'At Cloud Pine, I placed orders. At Northwind, I counted stock.',/different employer/],
+  ['reordered outcomes','Cancellations declined while bookings doubled.',
+    'Bookings declined while cancellations doubled.',
+    'Bookings doubled while cancellations declined.',/changed result/],
+  ['multipliers','Returns halved while sales tripled.',
+    'Returns tripled while sales halved.',
+    'Sales tripled while returns halved.',/changed result|metric/],
+  ['upper bound','I packed fewer than 50 orders per shift.',
+    'I packed at most 50 orders per shift.',
+    'I packed under 50 orders each shift.',/metric/],
+  ['minimum','I checked at least 17 parcels each morning.',
+    'I checked exactly 17 parcels each morning.',
+    'I checked a minimum of 17 parcels each morning.',/metric/],
+  ['reporting period','I inspected 60 meters per quarter.',
+    'I inspected 60 meters per month.',
+    'I inspected 60 meters each quarter.',/metric/],
+  ['fronted frequency','I reconciled 28 ledgers each week.',
+    'Each day, I reconciled 28 ledgers.',
+    'Each week, I reconciled 28 ledgers.',/metric/],
+  ['training context','I created a floor plan for a design seminar.',
+    'I created a floor plan for a paying customer.',
+    'For a design seminar, I created a floor plan.',/coursework/],
+  ['recommendation','I proposed a distribution center.',
+    'I opened a distribution center.',
+    'I recommended a distribution center.',/plan/],
+  ['intent','I wrote a plan to move the warehouse.',
+    'I moved the warehouse.',
+    'I drafted a plan to relocate the warehouse.',/plan/],
+  ['causality','I recorded a drop in defects after maintenance.',
+    'I caused the drop in defects by performing maintenance.',
+    'I documented a drop in defects after maintenance.',/causal/]
+]){
+  test('#46 preserves '+label+' in both editors',()=>{
+    const profile={contact:'ALEX EXAMPLE',jobs:[{id:'a',name:'Northwind'},{id:'b',name:'Cloud Pine'}],items:[]}
+    const role={...claimJob,coverLetter:source}
+    const rows=documents(role),part=rows.find(row=>row.field==='coverLetter'&&row.text===source)
+    assert.ok(part)
+    const original=structuredClone({role,profile})
+    for(const edit of [
+      text=>({coverLetter:revise(source,part,text,null,role,profile)}),
+      text=>stageChanges(role,rows,[{id:part.id,after:text}],profile)
+    ]){
+      assert.throws(()=>edit(unsafe),err=>/^Check evidence/.test(err.message)&&warning.test(err.message))
+      assert.deepEqual(edit(safe),{coverLetter:safe})
+      assert.deepEqual({role,profile},original)
+    }
+  })
+}
+
+test('#46 compares work with the matching employer across prefix and suffix forms',()=>{
+  const role={...claimJob,resume:claimJob.resume.replace('Tested invoices.','At Northwind, reviewed claims.')}
+  const profile={contact:'ALEX EXAMPLE',jobs:[{id:'a',name:'Northwind'},{id:'b',name:'Cloud Pine'}],
+    items:[{job:'b',text:'Approved contracts at Cloud Pine.'}]}
+  const rows=documents(role),part=rows.find(row=>row.section==='experience')
+  for(const edit of [
+    text=>revise(role.resume,part,text,null,role,profile),
+    text=>stageChanges(role,rows,[{id:part.id,after:text}],profile).resume
+  ]){
+    for(const wrong of ['At Northwind, approved contracts.','Approved contracts for Northwind.'])
+      assert.throws(()=>edit('• '+wrong),/different employer/)
+    for(const right of ['Reviewed claims at Northwind.','Reviewed claims for Northwind.']){
+      const text='• '+right
+      assert.equal(edit(text),role.resume.replace(part.text,text))
+    }
+  }
+})
+
+for(const [label,source,unsafe,safe,reason] of [
+  ['simulation','I configured a mock server in a lab.',
+    'I configured a production server for a customer.',
+    'In a lab, I configured a mock server.',/simulation/],
+  ['qualification','I reviewed applicants without making hiring decisions.',
+    'I reviewed applicants without deciding whom to promote.',
+    'I reviewed applicants without deciding whom to hire.',/denial/],
+  ['observed change','I measured a rise in attendance after the update.',
+    'I caused an increase in attendance through the update.',
+    'I measured an increase in attendance after the update.',/causal/],
+  ['authorship','I provided notes for a guide written by the training team.',
+    'I wrote the guide using notes from the training team.',
+    'The training team wrote the guide using notes I provided.',/who performed/],
+  ['passive role','I supplied figures for a budget approved by the board.',
+    'I approved the budget using figures from the board.',
+    'The board approved the budget using figures I supplied.',/who performed/]
+]){
+  test('#46 preserves '+label+' in the passage and chat paths',()=>{
+    const role={...claimJob,coverLetter:source}
+    const rows=documents(role),part=rows.find(row=>row.field==='coverLetter'&&row.text===source)
+    assert.ok(part)
+    for(const edit of [
+      text=>({coverLetter:revise(source,part,text,null,role)}),
+      text=>stageChanges(role,rows,[{id:part.id,after:text}])
+    ]){
+      assert.throws(()=>edit(unsafe),err=>/^Check evidence/.test(err.message)&&reason.test(err.message))
+      assert.deepEqual(edit(safe),{coverLetter:safe})
+      assert.equal(role.coverLetter,source)
+    }
+  })
+}
+
+for(const [label,source,unsafe,safe,other] of [
+  ['fronted','At Northwind, I prepared schedules.','At Northwind, I signed leases.',
+    'I prepared schedules for Northwind.','Signed leases at Cloud Pine.'],
+  ['trailing','I recorded invoices for Northwind.','I approved invoices at Northwind.',
+    'At Northwind, I recorded invoices.','At Cloud Pine, I approved invoices.']
+]){
+  test('#46 checks first-person letters against the '+label+' employer in both editors',()=>{
+    const role={...claimJob,coverLetter:source}
+    const profile={contact:'ALEX EXAMPLE',jobs:[{id:'a',name:'Northwind'},{id:'b',name:'Cloud Pine'}],
+      items:[{job:'a',text:source},{job:'b',text:other}]}
+    const rows=documents(role),part=rows.find(row=>row.field==='coverLetter'&&row.text===source)
+    for(const edit of [
+      (text,p)=>({coverLetter:revise(source,part,text,null,role,p)}),
+      (text,p)=>stageChanges(role,rows,[{id:part.id,after:text}],p)
+    ]){
+      assert.throws(()=>edit(unsafe,profile),/different employer/)
+      assert.deepEqual(edit(safe,profile),{coverLetter:safe})
+      const shared={...profile,items:[...profile.items,{job:'a',text:unsafe}]}
+      assert.deepEqual(edit(unsafe,shared),{coverLetter:unsafe})
+      assert.equal(role.coverLetter,source)
+    }
+  })
+}
+
+for(const [source,safe,unsafe,reason] of [
+  ['Screened candidates without making hiring decisions.',
+    'Screened candidates without deciding which candidates to hire.',
+    'Screened candidates without deciding which managers to hire.',/denial/],
+  ['Checked aid applications without making funding decisions.',
+    'Checked aid applications without deciding which applicants to fund.',
+    'Checked aid applications without deciding which applicants to interview.',/denial/],
+  ['Provided notes for a manual written by the design team.',
+    'Supplied notes for a manual written by the design team.',
+    'The design team wrote a manual using notes I provided.',/without first-person pronouns/]
+]){
+  test('#46 preserves résumé scope and style in both editors for '+source,()=>{
+    const role={...claimJob,resume:claimJob.resume.replace('Tested invoices.',source)}
+    const rows=documents(role),part=rows.find(row=>row.section==='experience')
+    for(const edit of [
+      text=>revise(role.resume,part,text,null,role),
+      text=>stageChanges(role,rows,[{id:part.id,after:text}]).resume
+    ]){
+      assert.throws(()=>edit('• '+unsafe),reason)
+      assert.equal(edit('• '+safe),role.resume.replace(source,safe))
+    }
+  })
+}
