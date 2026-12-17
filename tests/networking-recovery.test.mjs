@@ -61,12 +61,28 @@ function client(db,owner,fail='') {
 // survive retries. Never overwrite a private draft edited in another session.
 async function resume(api,batch,owner) {
   if(batch.owner!==owner || api.owner!==owner) throw Error('owner changed')
-  const saved=new Map((await api()).map(row=>[row.key,row]))
-  for(const item of batch.items) {
-    const prior=saved.get(item.key)
-    if(!prior) await api([item])
-    else if(prior.rev!==1 || !isDeepStrictEqual(prior.data,item.data)) throw Error('review conflict')
+  const keys=new Set(), people=new Set()
+  if(!batch.items.length || batch.items.length>10) throw Error('invalid batch')
+  for(const {key,data} of batch.items) {
+    if(!key || !data?.person || keys.has(key) || people.has(data.person))
+      throw Error('invalid batch')
+    keys.add(key)
+    people.add(data.person)
   }
+  function pending(rows) {
+    const saved=new Map(rows.map(row=>[row.key,row]))
+    return batch.items.filter(item=>{
+      const prior=saved.get(item.key)
+      if(!prior) return true
+      if(prior.rev!==1 || !isDeepStrictEqual(prior.data,item.data)) throw Error('review conflict')
+      return false
+    })
+  }
+  // Validate the entire snapshot before writing. Recheck after writes to
+  // detect interleaved edits. This is not a substitute for an atomic claim.
+  const missing=pending(await api())
+  for(const item of missing) await api([item])
+  if(missing.length && pending(await api()).length) throw Error('incomplete retry')
 }
 const batch={owner:'candidate',items:Array.from({length:10},(_,i)=>({
   key:'v:item:fixture-'+i,data:{person:'contact-'+i,text:'draft '+i,ready:false}
@@ -116,6 +132,39 @@ if(!isMainThread) {
     await assert.rejects(resume(api,batch,batch.owner),/review conflict/)
     assert.equal((await api()).at(-1).data.text,'different draft')
     assert.equal((await api()).length,502)
+  })
+  test('a conflict at the end prevents writes at the beginning of a retry',async t=>{
+    const {db}=fixture(t)
+    const api=client(db,batch.owner)
+    const changed={...batch.items.at(-1),data:{text:'independent edit'}}
+    await api([changed])
+    await assert.rejects(resume(api,batch,batch.owner),/review conflict/)
+    assert.deepEqual(await api(),[{...changed,rev:1}])
+  })
+  test('duplicate identities and item keys fail before a write',async t=>{
+    const {db}=fixture(t)
+    const api=client(db,batch.owner)
+    const [a,b]=batch.items
+    for(const duplicate of [{...a,key:b.key},{...b,key:a.key}]) {
+      await assert.rejects(resume(api,{...batch,items:[a,duplicate]},batch.owner),/invalid batch/)
+    }
+    assert.deepEqual(await api(),[])
+  })
+  test('an edit during recovery survives and prevents a false success',async t=>{
+    const {db}=fixture(t)
+    const api=client(db,batch.owner)
+    const [first]=await api([batch.items[0]])
+    const competing={...first,data:{...first.data,text:'newer wording'}}
+    let edited=false
+    const interleaved=Object.assign(async change=>{
+      if(change && !edited) {
+        edited=true
+        await api([competing])
+      }
+      return api(change)
+    },{owner:batch.owner})
+    await assert.rejects(resume(interleaved,batch,batch.owner),/review conflict/)
+    assert.deepEqual((await api())[0],{...competing,rev:2})
   })
   test('duplicate create conflicts and leaves the existing private row intact',async t=>{
     const {db}=fixture(t)
