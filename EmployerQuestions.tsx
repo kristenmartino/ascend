@@ -1,7 +1,7 @@
 import PrivatePacket,{type PrivateFile} from './PrivatePacket'
 import {useContext,useEffect,useId,useRef,useState} from 'react'
-import {QuestionAccess, type ReviewResult} from './QuestionAccess'
-import {draftIssue,formIssue,validDraft} from './question-review.mjs'
+import {QuestionAccess, type ReviewResult, type VisibleQuestion} from './QuestionAccess'
+import {draftIssue,formIssue,parsePreview,validDraft} from './question-review.mjs'
 import {screenTime} from './screening.mjs'
 import s from './Workspace.module.css'
 import q from './EmployerQuestions.module.css'
@@ -12,13 +12,17 @@ const same=(a:string[],b:string[])=>a.length===b.length&&a.every((v,i)=>v===b[i]
 
 export default function EmployerQuestions(props:Props){
   const {job}=props
-  return <Panel key={JSON.stringify([job.id,job.versions.at(-1)?.number,job.url])} {...props}/>
+  const available=!!useContext(QuestionAccess)
+  const identity=[job.id,job.versions.at(-1)?.number,job.url,job.company,job.title,job.reqId,props.email,available]
+  return <Panel key={JSON.stringify(identity)} {...props}/>
 }
 
 function Panel({job,email,disabled,onDirty,onBusy}:Props){
   const access=useContext(QuestionAccess)
   const id=useId()
   const [data,setData]=useState<ReviewResult|null>(null)
+  const [preview,setPreview]=useState<VisibleQuestion[]|null>(null)
+  const [previous,setPrevious]=useState<Array<{label:string,value:string}>|null>(null)
   const [values,setValues]=useState<string[]>([])
   const [action,setAction]=useState<Action|null>(null)
   const [error,setError]=useState('')
@@ -31,7 +35,7 @@ function Panel({job,email,disabled,onDirty,onBusy}:Props){
   const report=data?.report
   const fields=report?.questions||[]
   const saved=data?.answers
-  const dirty=saved?!same(values,saved):values.some(Boolean)
+  const dirty=!!previous||(saved?!same(values,saved):values.some(Boolean))
   const count=values.filter(v=>v.trim()).length
   const busy=!!action||!!disabled
   const issue=report?draftIssue(job,report,values,false):''
@@ -42,6 +46,18 @@ function Panel({job,email,disabled,onDirty,onBusy}:Props){
 
   useEffect(()=>{onDirty(dirty)},[dirty,onDirty])
   useEffect(()=>()=>{serial.current++;onBusy(false);onDirty(false)},[onBusy,onDirty])
+  useEffect(()=>{
+    if(!preview)return
+    const expires=Date.now()+screenTime
+    function expire(){
+      if(Date.now()<expires)return
+      setPreview(null)
+      setError('This preview expired. Check the questions again.')
+    }
+    const timer=setTimeout(expire,screenTime+5)
+    document.addEventListener('visibilitychange',expire)
+    return ()=>{clearTimeout(timer);document.removeEventListener('visibilitychange',expire)}
+  },[preview])
   useEffect(()=>{
     if(!report)return
     function checkTime(){
@@ -62,16 +78,28 @@ function Panel({job,email,disabled,onDirty,onBusy}:Props){
     setValues(current=>current.map((v,k)=>k===i?value:v))
   }
   async function request(next:Action,files?:PrivateFile[]){
+    if(next!=='read'&&(preview||previous||!report))return
     if(next==='approve'&&(!confirmed||!files||!until||until<=Date.now()))return
     if(!access||busy||inFlight.current||(next==='save'&&!canSave)||(next==='confirm'&&!canConfirm))return
-    if(next==='read'&&dirty&&!window.confirm('Discard unsaved answers and recheck the questions?'))return
+    if(next==='read'&&dirty&&!window.confirm('Recheck questions? A complete check will replace your unsaved answers.'))return
     const token=++serial.current
     inFlight.current=true
+    setPreview(null)
     setAction(next);onBusy(true);setError('');setExpired(false);if(next!=='approve')setUntil(0)
     try{
       const change=next==='read'?undefined:{digest:report.digest,revision:data.revision,answers:[...values],...(files?{files,until}:{})}
       const result=await access(job.id,version,next,change)
       if(token!==serial.current)return
+      const view=parsePreview(result.report)
+      if(view.kind!=='other'){
+        // Keep the original labels with local edits. Never align them to a new form by index.
+        if(report&&dirty)setPrevious(fields.map((field,i)=>({label:field.label,value:values[i]})))
+        setUntil(0);setStale(true);setData(null);setValues([])
+        if(view.kind==='partial'&&result.answers===null&&result.revision===0&&result.reviewedAt===undefined){
+          setPreview(view.visible)
+        }else setError('The form could not be verified. Check the questions again.')
+        return
+      }
       const problem=formIssue(job,result.report)
       if(problem){
         if(report&&(dirty||stale||next!=='read')){
@@ -82,17 +110,19 @@ function Panel({job,email,disabled,onDirty,onBusy}:Props){
         }
         return
       }
-      const answers=result.answers??result.report.questions.map(()=>'')
+      const checked=result.report
+      if(!('screen' in checked)||checked.screen!==true)throw Error()
+      const answers=result.answers??checked.questions.map(()=>'')
       if(!Number.isSafeInteger(result.revision)||result.revision<0||
          !validDraft(job,result.report,answers,next==='confirm'||next==='approve')||
-         (change&&(result.report.digest!==change.digest||!result.answers||
+         (change&&(checked.digest!==change.digest||!result.answers||
            !same(answers,values)||result.revision!==change.revision+(next==='save'||next==='approve'?1:0))))throw Error()
       if(next==='approve'&&!result.reviewedAt)throw Error()
-      setData(result);setValues([...answers]);setStale(false)
-      if(next==='approve'||next==='confirm')setUntil(Math.min(Date.now()+120000,result.report.at+screenTime))
+      setPrevious(null);setData({...result,report:checked});setValues([...answers]);setStale(false)
+      if(next==='approve'||next==='confirm')setUntil(Math.min(Date.now()+120000,checked.at+screenTime))
     }catch{
       if(token!==serial.current)return
-      setStale(true)
+      setStale(true);setUntil(0)
       setError(next==='read'?'Questions unavailable. Check the saved role and try again.':
         'Could not verify the '+(next==='save'?'save':next==='approve'?'approval':'confirmation')+'. Copy any edits you need, then recheck questions. Nothing was sent.')
     }finally{
@@ -111,14 +141,29 @@ function Panel({job,email,disabled,onDirty,onBusy}:Props){
     <div className={q.top}>
       <div>
         <strong>{report?count+' of '+fields.length+' answered':'Employer questions'}</strong>
-        <p>Materials version {version} · {report?state:'Review only'}</p>
+        <p>Materials version {version} · {preview?'Partial preview':report?state:'Review only'}</p>
       </div>
       <button type="button" className={report?s.btn:s.primary} disabled={busy||!access} onClick={()=>request('read')}>
-        {action==='read'?'Checking…':report?'Recheck questions':'Check questions'}
+        {action==='read'?'Checking…':report||preview||previous?'Recheck questions':'Check questions'}
       </button>
     </div>
-    {!report&&<p className={q.intro}>Read the employer’s required questions. Your answers and approval are private to your account. Checking the form does not send your materials.</p>}
+    {!report&&!preview&&!previous&&<p className={q.intro}>Read the employer’s required questions. Your answers and approval are private to your account. Checking the form does not send your materials.</p>}
     {(!access||error)&&<p className={q.warning} role="alert">{!access?'Question review is unavailable in this workspace.':error}</p>}
+    {preview&&<section className={q.preview} aria-label="Visible questions">
+      <p role="status"><strong>{preview.length} visible {preview.length===1?'question':'questions'}</strong> · More may appear after you answer. You can’t save, approve or submit this preview.</p>
+      <ol>{preview.map(({label,choices},i)=><li key={i}>
+        <strong>{label}</strong>
+        {choices.length>0&&<ul>{choices.map(choice=><li key={choice}>{choice}</li>)}</ul>}
+      </li>)}</ol>
+    </section>}
+    {previous&&<section className={q.previous} aria-label="Previous unsaved answers">
+      <strong>Unsaved answers from your earlier check</strong>
+      <p>These answers may be out of date. Copy any edits you need before leaving.</p>
+      <dl>{previous.map(({label,value},i)=><div key={i}>
+        <dt>{label}</dt>
+        <dd>{value||<em>No answer</em>}</dd>
+      </div>)}</dl>
+    </section>}
     {report&&<>
       {report.reviewOnly&&<p className={q.intro}>Private review only. This form supports a US phone number. Choose the country code and both answers yourself. Optional demographic questions are omitted. Ascend cannot submit this form yet.</p>}
       <div className={q.progress} aria-hidden="true"><span style={{width:100*count/Math.max(1,fields.length)+'%'}}/></div>

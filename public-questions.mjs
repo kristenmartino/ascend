@@ -62,7 +62,7 @@ export function greenhouseQuestions(target,job,record){
 }
 
 export async function privateInspection(target,job,request=fetch){
-  if(target.provider==='lever')return inspectDirect(target,job)
+  if(target.provider==='lever')return inspectDirect(target,job,true)
   const link=publicPosting(target.url)
   if(target.provider!=='greenhouse'||link?.provider!=='greenhouse'||target.url!==link.url)return manual
   const response=await request(link.target+'?questions=true',{method:'GET',redirect:'error',credentials:'omit',

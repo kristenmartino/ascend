@@ -1,3 +1,4 @@
+import {parsePreview} from './question-review.mjs'
 import {privateInspection} from './public-questions.mjs'
 import {needsScreen,recoverable} from './screening.mjs'
 import {browserPath} from './assist.mjs'
@@ -22,6 +23,12 @@ export async function inspectJob(store,input,visit=visitForm,directVisit=inspect
   const {company,title,reqId}=job
   if(needsScreen(target)){
     const result=await directVisit(target,{company,title,reqId,hasLetter:!!job.coverLetter})
+    if(result&&Object.hasOwn(result,'preview')){
+      const report={status:200,...result}
+      if(directVisit!==privateInspection||target.provider!=='lever'||Object.hasOwn(result,'status')||
+        parsePreview(report).kind!=='partial')return {status:200,reason:'questions'}
+      return report
+    }
     return {status:200,...result}
   }
   if(!path?.scan||target||job.dispatch?.state==='manual')return {status:422,reason:'unverified'}

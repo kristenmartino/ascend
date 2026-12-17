@@ -10,5 +10,12 @@ export type ReviewResult={
   revision:number
   reviewedAt?:number
 }
-export type QuestionAction=(jobId:string,version:number,action:'read'|'save'|'confirm'|'approve',change?:ReviewChange)=>Promise<ReviewResult>
+export type VisibleQuestion={label:string,choices:string[]}
+type BlockedResult={
+  report:{reason:string,blocked?:string,preview?:{visible:VisibleQuestion[],reasons:string[]}}
+  answers:null
+  revision:0
+  reviewedAt?:never
+}
+export type QuestionAction=(jobId:string,version:number,action:'read'|'save'|'confirm'|'approve',change?:ReviewChange)=>Promise<ReviewResult|BlockedResult>
 export const QuestionAccess=createContext<QuestionAction|null>(null)

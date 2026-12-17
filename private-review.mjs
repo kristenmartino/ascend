@@ -1,5 +1,5 @@
 import {readReview,saveReview} from './private-review-store.mjs'
-import {validDraft,formIssue} from './question-review.mjs'
+import {validDraft,formIssue,parsePreview} from './question-review.mjs'
 import {destination,packet,emailIn} from './delivery.mjs'
 
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b)
@@ -35,6 +35,11 @@ export async function privateReview({config,auth,snapshot,scan,latest,active,req
   }
   const report=await scan()
   await check()
+  const view=parsePreview(report)
+  if(view.kind!=='other'){
+    const partial=target.provider==='lever'&&view.kind==='partial'
+    return {report:partial?report:{reason:'questions'},answers:null,revision:0}
+  }
   if(formIssue(job,report))return {report,answers:null,revision:0}
   requireCurrent(typeof report.letter==='boolean'&&(!report.letter||(target.provider==='greenhouse'&&job.coverLetter)))
   const materialDigest=await hash([target,v,job.location,job.country,email,report.letter])

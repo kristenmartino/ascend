@@ -26,3 +26,14 @@
   .panel .actions button{padding-inline:9px}
   .top strong{font-size:17px}
 }
+.preview,.previous{margin-top:18px;font-size:14px;line-height:1.5;min-width:0}
+.panel .preview p{padding:12px 14px;background:var(--soft);border-left:3px solid var(--accent);margin:0}
+.preview ol,.preview ul{margin:0;padding-left:1.6em}
+.preview ol>li{padding:14px 0 14px 4px}
+.preview ol>li+li{border-top:1px solid var(--line)}
+.preview ul{list-style:disc;margin-top:5px;color:var(--muted)}
+.previous{border-top:1px solid var(--line);padding-top:16px;user-select:text}
+.panel .previous p{margin:4px 0 0;color:var(--muted)}
+.previous dl{margin:12px 0 0}
+.previous dt{font-weight:600}
+.previous dd{margin:3px 0 14px;white-space:pre-wrap;user-select:text}
