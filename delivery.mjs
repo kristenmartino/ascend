@@ -45,7 +45,7 @@ export function packet(job,email){
   if((coverLetter.match(mail)||[]).some(s=>s!==email))throw Error('Check the email in the approved cover letter.')
   const [first,last]=name.map(s=>s===s.toUpperCase()?s[0]+s.slice(1).toLowerCase():s)
   return {version:v.number,first,last,email,phone:phone.replace(/\D/g,'').slice(-10),
-    company:v.company,title:v.title,resume:replace(v.resume),coverLetter,originalEmail:from}
+    company:v.company,title:v.title,reqId:v.reqId,resume:replace(v.resume),coverLetter,originalEmail:from}
 }
 // The PDF renderer uses Helvetica with WinAnsi encoding. Text outside
 // its character set would otherwise fail after the user starts a batch.
