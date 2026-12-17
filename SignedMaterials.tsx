@@ -143,7 +143,7 @@ export default function SignedMaterials({access,issue}){
   </section>
 }
 
-function Review({access,packet,state,run,dirty,working,problem}){
+function Review({access,packet,state,run,dirty,working,problem,minimumVerified=false}){
   const {draft:d,listing,notice,bytes,source}=packet
   const [values,setValues]=useState<string[]>(state.answers)
   const [checked,setChecked]=useState([false,false,false])
@@ -166,8 +166,8 @@ function Review({access,packet,state,run,dirty,working,problem}){
     if(disabled)return
     setChecked(checked.map((v,k)=>i===k?!v:v))
   }
-  function act(action:string){
-    void run(action,{source,answers:values,revision:state.revision,opened,checks:checked})
+  function act(action:string,userSave=false){
+    void run(action,{source,answers:values,revision:state.revision,opened,checks:checked,userSave})
   }
   const complete=ready(values,[true,true,true])
   const salary=listing.salaryRange
@@ -228,9 +228,10 @@ function Review({access,packet,state,run,dirty,working,problem}){
             {checks.map((label,i)=><label className={m.check} key={i}>
               <input type="checkbox" disabled={disabled||i===1&&!complete||i===2&&!opened} checked={checked[i]} onChange={()=>toggle(i)}/>{label}
             </label>)}
-            <button type="button" className={m.secondary} disabled={disabled||!dirty.current} onClick={()=>act('save')}>Save private draft</button>
+            <button type="button" className={m.secondary} disabled={disabled||!dirty.current} onClick={e=>act('save',e.isTrusted&&dirty.current)}>Save private draft</button>
             <button type="button" className={m.approve} disabled={disabled||!opened||!ready(values,checked)} onClick={()=>act('approve')}>Approve materials · sending paused</button>
           </>}
+          {minimumVerified&&!working&&!problem&&!dirty.current&&<small role="status">One-time save size verified.</small>}
           <small role="status">{working?'Verifying saved version…':problem?'Reload before making a decision.':dirty.current?'Unsaved edits. Save before leaving Review.':'Saved privately · Revision '+state.revision}</small>
         </section>
       </aside>

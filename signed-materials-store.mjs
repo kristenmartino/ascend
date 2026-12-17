@@ -42,6 +42,52 @@ async function decrypt(key,context,payload){
 }
 const validateAnswers=a=>Array.isArray(a)&&a.length===4&&a.slice(0,2).every(x=>['','Yes','No'].includes(x))&&
   a.slice(2).every(x=>typeof x==='string'&&x.length<=5000&&x.isWellFormed()&&!x.includes('\0'))
+// One owner-authorized capacity check, restricted to this corrected packet.
+// An atomic, durable flag shared by tabs. Never store evidence or touch the key store.
+function directTransport(){
+  try{return !navigator.serviceWorker?.controller}catch{return false}
+}
+function claimDraftCheck(){
+  return new Promise(resolve=>{
+    let done=false,db
+    function finish(claimed=false){
+      if(done)return
+      done=true
+      clearTimeout(timer)
+      db?.close()
+      resolve(claimed)
+    }
+    const skip=()=>finish()
+    // A blocked or missing diagnostic store must never prevent a normal save.
+    const timer=setTimeout(skip,750)
+    try{
+      const open=indexedDB.open('ascend.draft-minimum.v1',1)
+      open.onupgradeneeded=()=>open.result.createObjectStore('flags')
+      open.onerror=open.onblocked=skip
+      open.onsuccess=()=>{
+        db=open.result
+        if(done){db.close();return}
+        try{
+          const tx=db.transaction('flags','readwrite',{durability:'strict'})
+          const store=tx.objectStore('flags')
+          const prior=store.count('spent')
+          prior.onsuccess=()=>{if(!prior.result&&!done)store.add(true,'spent')}
+          tx.oncomplete=()=>finish(prior.result===0)
+          tx.onabort=tx.onerror=skip
+        }catch{skip()}
+      }
+    }catch{skip()}
+  })
+}
+function measuredBody(raw){
+  const n=text(raw).length
+  check(raw.startsWith('{')&&raw.endsWith('}'))
+  const extra=Math.max(0,14266-n)
+  const body=extra?'{'+' '.repeat(extra)+raw.slice(1):raw
+  check('{'+body.slice(1+extra)===raw&&JSON.stringify(JSON.parse(body))===raw)
+  check(text(body).length===Math.max(n,14266))
+  return body
+}
 export async function privateMaterials(config,auth,current,action,change,request=fetch){
   const owner=auth.user.id
   const guard=()=>check(current()&&auth.user.id===owner&&auth.expires_at*1000>Date.now())
@@ -58,7 +104,7 @@ export async function privateMaterials(config,auth,current,action,change,request
   // Defaults use their own key and revision across packets for this member only.
   const prefsId=await sha(JSON.stringify(['ascend.private-us.v1',config.base,owner]))
   const prefName='v:materials1:defaults:'+prefsId
-  async function call(method='GET',body,prev,preferences=false,names=[]){
+  async function call(method='GET',body,prev,preferences=false,names=[],measured=false){
     const q=new URLSearchParams({select:'owner_id,record_key,revision,payload'})
     if(method!=='POST'){
       q.set('owner_id','eq.'+owner)
@@ -68,11 +114,18 @@ export async function privateMaterials(config,auth,current,action,change,request
     const headers={apikey:config.key,Authorization:'Bearer '+auth.access_token}
     if(body)Object.assign(headers,{'Content-Type':'application/json',Prefer:'return=representation'})
     guard()
-    const res=await request(config.base+'/rest/v1/career_records?'+q,{
-      method,headers,credentials:'omit',cache:'no-store',redirect:'error',body:body?JSON.stringify(body):undefined,
-      signal:AbortSignal.timeout(18000)
-    })
+    const url=config.base+'/rest/v1/career_records?'+q
+    const init={method,headers,credentials:'omit',cache:'no-store',redirect:'error',
+      body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(18000)}
+    if(measured){
+      check(!preferences&&request===fetch&&directTransport())
+      if(method==='PATCH')init.body=measuredBody(init.body)
+      else check(method==='GET'&&!body)
+    }
+    // The final string goes directly to fetch. No content encoding or length override.
+    const res=await request(url,init)
     check(res.ok)
+    if(measured)check(res.status===200&&!res.redirected&&res.url===url&&directTransport())
     const rows=await res.json()
     guard()
     check(Array.isArray(rows)&&new Set(rows.map(r=>r.record_key)).size===rows.length&&
@@ -114,11 +167,12 @@ export async function privateMaterials(config,auth,current,action,change,request
     check(verified.revision===revision&&JSON.stringify(verified.values)===JSON.stringify(values))
     return verified
   }
-  async function read({id,names,context,source}){
-    const rows=await call('GET',undefined,undefined,false,names)
+  async function read({id,names,context,source},expectedPayload,measured=false){
+    const rows=await call('GET',undefined,undefined,false,names,measured)
     if(!rows.length)return null
     const [a,b,c]=names.map(k=>rows.find(r=>r.record_key===k))
     check(rows.length===3&&a?.revision===1&&b?.revision===1&&c)
+    if(expectedPayload!==undefined)check(c.payload===expectedPayload)
     const key=await localKey(id,false)
     const parts=await Promise.all([a,b,c].map((r,i)=>decrypt(key,context(i,r.revision),r.payload)))
     const packet=await openMaterials(new Blob(parts.slice(0,2)))
@@ -141,8 +195,8 @@ export async function privateMaterials(config,auth,current,action,change,request
   const prior=await read(original)
   const newer=revised?await read(revised):null
   const previous=newer||prior
-  async function verifyParent(result){
-    const old=await read(original)
+  async function verifyParent(result,measured=false){
+    const old=await read(original,undefined,measured)
     check(old&&old.state.revision===result.state.parentRevision)
     assertReplacement(old.packet,result.packet)
     return result
@@ -230,9 +284,17 @@ export async function privateMaterials(config,auth,current,action,change,request
   const key=await localKey(id,false)
   const payload=await encrypt(key,context(2,revision),text(JSON.stringify(state)))
   check(payload.length<=131072)
-  const rows=await call('PATCH',{payload,revision},change.revision,false,names)
+  const eligible=action==='save'&&change.userSave===true&&newer&&revision===2&&
+    source==='9758d0b28fae7fb56d62737265153b99d1a30a315d23da91e5355d75e8925ffc'&&
+    JSON.stringify(answers)!==JSON.stringify(previous.state.answers)&&
+    globalThis.location?.origin==='https://ascend.kristenmartino.ai'&&request===fetch
+  // Consume before transmission, including on timeout or ambiguous completion.
+  const measured=eligible&&directTransport()&&await claimDraftCheck()&&directTransport()
+  const rows=await call('PATCH',{payload,revision},change.revision,false,names,measured)
   check(rows.length===1&&rows[0].record_key===names[2]&&rows[0].revision===revision&&rows[0].payload===payload)
-  const saved=await read(target)
+  const saved=await read(target,measured?payload:undefined,measured)
   check(saved&&JSON.stringify(saved.state)===JSON.stringify(state))
-  return newer?verifyParent(saved):saved
+  if(newer)await verifyParent(saved,measured)
+  guard()
+  return measured?{...saved,minimumVerified:true}:saved
 }
