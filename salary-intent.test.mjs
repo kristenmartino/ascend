@@ -31,3 +31,29 @@ test('factual lookups leave project comparisons and mixed questions in whole-app
   assert(!asksPay('Compare my projects for a pay transparency platform'))
   assert(!asksPay('What are the salary and travel requirements?'))
 })
+
+test('posting salary phrasing and follow-up use verified text without model inference',async()=>{
+  for(const request of ['What does the posting list for salary?','What does the employer offer for compensation?','What does the job pay?']){
+    const out=await chat({...opts,request,model:{create(){throw Error('Unexpected model call')}}})
+    assert.match(out.feedback,/105,000–\$115,000/)
+    assert.equal((await chat({...opts,turns:[out],request:'What is the range?'})).feedback,out.feedback)
+  }
+  assert(!asksPay('What does the posting say about salary and benefits?'))
+})
+const advice={...opts,job:{...job,resume:'ALEX\nEXPERIENCE\n• Built reports.',coverLetter:'I test payments.'},
+  model:{create:async()=>({destroy(){},prompt:async body=>{
+    const letter=JSON.parse(body).current.find(r=>r.id.startsWith('L'))
+    return JSON.stringify({feedback:'Focus',changes:[{id:letter.id,after:'I test invoices.',why:'Clarity'}]})
+  }})}}
+test('advice discards valid unsolicited edits but explicit revision permits them',async()=>{
+  for(const request of ['How can I improve my resume?','How do I rewrite my summary?'])
+    assert.deepEqual((await chat({...advice,request})).changes,[])
+  assert.equal((await chat({...advice,request:'Please rewrite both documents'})).changes.length,1)
+})
+test('content constraints permit edits, vetoes forbid them and line review filters compact phones',async()=>{
+  assert.equal(intent('Rewrite my summary but do not mention Java'),'edit')
+  assert.equal(intent("Revise both but don’t include metrics"),'edit')
+  assert.equal(intent('Do not rewrite my summary'),'discuss')
+  const {passages}=await import('./review-ai.mjs')
+  assert.deepEqual(passages('coverLetter','Contact me directly at 2025550101.'),[])
+})

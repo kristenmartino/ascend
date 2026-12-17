@@ -1,6 +1,6 @@
 import {sections} from './resume-sections.mjs'
-import {useEffect,useRef,useState} from 'react'
-import {chat,asksPay,intent,documents,matchingProfile,screeningContext,stageChanges} from './application-chat.mjs'
+import {useEffect,useMemo,useRef,useState} from 'react'
+import {chat,asksPay,intent,documents,matchingProfile,safeQuestions,screeningContext,stageChanges} from './application-chat.mjs'
 import {languageOptions,checkProfile} from './tailor.mjs'
 import c from './ReviewTools.module.css'
 import s from './Workspace.module.css'
@@ -22,14 +22,15 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
   const last=turns.at(-1)
   const selected=last?.changes.filter(x=>x.decision==='accepted')||[]
   const connected=matchingProfile(job,profile)
-  const contextRows:Array<{id:string,section?:string}>=open?documents(job):[]
+  const contextRows:Array<{id:string,field:string,editable:boolean,section?:string}>=open?documents(job):[]
   const areas=Array.from(new Set<string>(contextRows.filter(r=>r.section&&sections[r.section]).map(r=>sections[r.section].label)))
   const live=check?.questions?JSON.stringify(screeningContext(check)):null
-  const questions=live?JSON.parse(live):threads['questions'+key]||[]
+  const questions=live?JSON.parse(live):safeQuestions(threads['questions'+key])
   useEffect(()=>{
     if(live)setThreads(prev=>({...prev,['questions'+key]:JSON.parse(live)}))
   },[live,key,setThreads])
-  const snapshot=JSON.stringify([job.resume,job.coverLetter,job.answers,job.description,job.title,job.company,questions,connected&&profile.version])
+  // Only an opaque identity enters the thread. Raw answers and contact headers stay out.
+  const snapshot=useMemo(()=>Symbol(),[job.resume,job.coverLetter,job.answers,job.description,job.title,job.company,JSON.stringify(questions),connected&&profile.version])
   const stale=last&&last.snapshot!==snapshot
   const working=!!status
   const prompt=useRef<HTMLTextAreaElement>(null)
@@ -72,7 +73,7 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
       <div className={c.bar}><b>{job.company} · {job.title}</b>
         {!!turns.length&&<button type="button" disabled={working} className={s.link} onClick={()=>{save([]);report('');write('')}}>Clear chat</button>}</div>
       <small>On-device AI · Chat stays in this workspace until refresh or sign-out. Personal decisions are withheld. Nothing is sent to the employer.</small>
-      <details><summary>Whole application · {areas.length} résumé sections · {job.coverLetter?'Cover letter included':'No cover letter'}</summary>
+      <details><summary>Whole application · {areas.length} résumé sections · {contextRows.some(r=>r.field==='coverLetter'&&r.editable)?'Cover letter included':'No cover letter body available'}</summary>
         <p>{areas.join(' · ')||'No recognized résumé sections'}</p>
         <p>Ask about the entire application here. Proposed edits are shown one passage at a time so you can choose which to keep. Contact details are excluded.</p>
       </details>

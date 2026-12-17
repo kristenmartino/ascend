@@ -23,3 +23,44 @@ test('chat protects signatures and free-form answers across current, historical 
   assert.throws(()=>stageChanges(job,rows,[{id:letter.id,after:'Please call 2025550103.'}]))
   assert(stageChanges(job,rows,[{id:letter.id,after:'I support billing.'}]).coverLetter.endsWith('Best,\nAlex Example'))
 })
+
+test('unflagged personal screening answers stay out of the cache, retries, rankings and follow-ups',async()=>{
+  const labels=['Street address','Do you need a work permit?','Expected annual earnings','Describe your work on payments']
+  const questions=screeningContext({questions:labels.map(label=>({kind:'text',label})),answers:['123 Fiction Street','Yes','USD 123456','Tested invoices']})
+  const inputs=[JSON.stringify(questions)]
+  const model={create:async()=>({destroy(){},prompt:async body=>{inputs.push(body);return '{"feedback":"Review complete"}'}})}
+  const opts={job:{...job,resume:job.resume+'\nPROJECTS\n• Built Atlas for payments testing.'},questions,model,signal:new AbortController().signal,progress(){}}
+  const turn=await chat({...opts,turns:[],request:'Review this application'})
+  await chat({...opts,turns:[turn],request:'Compare projects'})
+  await chat({...opts,turns:[turn],request:'What else?'})
+  // Simulate old cached answers reaching a capacity retry without initial filtering.
+  const unsafe=questions.map((q,i)=>({...q,answer:['123 Fiction Street','Yes','USD 123456','Tested invoices'][i]}))
+  const retry={create:async()=>({destroy(){},prompt:async body=>{
+    inputs.push(body)
+    if(inputs.length===5)return null
+    return JSON.parse(body).source?'Tested invoices':'{"feedback":"Reviewed"}'
+  }})}
+  const result=await chat({...opts,model:retry,questions:unsafe,turns:[turn],request:'Review again'})
+  assert(result.sectioned)
+  assert.equal(inputs.length,7)
+  for(const body of inputs){
+    assert.doesNotMatch(body,/123 Fiction Street|"Yes"|123456/)
+    assert.match(body,/Tested invoices/)
+  }
+})
+
+test('headers and interior thanks preserve body offsets, history and trailing signature',async()=>{
+  const coverLetter='Alex Example\r\nDear team,\r\nThank you\r\n  I test payments.\r\nBest,\r\nAlex Example'
+  const role={...job,coverLetter,versions:[{resume:job.resume,coverLetter:coverLetter.replace('test','tested')}]}
+  const rows=documents(role),body=rows.find(r=>r.text==='I test payments.')
+  assert(body)
+  assert.equal(stageChanges(role,rows,[{id:body.id,after:'I test invoices.'}]).coverLetter,coverLetter.replace('payments','invoices'))
+  assert(!rows.some(r=>/Alex Example|Best,/.test(r.text)))
+  let input
+  await chat({job:role,questions:[],turns:[],request:'Review',signal:new AbortController().signal,progress(){},
+    model:{create:async()=>({destroy(){},prompt:async raw=>{input=raw;return '{"feedback":"Done"}'}})}})
+  assert.match(input,/I tested payments/)
+  assert.doesNotMatch(input,/Alex Example|Best,/i)
+  for(const text of ['Alex Example\nDear team,\nI test payments.','Dear team,\nThank you\nI test payments.'])
+    assert(documents({...job,coverLetter:text}).some(r=>r.text==='I test payments.'))
+})

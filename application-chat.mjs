@@ -1,13 +1,17 @@
 import {candidates,comparison,excerpts,rankSchema} from './project-comparison.mjs'
 import {resumeLines,sectionIssue,guidance,style} from './resume-sections.mjs'
 import {languageOptions} from './tailor.mjs'
-import {reviewMode,resolvePosting,directReply,lookupKind} from './review-ai.mjs'
+import {reviewMode,resolvePosting,directReply,lookupKind,contact} from './review-ai.mjs'
 
-const contact=/https?:\/\/\S+|\S+@\S+|(?:www\.)?\b(?:linkedin|github)\.com\/\S+|(?:\+?1[ .-]?)?\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4}\b/gi
 const clean=s=>String(s??'').replace(contact,'[contact removed]')
 export function matchingProfile(job,p){
   const name=s=>s?.split('\n')[0].trim().toLowerCase()
   return !!name(p?.contact)&&name(p.contact)===name(job.resume)
+}
+export function safeQuestions(questions=[]){
+  return questions.map(({question,answer})=>({
+    question:clean(question),answer:reviewMode({label:question,kind:'text'})==='edit'?clean(answer):'[personal decision withheld]'
+  }))
 }
 export function screeningContext(check){
   return (check?.questions||[]).map((q,i)=>({
@@ -17,7 +21,7 @@ export function screeningContext(check){
 const signOff=/^(?:best(?: wishes| regards)?|(?:warm |kind |with )?regards|sincerely(?: yours)?|respectfully|yours (?:truly|sincerely|faithfully)|thanks|thank you)[,!.\s]*$/i
 function historicalText(v,job){
   const resume=String(v.resume||'').trim()
-  const visible=documents(v).map(r=>r.text)
+  const visible=documents({...v,resume:v.resume||job.resume?.split(/\r?\n/)[0]}).map(r=>r.text)
   // Some earlier versions contain just a summary fragment, with no header.
   const name=job.resume?.split(/\r?\n/)[0]?.trim().toLowerCase()
   if(resume&&!/[\r\n]/.test(resume)&&resume.toLowerCase()!==name&&
@@ -31,10 +35,18 @@ export function documents(job){
     if(row.section==='header'||clean(row.text)!==row.text)continue
     rows.push({...row,id:'R'+(rows.length+1),field:'resume'})
   }
-  for(const m of (job.coverLetter||'').matchAll(/[^\r\n]+/g)){
+  const name=job.resume?.split(/\r?\n/)[0]?.trim().toLowerCase()
+  const lines=Array.from((job.coverLetter||'').matchAll(/[^\r\n]+/g),m=>{
     const text=m[0].trim()
-    if(signOff.test(text)||text&&text.toLowerCase()===job.resume?.split(/\r?\n/)[0]?.trim().toLowerCase())break
-    if(text&&clean(text)===text)rows.push({id:'L'+(rows.length+1),field:'coverLetter',start:m.index+m[0].indexOf(text),text,editable:true})
+    return {text,start:m.index+m[0].indexOf(text)}
+  }).filter(({text})=>text&&clean(text)===text&&text.toLowerCase()!==name)
+  // A greeting, an interior thank-you and a header must never terminate the body.
+  const last=lines.at(-1)?.text||''
+  if(signOff.test(lines.at(-2)?.text||'')&&/^[\p{Lu}][\p{L}’'-]*(?:\s+[\p{Lu}][\p{L}’'-]*){0,3}$/u.test(last))lines.pop()
+  if(signOff.test(lines.at(-1)?.text||''))lines.pop()
+  for(const {text,start} of lines){
+    const greeting=/^(?:dear|hello|hi)\b[^.!?]{0,80}[,:]$/i.test(text)
+    rows.push({id:'L'+(rows.length+1),field:'coverLetter',start,text,editable:!greeting})
   }
   return rows
 }
@@ -101,10 +113,11 @@ async function digest(model,context,source,signal,progress){
 export function asksPay(request,turns=[]){
   const current=request.replace(/\bpay (attention|close attention|off|down|for)\b/gi,'')
   if(intent(current)!=='discuss')return false
-  return lookupKind({request:current.trim().replace(/^what does (?:this|the) (?:role|job|position) pay\??$/i,'salary'),target:turns.at(-1)?.payLookup?'salary':''})==='pay'
+  return lookupKind({request:current.trim(),target:turns.at(-1)?.payLookup?'salary':''})==='pay'
 }
 export function intent(request){
-  const caution=/\b(?:should (?:I|we|you)|would (?:I|we|it)|do (?:I|we) need to|what (?:would|should|could) you|do you (?:think|recommend)|do not|don['’]t|not yet|never|just discuss|only discuss|feedback only|advice only|hold off|no (?:suggested |actual )?(?:edits?|changes?|rewrites?|revisions?))\b/i.test(request)
+  const action=request.replace(/\b(?:do not|don['’]t|never)\s+(?:mention|include|add|claim|invent|use|reference|imply|introduce)\b(?!\s+(?:any\s+)?(?:edits?|changes?|revisions?))/gi,'')
+  const caution=/\b(?:how (?:can|could|do|should|would|might) (?:I|we)|how to|should (?:I|we|you)|would (?:I|we|it)|do (?:I|we) need to|what (?:would|should|could) you|do you (?:think|recommend)|do not|don['’]t|not yet|never|just discuss|only discuss|feedback only|advice only|hold off|no (?:suggested |actual )?(?:edits?|changes?|rewrites?|revisions?))\b/i.test(action)
   const veto=caution||/\b(?:discuss first|discussion only|no (?:edits?|revisions?|changes?)|(?:do not|don['’]t|without|before) (?:make |making |suggesting |proposing )?(?:any )?(?:edit|revis|rewrit|chang|draft)\w*)\b/i.test(request)
   if(!veto&&/\b(?:revise|rewrite|redraft|reword|improve (?:my|this|the|both)|suggest (?:edits|changes|revisions)|propose (?:specific )?(?:improvements|edits|changes)|edit (?:this|my|the|both)|(?:apply|make) (?:these|those|the|both|all) (?:changes|edits|revisions)|use the (?:first|second|third) suggestion)\b/i.test(request))return 'edit'
   if(/\bprojects?\b/i.test(request)&&/\b(?:compar\w*|rank\w*|evaluat\w*|selection|strongest|best|keep|replace|remove)\b/i.test(request))return 'rank'
@@ -112,6 +125,7 @@ export function intent(request){
 }
 const discussSchema={type:'object',properties:{feedback:string},required:['feedback'],additionalProperties:false}
 export async function chat({job,profile,questions,turns,request,model,readPosting,signal,progress}){
+  questions=safeQuestions(questions)
   const payLookup=asksPay(request,turns)
   const found=await resolvePosting(job,readPosting,signal,payLookup)
   if(payLookup){
@@ -127,7 +141,7 @@ export async function chat({job,profile,questions,turns,request,model,readPostin
     progress('Comparing selected projects and alternatives…')
     const items=candidates(rows,p,found)
     const posting=clean(found.description)
-    const prompt=rules+' Return exactly '+items.length+' entries, strongest first. Use each of these IDs once and stop after the last project: '+items.map(x=>x.id).join(', ')+'. For each, quote a short exact requirement from the posting in requirement. In reason, use at most 45 words. Name the project exactly and explain how its evidence supports or falls short of that requirement. Respect limits. Return JSON now. No edits.'
+    const prompt=rules+' Return exactly '+items.length+' entries, strongest first. Use each of these IDs once and stop after the last project: '+items.map(x=>x.id).join(', ')+'. For each, quote a short exact requirement from the posting in requirement. In evidence copy the full text field for that project exactly, including punctuation. Do not add commentary. Respect limits. Return JSON now. No edits.'
     let raw=null,source=posting,reduced=false,failure='On-device AI is unavailable.'
     if(items.length&&posting.trim()&&model)try{
       const projects=items.map(({id,name,text,selected,limits})=>({id,name:clean(name),text:clean(text),selected,limits}))

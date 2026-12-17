@@ -6,7 +6,7 @@ const job={title:'Payments manager',company:'Example',descriptionKind:'full',res
   description:'Introduction. '+ 'Work with colleagues. '.repeat(500)+'Test payments regularly. '+ 'Team culture. '.repeat(300)+'Remote in Vermont.'}
 const opts={request,job,questions:[],turns:[{request:'Consider testing',feedback:'Compare testing work',changes:[]}],signal:new AbortController().signal,progress(){}}
 const mock=prompt=>({create:async()=>({destroy(){},prompt})})
-const row={id:'P1',reason:'Atlas shows practical payments testing experience.',requirement:'Test payments regularly.'}
+const row={id:'P1',evidence:'Built Atlas for payments testing.',requirement:'Test payments regularly.'}
 test('oversized project comparison retries with relevant excerpts and identifies reduced scope',async()=>{
   const calls=[]
   const model=mock(async body=>{
@@ -33,4 +33,15 @@ test('project chat explains fallback and never proposes edits for invalid or una
     assert.deepEqual(out.changes,[])
   }
   assert.match((await chat({...opts,job:{...job,description:''}})).feedback,/No posting text/)
+})
+
+test('a real posting excerpt cannot validate invented, unrelated or contradicted project evidence',async()=>{
+  for(const reason of ['Atlas generated $50 million in revenue.','Atlas built a regional weather dashboard.','Atlas never tested payments.','Built Atlas for payments testing. Revenue doubled.']){
+    for(const change of [{reason},{evidence:reason}]){
+      const model=mock(()=>JSON.stringify({ranking:[{...row,...change}]}))
+      const out=await chat({...opts,model})
+      assert.match(out.feedback,/Ranked locally/)
+      assert(!out.feedback.includes(reason))
+    }
+  }
 })

@@ -45,7 +45,7 @@ export function candidates(rows,p,job){
 }
 const str={type:'string'}
 export const rankSchema={type:'object',properties:{ranking:{type:'array',items:{type:'object',
-  properties:{id:str,requirement:str,reason:str},required:['id','requirement','reason'],additionalProperties:false}}},
+  properties:{id:str,requirement:str,evidence:str},required:['id','requirement','evidence'],additionalProperties:false}}},
   required:['ranking'],additionalProperties:false}
 // Preserve the introduction and footer, then favor requirements shared with
 // the candidate projects. Keep excerpts verbatim for quote verification.
@@ -70,12 +70,15 @@ export function comparison(items,raw,posting,connected,failure='',reduced=false)
     if(Array.isArray(ranking)&&new Set(ranking.map(x=>x.id)).size!==ranking.length){
       failure='The AI ranked a project more than once.'
     }else if(ranking.length===items.length){
-      const ordered=ranking.map(({id,reason,requirement})=>{
+      // Model supplies order and source selections only. Never render generated claims.
+      const compact=s=>s.replace(/\s+/g,' ').trim()
+      const ordered=ranking.map(({id,evidence,requirement,reason})=>{
         const item=items.find(x=>x.id===id)
-        if(!item||typeof reason!=='string'||reason.trim().length<24||reason.length>380||
-          typeof requirement!=='string'||requirement.trim().length<8||norm(requirement).length<7||!posting.replace(/\s+/g,' ').includes(requirement.trim().replace(/\s+/g,' '))||
-          !norm(reason).includes(norm(item.name))||/I will|I’ll|provided information/i.test(reason))throw Error()
-        return {...item,reason:reason+' Posting excerpt — “'+requirement.trim()+'”'}
+        if(!item||reason!==undefined||typeof evidence!=='string'||compact(evidence)!==compact(item.text)||
+          typeof requirement!=='string'||norm(requirement).length<7||!compact(posting).includes(compact(requirement)))throw Error()
+        const shared=signals.filter(([,re])=>re.test(item.text)&&re.test(requirement)).map(([label])=>label)
+        const fit=shared.length?'Both mention '+shared.join(', ')+'.':'No clear shared terms for this requirement. Check for transferable experience.'
+        return {...item,reason:fit+' Project — “'+item.text+'” Posting excerpt — “'+requirement.trim()+'”'}
       })
       ranked=ordered
     }

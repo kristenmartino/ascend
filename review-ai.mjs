@@ -27,7 +27,8 @@ export function payPassages(text){
 export function lookupKind(input){
   const r=input.request
   if(/^(?:do you have|can you see|are you (?:using|reading)|show me|what does) (?:access to )?(?:the )?(?:whole|entire|full|complete) (?:job )?(?:description|text|posting|post|ad)(?: say)?[?.! ]*$|^what (?:are you looking at|can you see|text do you have|is your source)[?.! ]*$/i.test(r))return 'source'
-  if(payWords.test(r)&&!/(?:what (?:does|is meant)|explain|mean by|how (?:do|should|can) i|what should i|benefits|requirements|travel|location|remote|and |also )/i.test(r))return 'pay'
+  const payRequest=r.replace(/^what does (?:the |this )?(?:posting|job(?: posting| description)?|role|listing|ad|position|employer|company) (?:say|list|offer|state|specify|mention|show|pay)\b/i,match=>/ pay$/i.test(match)?'salary': '')
+  if(payWords.test(payRequest)&&!/(?:what (?:does|is meant)|explain|mean by|how (?:do|should|can) i|what should i|benefits|requirements|travel|location|remote|and |also |[&,])/i.test(payRequest))return 'pay'
   if(payWords.test(input.target)&&/^(?:what is the range|are you sure|why did you lie|how much|check again|yes it does|look again)[?.! ]*$/i.test(r))return 'pay'
   return ''
 }
@@ -67,13 +68,14 @@ function sourceLabel(job){
   return label+(job.reviewUnavailable?' Couldn’t verify the public posting.':'')
 }
 
-const contact=/https?:\/\/\S+|(?:www\.)?\b(?:linkedin|github)\.com\/\S+|\S+@\S+|(?:\+?1[ .-]?)?\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}\b/gi
+export const contact=/https?:\/\/\S+|(?:www\.)?\b(?:linkedin|github)\.com\/\S+|\S+@\S+|(?:\+?1[ .-]?)?\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4}\b/gi
 const clean=(value,n=700)=>String(value||'').replace(contact,'[removed]').trim().slice(0,n)
+const personalField=/\b(?:(?:street|mailing|residential|home|postal|email|e-mail|current) address|address line|zip(?: code)?|postal code|phone|telephone|mobile number|work(?:ing)? permit|work entitlement|right to work|permission to work|(?:annual|expected|desired|target|current|yearly) earnings|income expectations|first name|last name|full name|date of birth)\b|^(?:address|email|city|state|country|earnings)\b/i
 const sensitive=/\b(?:salary|pay|compensation|visa|sponsor\w*|eligib\w*|authoriz\w*|immigration|citizen\w*|relocat\w*|criminal|conviction|relative|family member|start date|availability|how many years|years of experience|referr\w*|disclos\w*|previously employed|age|government id|notice period|clearance|willing to)\b/i
 export function reviewMode(q){
   if(!q)return 'edit'
   if(q.blocked||q.personal||privateStep(q.label))return 'off'
-  if(commonAnswer(q)||sensitive.test(q.label)||!['text','textarea','combo','select-one','radio'].includes(q.kind))return 'explain'
+  if(commonAnswer(q)||personalField.test(q.label)||sensitive.test(q.label)||!['text','textarea','combo','select-one','radio'].includes(q.kind))return 'explain'
   return 'edit'
 }
 
