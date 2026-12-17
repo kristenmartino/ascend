@@ -29,7 +29,7 @@ const results=[
   /\b(?:save[ds]?|saving|savings)\b/i
 ]
 
-const clauses=text=>normalize(text).split(/(?<=;)|(?<=[.!?])\s+|,\s+|\s+(?:and|while|but|then|whereas)\s+/)
+const clauses=text=>normalize(text).split(/(?<=;)|(?<=[.!?])\s+|,\s+|\s+(?:and|while|but|then|whereas|as|after|before|when|although)\s+/)
 
 // In a mixed-role bullet, "led reporting" cannot substantiate "led testing".
 // Carry a shared verb across a list, but reset at a new role or sentence.
@@ -37,15 +37,16 @@ function ownedActivities(text){
   const activities=new Set()
   let leading=false
   for(const clause of clauses(text)){
-    const role=clause.match(ownership)?.[0]
-    if(contribution.test(clause))leading=false
-    else if(role)leading=true
+    const role=clause.matchAll(ownership).next().value
+    const support=clause.search(contribution)
+    if(role)leading=support<0||role.index<support
+    else if(support>=0)leading=false
     if(leading){
-      const action=role?clause.slice(clause.indexOf(role)+role.length):clause
+      const action=clause.slice(role?role.index+role[0].length:0,support<0?undefined:support)
       const activity=words(action).trim().replace(/^(?:the|a|an) /,'')
       if(activity)activities.add(activity)
     }
-    if(/[;.!?]$/.test(clause))leading=false
+    if(support>=0||/[;.!?]$/.test(clause))leading=false
   }
   return activities
 }
@@ -57,14 +58,12 @@ function metrics(text){
   let result=-1
   for(const clause of clauses(text)){
     // A shared verb can apply to multiple outcomes within one sentence.
-    const verb=results.findIndex(pattern=>pattern.test(clause))
-    if(verb!==-1)result=verb
+    const directions=results.filter(pattern=>pattern.test(clause))
+    // If multiple directions remain together, require the original wording.
+    if(directions.length)result=directions.length===1?directions[0]:words(clause)
     const frequency=clause.match(/\b(?:hourly|daily|weekly|monthly|quarterly|annually|yearly|(?:per|each|every) (?:hour|day|week|month|quarter|year))\b/g)?.join(' ')
     const measures=[...clause.matchAll(measure)]
     const amounts=[...clause.matchAll(quantity),...clause.matchAll(spelledCount)]
-    if(!amounts.length&&result!==-1){
-      for(const [subject] of measures)pairs.push({subject,result})
-    }
     for(const match of amounts){
       const prior=measures.findLast(m=>m.index<match.index)
       const subject=prior||measures[0]
@@ -72,6 +71,11 @@ function metrics(text){
       const limit=prefix.match(/\b(?:up to|at most|at least|nearly|about|around|approximately|over|more than|less than)\s*$|~\s*$/)?.[0]||''
       const relation=prefix.slice(0,prefix.length-limit.length).trim().match(/\b(?:by|to|from|at)$/)?.[0]
       pairs.push({amount:match[0],subject:subject?.[0],limit,relation,frequency,result})
+    }
+    // Store the outcome separately so omitting a figure is allowed. Any
+    // retained figure still needs its original subject, limit and direction.
+    if(result!==-1){
+      for(const [subject] of measures)pairs.push({subject,result})
     }
     if(/[;.!?]$/.test(clause))result=-1
   }

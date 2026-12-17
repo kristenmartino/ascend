@@ -584,6 +584,11 @@ test('Core #91 claim probes require specific unrestricted evidence in both edito
     ['Reviewed 20 invoices.','Reviewed 20 invoices monthly.'],
     ['Used Excel.','Used Excel and R.'],
     ['Tested invoices.','Tested invoices for ten years.'],
+    ['Costs fell as sales rose.','Costs rose as sales fell.'],
+    ['Reduced costs as sales increased.','Increased costs as sales decreased.'],
+    ['Led reporting after supporting testing.','Led testing after supporting reporting.'],
+    ['Led reporting and supported testing.','Led testing with support from reporting.'],
+    ['Reduced costs by up to 20% and increased sales.','Reduced costs by 20% and increased sales.'],
     ['Supported the team lead.','Was the team lead.']
   ]){
     const job={...claimJob,resume:claimJob.resume.replace('Tested invoices.',before)}
@@ -637,4 +642,20 @@ test('#46 checks unnumbered outcomes and responsibility per activity in both edi
   assert.equal(claimIssue({text:'Reduced costs and increased sales.'},'Boosted sales and cut costs.'),'')
   assert.equal(claimIssue({text:'Assisted with testing and led reporting.'},'Led reporting and supported testing.'),'')
   assert.equal(claimIssue({text:'Reduced costs and errors.'},'Cut errors and reduced costs.'),'')
+})
+
+test('#92 permits dropping a number and reordering supported work in both editors',()=>{
+  for(const [before,after] of [
+    ['Reduced costs by 20% and increased sales.','Reduced costs and increased sales.'],
+    ['Reduced costs and errors.','Cut errors and reduced costs.'],
+    ['Costs fell as sales rose.','Sales rose while costs fell.'],
+    ['Led reporting after supporting testing.','Supported testing and led reporting.'],
+    ['Led reporting and analysis and supported testing.','Supported testing and led analysis and reporting.']
+  ]){
+    const job={...claimJob,resume:claimJob.resume.replace('Tested invoices.',before)}
+    const rows=documents(job),part=rows.find(r=>r.section==='experience'),draft='• '+after
+    const expected=job.resume.replace(part.text,draft)
+    assert.equal(revise(job.resume,part,draft),expected)
+    assert.equal(stageChanges(job,rows,[{id:part.id,after:draft}]).resume,expected)
+  }
 })
