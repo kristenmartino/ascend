@@ -1,0 +1,65 @@
+// One reviewed release, one source snapshot. No profile, provider ID or document in the bundle.
+export const pin='e63379e9d92aee07d4b47f4a0210e167bd74046517f2b0b2a01c29087012dfa6'
+const check=ok=>{if(!ok)throw new Error('Review file mismatch')}
+function exact(a,b){
+  if(a===b)return true
+  if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false
+  return Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.hasOwn(b,k)&&exact(a[k],b[k]))
+}
+export async function sha(value){
+  const input=typeof value==='string'?new TextEncoder().encode(value):value
+  const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',input))
+  return Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')
+}
+export async function openMaterials(file){
+  check(file && file.size>0 && file.size<3000000)
+  const obj=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()))
+  check(obj?.kind==='ascend.private-packet.v1'&&exact(Object.keys(obj).sort(),
+    ['draft','draftText','index','indexText','kind','listing','listingText','prompts','resumeBase64']))
+  const {draftText,indexText,listingText,prompts,resumeBase64}=obj
+  const raw=[draftText,indexText,listingText,prompts]
+  check([...raw,resumeBase64].every(v=>typeof v==='string'&&v.length>0))
+  const bytes=Uint8Array.from(atob(resumeBase64),c=>c.charCodeAt(0))
+  const hashes=await Promise.all([...raw,bytes].map(sha))
+  check(await sha(JSON.stringify(hashes))===pin)
+  const [draft,index,listing]=raw.slice(0,3).map(x=>JSON.parse(x))
+  check(exact(draft,obj.draft)&&exact(index,obj.index)&&exact(listing,obj.listing))
+  check(draft.status==='local draft'&&draft.approval===false&&draft.submission===false&&
+    draft.locationSelectionVerified===false&&draft.historyVerified===false&&
+    index.kind==='local review only'&&index.sourceSHA256===hashes[0]&&index.visibleTextSHA256===hashes[3]&&
+    index.completeForm===false&&index.submission===false&&index.approval===false&&
+    index.ownerId===null&&index.workspaceJobId===null&&index.savedRevision===null&&index.selectedLocation===null)
+  check(draft.role===listing.text&&draft.posting===listing.hostedUrl&&index.posting===draft.posting&&
+    draft.destination===listing.applyUrl&&index.destination===draft.destination&&draft.destination===draft.posting+'/apply')
+  check(exact(draft.resume,index.resume)&&draft.resume.bytes===bytes.length&&draft.resume.sha256===hashes[4]&&
+    String.fromCharCode(...bytes.slice(0,5))==='%PDF-')
+  check(draft.questions.length===4&&index.questions.length===4)
+  const lines=prompts.split('\n')
+  const notice=lines.find(line=>line.startsWith('We may use artificial intelligence'))
+  check(notice)
+  draft.questions.forEach((q,i)=>{
+    const r=index.questions[i],pos=lines.indexOf(q.prompt)
+    check(r.index===i&&r.prompt===q.prompt&&q.required&&r.required&&r.ownerConfirmedHere===false&&
+      r.selection===null&&r.providerControl===null&&exact(r.visibleOptions,i<2?['Yes','No']:[])&&
+      pos>0&&lines[pos+1]==='✱'&&typeof q.answer==='string')
+    if(i<2){check(exact(lines.slice(pos+2,pos+4),r.visibleOptions));q.answer=''}
+  })
+  return {draft,listing,notice,bytes,source:pin}
+}
+export function ready(answers,checks){
+  return answers.length===4&&answers.slice(0,2).every(v=>v==='Yes'||v==='No')&&
+    answers.slice(2).every(v=>typeof v==='string'&&v.trim()&&v.length<=5000)&&
+    checks.length===3&&checks.every(v=>v===true)
+}
+
+// A packet can only be opened by its intended signed-in recipient.
+// The deployment contains a one-way commitment, never the account address.
+const recipient='95bd775b60cd8f04ace4b22fdb2703de82ad1edc56c2d1b05d9ed96b1b5621b8'
+export async function matchesRecipient(email){
+  return typeof email==='string'&&email.length>0&&
+    await sha(JSON.stringify(['recipient.v1',pin,email.trim().toLowerCase()]))===recipient
+}
+export async function decision(owner,revision,answers){
+  check(owner&&Number.isSafeInteger(revision)&&revision>0&&ready(answers,[true,true,true]))
+  return sha(JSON.stringify(['ascend.materials-only.v1',owner,pin,revision,answers]))
+}

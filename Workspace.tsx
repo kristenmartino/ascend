@@ -62,7 +62,7 @@ const pageSize = 20
 const filters = {q:'', stage:'', source:'', track:'', sort:'Priority'}
 const tabNames = ['Today','Pipeline','Review']
 
-export default function Workspace({data,careerAccess,actor,preview,busy,error,save,refresh,lock,readPosting,applyNow,planAccess,studyLinks,planHistory,owner,applySelected,checkForm}:any) {
+export default function Workspace({data,careerAccess,actor,preview,busy,error,save,refresh,lock,readPosting,applyNow,planAccess,studyLinks,planHistory,owner,applySelected,checkForm,privatePanel}:any) {
   const tabs = careerAccess ? ['Today',...(planAccess?['Planner','Activity']:[]),'Applications','Network','Insights','Review'] : planAccess ? ['Today','Planner','Activity','Pipeline','Review'] : tabNames
   const [preparing,prepare]=useState(false)
   const lockedUI=busy||preparing
@@ -100,7 +100,10 @@ export default function Workspace({data,careerAccess,actor,preview,busy,error,sa
   const [focus,focusOn]=useState<any>(null)
   const toHub=(next,entry=null)=>{if(go(next))focusOn(entry)}
   const change = (patch) => { update(f=>({...f,...patch})); pageTo(0) }
+  const leaveReview=()=>view!=='Review'||!privatePanel||
+    window.dispatchEvent(new Event('ascend-leave-review',{cancelable:true}))
   function go(next, patch={}) {
+    if(next!==view&&!leaveReview())return false
     if(lockedUI||hub.saving)return false
     if(['Planner','Activity'].includes(view)&&next!==view&&!leavePlanner())return
     if(careerAccess||['Planner','Activity'].includes(next)||['#activity','#planner'].includes(window.location.hash))
@@ -188,7 +191,7 @@ export default function Workspace({data,careerAccess,actor,preview,busy,error,sa
         </nav>
         <div className={s.user}>
           <span className={s.actor} title={actor}>{preview?'Local preview':actor}</span>
-          <button className={s.icon} disabled={lockedUI||!!hub.saving} aria-label="Refresh workspace" title="Refresh workspace" onClick={()=>{if(leavePlanner())refresh()}}><Icon name="refresh"/></button>
+          <button className={s.icon} disabled={lockedUI||!!hub.saving} aria-label="Refresh workspace" title="Refresh workspace" onClick={()=>{if(leavePlanner()&&leaveReview())refresh()}}><Icon name="refresh"/></button>
           <button className={s.icon} disabled={lockedUI} aria-label="Workspace settings" title="Workspace settings" onClick={()=>setModal('settings')}><Icon name="sliders"/></button>
           {!preview && <button className={s.icon} disabled={lockedUI} aria-label="Lock workspace" title="Lock workspace" onClick={()=>{if(leavePlanner())lock()}}><Icon name="lock"/></button>}
         </div>
@@ -236,6 +239,7 @@ export default function Workspace({data,careerAccess,actor,preview,busy,error,sa
       </section>}
       {view==='Today'&&planAccess&&<TodayGuide data={data} day={day} history={planHistory} disabled={lockedUI} go={()=>go('Planner')}/>}
       {view==='Today'&&careerAccess&&<Coach {...{hub,day,toHub}}/>}
+      {view==='Review'&&!preview&&privatePanel}
       {view==='Review' && <DailyQueue key={day} linkIds={queueLinks} {...{threads,setThreads,data,actor,profile,setProfile,day,save,open,readPosting,applySelected,checkForm,busy,prepare}}/>}
       {(view!=='Review'||counts.review>0)&&<section ref={shell} inert={view==='Review'&&lockedUI} tabIndex={-1} className={s.list} aria-label="Opportunities">
         <div className={s.listTop}>
