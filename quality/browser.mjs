@@ -31,12 +31,16 @@ try{
         create:async()=>({destroy(){},prompt:async json=>{
           const input=JSON.parse(json)
           window.trialPrompts.push(json)
+          if(input.passages?.[0]?.checks)return JSON.stringify([{part:'letter',text:'I checked sales reports.\n[NAME]'}])
           if(input.passages)return JSON.stringify(input.passages.map(({part,sources})=>({
             part,supported:true,complete:true,reason:'Checked the evidence.',
             citations:sources.map(({id,text})=>({id,quote:text}))
           })))
           if(input.draft)return 'Keep internal reporting scope.'
-          if(input.first)return JSON.stringify(input.first)
+          if(input.first){
+            if(window.innerWidth<500)input.first.coverLetter='I increased sales by 40%.'
+            return JSON.stringify(input.first)
+          }
           const item=input.evidence.find(e=>e.id==='accuracy')
           return JSON.stringify({resume:'[CONTACT]\n• '+item.text,coverLetter:'I checked sales reports.\n[NAME]',
             answers:['I used SQL to investigate discrepancies.'],notes:{letterIds:[item.id],answerIds:[[item.id]],gaps:[]}})
@@ -72,7 +76,12 @@ try{
     await page.waitForFunction(()=>document.body.innerText.includes('On-device revision'))
     assert.match(await page.$eval(preview,e=>e.textContent),/I used SQL to investigate discrepancies/)
     const requests=await page.evaluate(()=>window.trialPrompts)
-    assert.equal(requests.length,4)
+    assert.equal(requests.length,width<500?5:4)
+    if(width<500){
+      assert.match(await page.$eval(preview,e=>e.textContent),/focused correction · letter/)
+      assert.match(requests[3],/40%/)
+      assert.doesNotMatch(requests[4],/40%/)
+    }
     assert.equal(JSON.parse(requests[0]).strategy.preferredId,'accuracy')
     assert.match(JSON.parse(requests[1]).style[0],/Remove filler/)
     assert.doesNotMatch(requests.join(''),/alex@example|Alex Taylor/i)

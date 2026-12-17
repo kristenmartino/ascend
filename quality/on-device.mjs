@@ -1,3 +1,4 @@
+import {correctionTask} from './correction.mjs'
 import {auditTask} from './audit.mjs'
 import {languageOptions} from '../tailor.mjs'
 import {contact} from '../review-ai.mjs'
@@ -29,5 +30,6 @@ export async function onDevice(ctx,model,signal,status=(_message)=>{}){
     write:p=>run('Drafting from selected evidence…',instructions.strategist+' '+instructions.writer,p,true),
     critique:p=>run('Checking scope and relevance…',instructions.reviewer,p,false),
     revise:p=>run('Revising the package…',instructions.revise,p,true),
+    correct:p=>run('Correcting flagged passages…',correctionTask,p,true),
     audit:p=>run('Checking the revised claims…',auditTask,p,true)})
 }

@@ -1,3 +1,4 @@
+import {authorityClaim,expandedAuthority} from './authority.mjs'
 import {attributionConflict,sameDatedAction} from './attribution.mjs'
 import {referencedGap,scopedAbsence,sameReview,sessionAverage,firstPerson,restatedRates,sameBounds,pairedDenial,separateDenial,nounList,withoutCredential,sameExclusion} from './phrasing.mjs'
 import {claimIssue} from '../claim-review.mjs'
@@ -73,6 +74,7 @@ function conflicts(e,line){
   const prior=tokens(e.text)
   const claim=tokens(line)
   if(prior===claim)return false
+  if(expandedAuthority(prior,claim,source.slice(1)))return true
   if(attributionConflict(prior,source.slice(1),claim)||reversedTiming(prior,claim))return true
   if((claim.match(rank)||[]).some(term=>!prior.includes(term)))return true
   // Keep the whole denial, including objects, quantities and time bounds.
@@ -158,7 +160,11 @@ export function checkPassage(ctx,text,ids){
       else issues.push(index+1)
       continue
     }
-    if(!past(line)&&!line.match(rank)&&!/\b(?:never|did not|didn't|haven't|was not|wasn't|were not|weren't)\b/i.test(line)&&!/\b(?:my|our|myself|personally|previously)\b/i.test(line))continue
+    if(!past(line)&&!line.match(rank)&&!/\b(?:never|did not|didn't|haven't|was not|wasn't|were not|weren't)\b/i.test(line)&&!/\b(?:my|our|myself|personally|previously)\b/i.test(line)){
+      const claim=tokens(line)
+      if(authorityClaim(claim)&&!sources.some(e=>!expandedAuthority(tokens(e.text),claim,(e.limits||[]).map(tokens))))issues.push(index+1)
+      continue
+    }
     if(!sources.some(e=>sourceCheck(e,line,mentioned)))issues.push(index+1)
   }
   return {issues,limitations}

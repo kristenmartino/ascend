@@ -120,6 +120,7 @@ export default function QualityPanel({profile,job,ids,family,focus,sample,status
       {alternative&&<div className={s.priority}>
         <h4>On-device revision · Human review required</h4>
         {!alternative.draft?<p role="alert">Revision withheld. {alternative.flags.join(' · ')}</p>:<>
+          {alternative.corrected.length>0&&<p>Rechecked after a focused correction · {alternative.corrected.join(', ')}</p>}
           <p>Source IDs are suggestions. Check attribution, numbers, limits and any proposed actions.</p>
           {alternative.limitations.length>0&&<p>Check these statements of limited experience · {alternative.limitations.join(', ')}</p>}
           <pre>{alternative.draft.resume}</pre><pre>{alternative.draft.coverLetter}</pre>
