@@ -111,3 +111,44 @@ test('each private save carries the inspected workspace revision without storing
   for(const revision of [0,1])await saveReview(config,auth,binding,{revision,answers:['Example']},request)
   assert.deepEqual(methods,['POST','PATCH'])
 })
+
+test('a last-moment shared edit invalidates approval on reopen without losing private answers',async()=>{
+  const {packet}=await import('./delivery.mjs')
+  const {createHash}=await import('node:crypto')
+  const resume='TEST FICTION\nMadison, WI | 202-555-0100 | test@example.invalid\n\nEXPERIENCE\n'+'Weekly reporting and inventory counts. '.repeat(6)
+  const role={...job,resume,versions:[{...job.versions[0],resume}]}
+  const shared=revision=>({data:{jobs:[role],notes:'Unrelated edit '+revision},revision})
+  const report=inspect(source())
+  const answers=['Yes','No','Yes']
+  const docs=packet(role,'test@example.invalid')
+  const files=await Promise.all(['resume','coverLetter'].map(async kind=>{
+    const pdf=await makePdf(docs,kind)
+    return {kind,sha256:createHash('sha256').update(pdf).digest('hex'),size:pdf.length}
+  }))
+  let current=shared(7),stored=null,writes=0
+  async function request(link,{method,headers,body}){
+    if(method==='GET')return Response.json(link.includes('/members?')?[{id:'actor'}]:stored?[stored]:[])
+    assert.equal(JSON.parse(headers['x-ascend-screen-v1']).revision,current.revision)
+    if(++writes===2)current=shared(8)
+    stored={owner_id:'actor',revision:1,...stored,...JSON.parse(body)}
+    return Response.json([stored])
+  }
+  const review=(action,revision)=>privateReview({
+    config:{base:'https://fixture.invalid',key:'fixture'},auth:{user:{id:'actor'},access_token:'fixture'},
+    snapshot:structuredClone(current),scan:async()=>report,latest:async()=>current,active:()=>true,request
+  },role.id,1,action,{revision,answers,digest:report.digest,files,until:Date.now()+120000})
+  await review('save',0)
+  await assert.rejects(review('approve',1))
+  assert(JSON.parse(stored.payload).approval)
+  const reopened=await review('read')
+  assert.deepEqual(reopened.answers,answers)
+  assert.equal(reopened.reviewedAt,undefined)
+  const approved=await review('approve',2)
+  assert(approved.reviewedAt)
+  assert.equal((await review('read')).reviewedAt,approved.reviewedAt)
+  current=shared(9)
+  const after=await review('read')
+  assert.deepEqual(after.answers,answers)
+  assert.equal(after.reviewedAt,undefined)
+  assert.equal(writes,3)
+})
