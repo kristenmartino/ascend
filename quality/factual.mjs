@@ -1,3 +1,4 @@
+import {firstPerson,sameBounds,pairedDenial,separateDenial,nounList,withoutCredential,sameExclusion} from './phrasing.mjs'
 import {claimIssue} from '../claim-review.mjs'
 
 // Restrict the exception to an entire, first-person boundary. In particular,
@@ -12,6 +13,7 @@ function limitation(line,employers){
   // A limit on what can be verified does not support a second action,
   // an employer attribution or a subordinate clause about the applicant.
   if(!tail||employers.length||/[,()\[\]{}]|\b(?:at|for|through|where|from|as|personally|having|with whom|by|including|following|of \w+ing|founder|cofounder|owner|director|manager|chief|president|head of)\b/i.test(tail))return false
+  if(/\band\b/i.test(tail)&&nounList(tail))return true
   if(/[\d%$;:!?]|\b(?:but|however|yet|although|though|instead|despite|only|while|because|after|before|then|until|since|also|except|whereas|which|who|when|that I|that we|we|our|my|and|did|do|have|was|am|is|now|still|not|never)\b/i.test(tail))return false
   // A reference to the applicant inside the object can itself be a claim.
   return !/\bI\b/i.test(tail)&&!tail.match(ownership)&&!action.test(tail.replace(/\ba measured (?=improvement|change|reduction|increase)/ig,''))&&!/[—–]/.test(tail)
@@ -79,6 +81,12 @@ function sourceCheck(e,line,employers){
   if(exactOther(e,line))return true
   if(/^I (?:did not|didn't|never|have not|haven't) [^,;.!?]+[.]?$/i.test(line)&&
     (e.limits||[]).some(s=>tokens(s)===tokens(line)))return true
+  const limits=e.limits||[]
+  if(pairedDenial(limits,line)||sameExclusion(limits,line))return true
+  const credential=withoutCredential(e.text,limits,line)
+  if(credential&&sourceCheck(e,credential,employers))return true
+  const rest=separateDenial(limits,line)
+  if(rest&&sourceCheck(e,rest,employers))return true
   if(conflicts(e,line))return false
   const prior=normalize(e.text)
   const verbs=line.match(ownership)||[]
@@ -93,14 +101,24 @@ function sourceCheck(e,line,employers){
   const name=where?.[1].trim()
   const matches=name&&e.employer&&(e.employer===name||e.employer.startsWith(name+' '))
   const assertion=matches?line.replace(where[0],'').replace(/^,\s*/,''):line
-  return !claimIssue({text:prior},assertion,{},null)
+  return !claimIssue({text:prior},sameBounds(prior,assertion)?prior:assertion,{},null)
 }
 export function checkPassage(ctx,text,ids){
   const sources=ctx.evidence.filter(e=>ids.includes(e.id))
   const lines=text.split(/(?<=[.!?])\s+|[\r\n;]+/).map(normalize).filter(Boolean)
   const limitations=[],issues=[]
-  for(const [index,line] of lines.entries()){
-    const mentioned=ctx.profile.jobs.filter(j=>j.name&&line.toLowerCase().includes(normalize(j.name).toLowerCase()))
+  // A multi-sentence quote can carry its own qualifier in the second
+  // sentence. Check the complete approved passage, never its fragments.
+  const quotes=sources.map(e=>({e,quote:firstPerson(normalize(e.text))}))
+    .filter(({quote})=>quote&&/[.!?] |;/.test(quote))
+    .map(({e,quote})=>({e,quote,parts:quote.split(/(?<=[.!?]) |; */).filter(Boolean)}))
+  const employers=s=>ctx.profile.jobs.filter(j=>j.name&&s.toLowerCase().includes(normalize(j.name).toLowerCase()))
+  for(let index=0;index<lines.length;index++){
+    const line=lines[index]
+    const whole=quotes.find(({e,quote,parts})=>parts.length>1&&
+      parts.every((part,i)=>part===lines[index+i])&&sourceCheck(e,quote,employers(quote)))
+    if(whole){index+=whole.parts.length-1;continue}
+    const mentioned=employers(line)
     if(boundary.test(line)){
       if(limitation(line,mentioned))limitations.push(index+1)
       else issues.push(index+1)

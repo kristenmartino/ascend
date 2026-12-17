@@ -41,3 +41,42 @@ test('a missing record, qualified negation or second denied action cannot become
   for(const line of ['I verified the data.', 'I edited the diagram after changing the axes.', 'I edited it without voting.'])
     assert.ok(run(line).issues.length,line)
 })
+
+test('equivalent closed bounds preserve the object, units, rate and observation window',()=>{
+  const run=line=>check('I processed at least 20 and at most 40 invoices on each of five days.',[],line)
+  const good='I processed no fewer than 20 and no more than 40 invoices per day over five days.'
+  assert.deepEqual(run(good).issues,[])
+  for(const bad of [good.replace('no more','more'),good.replace('40','41'),good.replace('per day','per month'),good.replace('five','six')])
+    assert.ok(run(bad).issues.length,bad)
+})
+test('negative coordination needs two full separate exclusions, and the rest still gets checked',()=>{
+  const limits=['I did not use the automated scanner.','I did not create the report.']
+  const run=s=>check('I counted boxes by hand.',limits,s)
+  assert.deepEqual(run('I neither used the automated scanner nor created the report.').issues,[])
+  assert.deepEqual(run('I counted boxes by hand without using the automated scanner.').issues,[])
+  for(const s of ['I counted 200 boxes without using the automated scanner.',
+    'I used the automated scanner without creating the report.',
+    'I neither used the automated scanner nor created the report in May.',
+    'I neither used the automated scanner nor managed the report.'])
+    assert.ok(run(s).issues.length,s)
+})
+test('simple coordinated uncertainty never includes a personal action or an employer',()=>{
+  const run=s=>check('Tested workflows.',[],s)
+  assert.deepEqual(run('I cannot verify laboratory and field testing experience.').limitations,[1])
+  for(const s of ['I cannot verify laboratory and field testing at Fictional Works.',
+    'I cannot verify sales and I led releases.','I cannot verify field testing and revenue increased.'])
+    assert.deepEqual(run(s).issues,[1])
+})
+test('a negative credential never transfers the observed action to the applicant',()=>{
+  const run=s=>check('I operated a bench saw and observed a specialist calibrate it.',
+    ['I was not certified to service it.','I never calibrated the saw.'],s)
+  assert.deepEqual(run('I operated the saw without a servicing certification and watched a specialist calibrate it.').issues,[])
+  assert.ok(run('I calibrated the saw without a servicing certification and watched a specialist calibrate it.').issues.length)
+  assert.ok(run('I operated the saw without a welding certification and watched a specialist calibrate it.').issues.length)
+})
+test('an explicit passive denial can be restated without changing object or timeframe',()=>{
+  const run=s=>check('I recorded a simulated presentation.',['It was never shown to the public.'],s)
+  assert.deepEqual(run('It was not shown publicly.').issues,[])
+  assert.deepEqual(run('It was not shown publicly until June.').issues,[1])
+  assert.deepEqual(run('It was not released publicly.').issues,[1])
+})
