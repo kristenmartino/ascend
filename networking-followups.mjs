@@ -65,10 +65,14 @@ export function outreachReport({ownerKey,events,today,from='0001-01-01',through=
   const answered = new Set(), declined = new Set()
   const stats = Object.fromEntries(outcomes.map(type=>[type,new Set()]))
   const ask = e => e.contactKey+'|'+e.purpose
+  // Unattributed declines pause that contact/purpose for manual reconciliation.
+  // They are not evidence that any particular send received a response.
+  const pendingDeclines = new Set()
   let unrelated = 0
   for (const e of active) if (replies.includes(e.type)) {
     const original = index.get(e.sendId)
     if (!id(e.sendId) || !same(original,e) || original.type !== 'Sent' || voided.has(original.id)) {
+      if (e.type === 'Decline') pendingDeclines.add(ask(e))
       unrelated++
       continue
     }
@@ -80,13 +84,14 @@ export function outreachReport({ownerKey,events,today,from='0001-01-01',through=
   const contacts = rows => new Set(rows.map(e=>e.contactKey)).size
   const rate = (numerator,denominator) => ({numerator,denominator,rate:denominator ? numerator/denominator : null})
   // Cohort filters affect statistics only. A decline outside the window still suppresses reminders.
-  const reminders = sent.filter(e=>!answered.has(e.id) && !declined.has(ask(e)))
+  const reminders = sent.filter(e=>!answered.has(e.id) && !declined.has(ask(e)) && !pendingDeclines.has(ask(e)))
     .map(e=>({sendId:e.id,contactKey:e.contactKey,purpose:e.purpose,...nextDate(e,hold)}))
     .sort((a,b)=>compare(a.due,b.due)||compare(a.sendId,b.sendId))
+  const asks = set => [...set].sort().map(k=>{
+    const [contactKey,purpose] = k.split('|')
+    return {contactKey,purpose}
+  })
   return {messages:rate(answeredSends.length,cohort.length),contacts:rate(contacts(answeredSends),contacts(cohort)),
     outcomes:Object.fromEntries(outcomes.map(type=>[type,stats[type].size])),
-    reminders,unrelated,declinedAsks:[...declined].sort().map(k=>{
-      const [contactKey,purpose] = k.split('|')
-      return {contactKey,purpose}
-    })}
+    reminders,unrelated,declinedAsks:asks(declined),declinesToReview:asks(pendingDeclines)}
 }
