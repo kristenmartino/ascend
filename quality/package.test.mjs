@@ -209,3 +209,19 @@ test('a selected independent example keeps its prominent position and explicit s
   for(const resume of [preview.resume,result.draft.resume])
     assert.ok(resume.split('EXPERIENCE')[0].includes('Independent project — '+profile.items.find(i=>i.id==='accuracy').text))
 })
+
+test('a knowledge gap cannot establish an employer or achievement in a subordinate clause',()=>{
+  const ctx=prepare({...input,questions:[{label:'Describe a project using SQL.',limit:250}]})
+  const both=text=>reviewDraft(ctx,{...draft,coverLetter:text,answers:[text],
+    notes:{letterIds:['report'],answerIds:[['report']],gaps:[]}})
+  for(const line of ['I cannot verify revenue trends, having personally founded Example Logistics.',
+    'I cannot verify the revenue impact of teaching SQL at Example Logistics.',
+    'I cannot verify the impact of founding a company.', 'I cannot verify which product I launched.', 'I cannot verify growth as president.',
+    'I cannot verify the revenue impact of my work.', 'I cannot verify results for a former client.']){
+    assert.equal(both(line).flags.length,2,line)
+    assert.deepEqual(both(line).limitations,[])
+  }
+  const plain=both('I cannot verify revenue trends.')
+  assert.deepEqual(plain.flags,[])
+  assert.equal(plain.limitations.length,2)
+})

@@ -7,9 +7,12 @@ const ownership=/\b(?:approved|deployed|owned|implemented|led|managed|commanded|
 const action=/\b(?:achieved|automated|built|created|delivered|designed|developed|drove|earned|established|grew|improved|increased|introduced|maintained|measured|raised|ran|recovered|reduced|released|saved|secured|sold|trained|used|won|wrote|generated|cut|doubled|tripled)\b/i
 const pastStatement=/\b(?:I|we) (?!would\b|could\b|might\b|want\b|hope\b|am interested\b|look forward\b)\w+|\b(?:I|we)'ve\b|\b(?:my|our) (?:project|work|experience|role|team|contribution|responsibility|results?)\b/i
 const boundary=/^I (?:(?:cannot|can't|couldn't|could not) (?:claim|confirm|verify|trace|attribute|substantiate|quantify|establish|document)|have no (?:documented experience|verified experience|evidence|record|basis))\s+(.+)/i
-function limitation(line){
+function limitation(line,employers){
   const tail=boundary.exec(line)?.[1]
-  if(!tail||/[\d%$;:!?]|\b(?:but|however|yet|although|though|instead|despite|only|while|because|after|before|then|until|since|also|except|whereas|which|who|when|that I|that we|we|our|my|and|did|do|have|was|am|is|now|still|not|never)\b/i.test(tail))return false
+  // A limit on what can be verified does not support a second action,
+  // an employer attribution or a subordinate clause about the applicant.
+  if(!tail||employers.length||/[,()\[\]{}]|\b(?:at|for|through|where|from|as|personally|having|with whom|by|including|following|of \w+ing|founder|cofounder|owner|director|manager|chief|president|head of)\b/i.test(tail))return false
+  if(/[\d%$;:!?]|\b(?:but|however|yet|although|though|instead|despite|only|while|because|after|before|then|until|since|also|except|whereas|which|who|when|that I|that we|we|our|my|and|did|do|have|was|am|is|now|still|not|never)\b/i.test(tail))return false
   // A reference to the applicant inside the object can itself be a claim.
   return !/\bI\b/i.test(tail)&&!tail.match(ownership)&&!action.test(tail.replace(/\ba measured (?=improvement|change|reduction|increase)/ig,''))&&!/[—–]/.test(tail)
 }
@@ -97,9 +100,13 @@ export function checkPassage(ctx,text,ids){
   const lines=text.split(/(?<=[.!?])\s+|[\r\n;]+/).map(normalize).filter(Boolean)
   const limitations=[],issues=[]
   for(const [index,line] of lines.entries()){
-    if(limitation(line)){limitations.push(index+1);continue}
+    const mentioned=ctx.profile.jobs.filter(j=>j.name&&line.toLowerCase().includes(normalize(j.name).toLowerCase()))
+    if(boundary.test(line)){
+      if(limitation(line,mentioned))limitations.push(index+1)
+      else issues.push(index+1)
+      continue
+    }
     if(!past(line)&&!/\b(?:never|did not|didn't|haven't|was not|wasn't|were not|weren't)\b/i.test(line)&&!/\b(?:my|our|myself|personally|previously)\b/i.test(line))continue
-    const mentioned=ctx.profile.jobs.filter(j=>j.name&&line.toLowerCase().includes(j.name.toLowerCase()))
     if(!sources.some(e=>sourceCheck(e,line,mentioned)))issues.push(index+1)
   }
   return {issues,limitations}
