@@ -1,3 +1,4 @@
+import {claimIssue} from './claim-review.mjs'
 import {resumeLines,sectionIssue,guidance,style} from './resume-sections.mjs'
 import {languageOptions} from './tailor.mjs'
 import {accepts,privateStep} from './screening.mjs'
@@ -130,12 +131,14 @@ export function passages(field,value,resume){
   }
   return parts
 }
-export function revise(value,part,proposal,q){
+export function revise(value,part,proposal,q,job,profile){
   if(!part||value.slice(part.start,part.start+part.text.length)!==part.text)throw Error('The original text has changed. Ask again.')
   const text=proposal.trim()
   const issue=sectionIssue(part,text)
   if(issue)throw Error(issue)
   if(!text||text.includes('\0')||(q?reviewMode(q)!=='edit'||!accepts(q,text):text.length>3500))throw Error('Check the length, format or available choices.')
+  const warning=!q&&claimIssue(part,text,job,profile)
+  if(warning)throw Error(warning)
   return value.slice(0,part.start)+text+value.slice(part.start+part.text.length)
 }
 export function reviewInput({job,profile,q,label,text,request,turns,part}){

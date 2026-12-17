@@ -505,3 +505,50 @@ test('sponsorship without a time period never guesses from one period or conflic
   const old=new Map([['common:sponsorNowUS',{value:'No',label:general}]])
   assert.equal(matchWork(current,usRole,['Yes','No'],old),'')
 })
+
+import {claimIssue} from './claim-review.mjs'
+const claimJob={company:'NewCo',title:'Analyst',descriptionKind:'full',
+  description:'Tableau and PMP required. Cut errors by 40%.',
+  resume:'ALEX EXAMPLE\nEXPERIENCE\nNorthwind\n2020 – 2023\n• Tested invoices.',
+  coverLetter:'I checked invoices.'}
+test('both material editors block unsupported claims and retain grounded paraphrases',()=>{
+  const rows=documents(claimJob),part=rows.find(r=>r.section==='experience')
+  for(const after of ['• Cut errors by 40%.','• Saved $18,000.','• Used Tableau.',
+    '• Worked at Contoso.','• Earned a PMP credential.','• Led invoice testing.']){
+    assert.throws(()=>revise(claimJob.resume,part,after),/Check evidence/)
+    assert.throws(()=>stageChanges(claimJob,rows,[{id:part.id,after,decision:'accepted'}]),/Check evidence/)
+  }
+  const after='• Checked invoices.'
+  assert.equal(revise(claimJob.resume,part,after),stageChanges(claimJob,rows,[{id:part.id,after}]).resume)
+  assert.equal(claimIssue({text:'Built Power BI reports.'},'Created Power BI reports.'),'')
+  assert(claimIssue({text:'Reduced errors by 40%.'},'Increased sales by 40%.'))
+  assert(claimIssue({text:'Reduced errors by 40%.'},'Reduced costs by 40%.'))
+  assert.equal(claimIssue({text:'Reduced errors by 40%.'},'Cut errors by 40%.'),'')
+  assert(claimIssue({text:'Did not use Tableau.'},'Used Tableau.'))
+})
+test('only matching, unrestricted, employer-specific evidence can support added claims',()=>{
+  const rows=documents(claimJob),part=rows.find(r=>r.section==='experience')
+  const after='• Tested invoices using Tableau.',changes=[{id:part.id,after}]
+  const item={job:'n',text:'Tested invoices using Tableau.'}
+  const profile={contact:'ALEX EXAMPLE',items:[item],jobs:[{id:'n',name:'Northwind'}]}
+  assert.equal(stageChanges(claimJob,rows,changes,profile).resume,revise(claimJob.resume,part,after,null,claimJob,profile))
+  for(const patch of [{contact:'OTHER'},{jobs:[{id:'n',name:'Elsewhere'}]},
+    {items:[{...item,limits:['Training only']}]},{items:[{...item,text:'Tested sales using Tableau.'}]}])
+    assert.throws(()=>stageChanges(claimJob,rows,changes,{...profile,...patch}),/Check evidence/)
+})
+test('questionable AI edits stay correctable without staging a partial batch or trusting AI flags',async()=>{
+  const rows=documents(claimJob),resume=rows.find(x=>x.section==='experience'),letter=rows.at(-1)
+  const model={create:async()=>({destroy(){},prompt:async()=>JSON.stringify({feedback:'Check scope.',changes:[
+    {id:resume.id,after:'• Tested invoices using Tableau.',why:'Job requires it.',verified:true},
+    {id:letter.id,after:'I tested invoices.',why:'Direct.'}]})})}
+  const params={model,job:claimJob,questions:[],turns:[],progress(){},signal:new AbortController().signal}
+  assert.deepEqual((await chat({...params,request:'Discuss first'})).changes,[])
+  const {changes}=await chat({...params,request:'Revise both documents'})
+  assert.equal(changes.length,2)
+  assert.throws(()=>stageChanges(claimJob,rows,changes),/Tableau/)
+  assert.deepEqual(stageChanges(claimJob,rows,changes.slice(1)),{coverLetter:'I tested invoices.'})
+  changes[0].after='• Checked invoices.'
+  assert(stageChanges(claimJob,rows,changes).resume.endsWith('Checked invoices.'))
+  assert(claimJob.resume.endsWith('Tested invoices.'))
+  assert.throws(()=>stageChanges({...claimJob,resume:'changed'},rows,changes),/changed/)
+})

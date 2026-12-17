@@ -1,3 +1,4 @@
+import {claimIssue} from './claim-review.mjs'
 import {candidates,comparison,excerpts,rankSchema,projectSources,checkAttribution} from './project-comparison.mjs'
 import {resumeLines,sectionIssue,guidance,style} from './resume-sections.mjs'
 import {languageOptions} from './tailor.mjs'
@@ -43,8 +44,8 @@ export function documents(job){
   }
   return rows
 }
-export function stageChanges(job,rows,changes){
-  const patch={},seen=new Set()
+function validateChanges(job,rows,changes){
+  const seen=new Set()
   for(const change of changes){
     const row=rows.find(r=>r.id===change.id)
     const next=change.after?.trim()
@@ -53,6 +54,14 @@ export function stageChanges(job,rows,changes){
     const issue=sectionIssue(row,next)
     if(issue)throw Error(issue)
     seen.add(row.id)
+  }
+}
+export function stageChanges(job,rows,changes,profile){
+  validateChanges(job,rows,changes)
+  const patch={}
+  for(const change of changes){
+    const issue=claimIssue(rows.find(r=>r.id===change.id),change.after,job,profile)
+    if(issue)throw Error(issue)
   }
   for(const row of [...rows].reverse()){
     const change=changes.find(c=>c.id===row.id)
@@ -228,7 +237,8 @@ export async function chat({job,profile,questions,turns,request,model,readPostin
     const row=rows.find(r=>r.id===c.id)
     const issue=sectionIssue(row,c.after)
     if(issue){issues.add(issue);continue}
-    try{stageChanges(job,rows,[c])}catch{continue}
+    // Keep a questionable draft visible for correction, but never stage it here.
+    try{validateChanges(job,rows,[c])}catch{continue}
     changes.push({section:row.section,id:c.id,after:c.after,why:checkAttribution(c.why,sources),before:row.text,field:row.field,decision:'pending'})
   }
   return {request,feedback:out.feedback,issues:[...issues],changes,sectioned,partial:!!found.reviewUnavailable,skipped:out.changes.length-changes.length}
