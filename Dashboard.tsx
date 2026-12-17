@@ -18,10 +18,14 @@ const isLocal = () => process.env.NODE_ENV === 'development' && !base && !key &&
 type Session = {access_token:string, refresh_token:string, expires_at:number, user:{email:string,id:string}}
 type Snapshot = {data:ReturnType<typeof workspace>, revision:number, actor:string, preview:boolean}
 
+class WorkspaceAccessDenied extends Error {}
+
 async function sessionFor(grant:'password'|'refresh_token', credentials:object): Promise<Session> {
   const res=await fetch(base+'/auth/v1/token?grant_type='+grant,{
     method:'POST',headers:{apikey:key!,'Content-Type':'application/json'},body:JSON.stringify(credentials),cache:'no-store'
   })
+  if(grant==='refresh_token'&&[400,401,403].includes(res.status))
+    throw new WorkspaceAccessDenied('Your session expired. Sign in again.')
   if (!res.ok) throw Error(grant==='password'?'Could not sign in. Check your email and password.':'Session expired. Copy unsaved edits, then lock the workspace and sign in again.')
   const current=await res.json()
   if (!current.access_token || !current.user?.email || !current.user?.id) throw Error('Could not identify the account. Sign in again.')
@@ -37,9 +41,16 @@ async function shared(session:Session, change?:{data:any,revision:number}):Promi
     headers:{apikey:key!,Authorization:'Bearer '+session.access_token,'Content-Type':'application/json',Prefer:'return=representation'},
     body:change?JSON.stringify({data:change.data,revision:change.revision+1}):undefined
   })
+  // A denied read or an empty RLS result invalidates the displayed membership.
+  // An empty revision-filtered write is an edit conflict and must retain edits.
+  if([401,403].includes(res.status))
+    throw new WorkspaceAccessDenied('Workspace access could not be verified. Sign in again.')
   if (!res.ok) throw Error(res.status===413?'This update is too large. Try a smaller batch.':
     'Could not access the workspace. Check your connection or sign in again.')
-  const [row]=await res.json()
+  const rows=await res.json()
+  if(!change && Array.isArray(rows) && rows.length===0)
+    throw new WorkspaceAccessDenied('This account does not have workspace access.')
+  const [row]=rows
   if (!row) throw Error(change?'The workspace changed. Copy your edits, close this window and refresh the pipeline before retrying.':'This account does not have workspace access.')
   if (!Number.isInteger(row.revision) || (change && row.revision!==change.revision+1)) throw Error('Refresh to verify the workspace revision.')
   return {data:workspace(row.data),actor:session.user.email,preview:false,revision:row.revision}
@@ -77,7 +88,10 @@ export default function Home() {
       if(reset) bump(n=>n+1)
       return true
     } catch(e) {
-      if(start===generation.current) warn(e instanceof Error ? e.message : 'Could not sync this change. Refresh and try again.')
+      if(start===generation.current && session.current && e instanceof WorkspaceAccessDenied){
+        lock()
+        warn(e.message)
+      }else if(start===generation.current) warn(e instanceof Error ? e.message : 'Could not sync this change. Refresh and try again.')
       return false
     } finally {
       writing.current=false
@@ -102,9 +116,16 @@ export default function Home() {
     if(!current.expires_at||current.expires_at*1000>=Date.now()+60000)return current
     if(!renewing.current){
       const pending=sessionFor('refresh_token',{refresh_token:current.refresh_token}).then(renewed=>{
-        if(renewed.user.id!==current.user.id||session.current!==current)throw Error('Sign in again.')
+        if(session.current!==current)throw Error('Sign in again.')
+        if(renewed.user.id!==current.user.id)throw new WorkspaceAccessDenied('Account changed. Sign in again.')
         session.current=renewed
         return renewed
+      }).catch(e=>{
+        if(e instanceof WorkspaceAccessDenied&&session.current===current){
+          lock()
+          warn(e.message)
+        }
+        throw e
       }).finally(()=>{if(renewing.current===pending)renewing.current=null})
       renewing.current=pending
     }
@@ -180,7 +201,17 @@ export default function Home() {
     if(snapshot?.preview&&isLocal())return localRecords(localStorage,changes)
     const auth=await activeSession()
     if(session.current!==auth)throw Error('Sign in again.')
-    const result=await records({base,key},auth,changes)
+    const result=await records({base,key},auth,changes,async(url,options)=>{
+      if(session.current!==auth)throw Error('Sign in again.')
+      const response=await fetch(url,options)
+      if(session.current!==auth)throw Error('Sign in again.')
+      if([401,403].includes(response.status)){
+        lock()
+        warn('Workspace access could not be verified. Sign in again.')
+        throw new WorkspaceAccessDenied()
+      }
+      return response
+    })
     if(session.current!==auth)throw Error('Sign in again.')
     return result
   }

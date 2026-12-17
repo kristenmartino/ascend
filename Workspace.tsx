@@ -198,8 +198,9 @@ export default function Workspace({data,careerAccess,actor,preview,busy,error,sa
         <button className={s.link} disabled={lockedUI} onClick={()=>setModal('settings')}>View settings</button>
       </div>}
       {preview && <div className={s.preview}>Local preview · Fictional data only. Changes stay in this browser.</div>}
-      {careerAccess&&['Applications','Network','Insights','Archive'].includes(view)?
-        <CareerHub key={view} {...{hub,day,open,go,view,focus,toHub,counts,data}} />:
+      {careerAccess&&['Applications','Network','Insights','Archive'].includes(view)?<>
+        {error && !modal && <div className={s.error} role="alert">{error}</div>}
+        <CareerHub key={view} {...{hub,day,open,go,view,focus,toHub,counts,data}} /></>:
         (view==='Planner'||view==='Activity') && planAccess ? <>
         {error && !modal && <div className={s.error} role="alert">{error}</div>}
         <Planner activity={view==='Activity'} showActivity={(show:boolean)=>go(show?'Activity':'Planner')}

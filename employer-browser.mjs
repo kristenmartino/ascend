@@ -1,7 +1,6 @@
 import {screenPage,fillScreen,questionControls,checkDropdowns} from './employer-questions.mjs'
-import {visitForm} from './form-browser.mjs'
+import {visitForm,readFormPosting} from './form-browser.mjs'
 import {makePdf,filename} from './application-pdf.mjs'
-import {loadPosting} from './read-posting.mjs'
 import {fitsJob} from './posting.mjs'
 import path from 'node:path'
 
@@ -24,17 +23,20 @@ export async function launchBrowser(){
 // Recheck the destination and form before filling and again before clicking.
 export function inspectForm(meta,values=null,verify=false){
   const norm=s=>String(s||'').toLowerCase().replace(/\bsr\.?\b/g,'senior').replace(/[^a-z0-9]+/g,' ').trim()
-  const clean=u=>{const x=new URL(u,location.href);return x.origin+x.pathname.replace(/\/$/,'')}
   const visible=el=>!!el&&el.getClientRects().length>0&&getComputedStyle(el).visibility!=='hidden'
+  if(location.href!==meta.url)return {reason:'changed'}
   const pageText=document.body?.innerText||''
-  if(/you(?: have|.ve)? already (?:applied|submitted)/i.test(pageText))return {reason:'prior'}
-  if(/application (?:is )?closed|no longer accepting applications|job (?:has been |is )(?:closed|expired|filled)/i.test(pageText))return {reason:'closed'}
-  if(/(?:sign in|log in|login|create an account) to apply/i.test(pageText)||visible(document.querySelector('input[type=password]')))return {reason:'login'}
-  if(/verify (?:you are|you're) human|complete the captcha|security verification/i.test(pageText))return {reason:'verification'}
-  if(clean(location.href)!==clean(meta.url))return {reason:'changed'}
+  // These inspectors execute in the page, outside the module scope.
+  const notice=pageText.replace(/if you(?: have|['’]ve)? (?:already|previously) (?:applied|submitted)|sign in to apply faster|already applied\s*\?|until (?:the |this )?(?:job|position) is filled/gi,'')
+  if(/\byou(?: have|['’]ve)? (?:already|previously) (?:applied|submitted)|^already (?:applied|submitted)\b/im.test(notice))return {reason:'prior'}
+  if(/application (?:is )?closed|no longer accepting applications|(?:job|posting|position) (?:has been |has |is )?(?:closed|expired|filled|no longer available)/i.test(notice))return {reason:'closed'}
+  if(/(?:sign in|log in|login|create (?:an |your )?account) (?:to your account )?to (?:apply(?! faster)|continue (?:your |the )?application)|session (?:has )?expired,? sign in again/i.test(notice)||
+    [...document.querySelectorAll('input[type=password]')].some(visible))return {reason:'login'}
+  if(/verify (?:that )?(?:you are|you['’]re) human|complete the captcha|security verification|checking if the site connection is secure|confirm you are not a robot/i.test(notice))return {reason:'verification'}
+  if(/already (?:applied|submitted)|no longer accepting|job (?:has been |is )?(?:closed|expired|filled)|sign in to apply faster/i.test(meta.inspection?notice:pageText))return {reason:'changed'}
   const brook=meta.provider==='brooksource',lever=meta.provider==='lever'
   const form=document.querySelector(brook?'form#gform_8':'form#application-form')
-  if(!form||!visible(form)||clean(form.action||location.href)!==clean(meta.url))return {reason:'changed'}
+  if(!form||!visible(form)||(form.action||location.href)!==meta.url)return {reason:'changed'}
   if(brook){
     if(!document.body.innerText.includes(meta.number)||![...document.querySelectorAll('h3')].some(h=>norm(h.innerText)===norm(meta.title))||form.method!=='post')return {reason:'changed'}
   }else{
@@ -42,7 +44,7 @@ export function inspectForm(meta,values=null,verify=false){
     if(!heading||norm(heading.innerText)!==norm(meta.title))return {reason:'changed',liveTitle:heading?.innerText?.trim().slice(0,300)}
   }
   const text=form.innerText
-  if(/already (?:applied|submitted)/i.test(text))return {reason:'prior'}
+  if(!meta.inspection&&/already (?:applied|submitted)/i.test(text))return {reason:'prior'}
   if(/no longer accepting/i.test(text))return {reason:'closed'}
   if(/by (?:clicking|applying|submitting).{0,100}(?:agree|accept|consent|authorize)/i.test(pageText.replace(/\s+/g,' ')))return {reason:'consent'}
   if([...form.querySelectorAll('iframe[title*="challenge" i],iframe[title*="captcha" i]')].some(el=>visible(el)&&el.clientHeight>64))return {reason:'verification'}
@@ -169,32 +171,43 @@ export async function drive(page,meta,docs,beforeSubmit,guard=async()=>{}){
   return {reason:'uncertain',letter:filled.letter}
 }
 
-export async function inspectDirect(target,job){
-  return runDirect(target,job,null,null)
+export async function inspectDirect(target,job,launch=launchBrowser){
+  return runDirect(target,job,null,null,launch)
 }
 export async function submitApplication({target,docs},guard){
   if(target.assist)return visitForm(launchBrowser,target,{company:docs.company,title:docs.title,reqId:target.reqId},docs,guard)
   return runDirect(target,docs,docs,guard)
 }
-async function runDirect(target,job,docs,guard){
+async function runDirect(target,job,docs,guard,launch=launchBrowser){
+  let redirected=false
   let browser,attempted=false
   try{
     let mismatch=''
     if(target.provider!=='brooksource'){
-      const record=await loadPosting(target.url)
+      const {record,reason}=await readFormPosting(target.url,job.reqId)
+      if(reason)return {reason}
       if(!fitsJob({...job,url:target.url},record)){
         if(docs||!fitsJob({...job,title:record.title,url:target.url},record))return {reason:'changed'}
         mismatch=record.title
       }
     }
-    browser=await launchBrowser()
+    browser=await launch()
     const page=await browser.newPage()
     await page.setBypassServiceWorker(true)
+    // Only read-only inspection can accept a single terminal slash.
+    const samePosting=url=>url===target.url||(!docs&&!/[?#]/.test(target.url)&&
+      url===(target.url.endsWith('/')?target.url.slice(0,-1):target.url+'/'))
     const host=new URL(target.url).hostname
     const staticHosts=target.provider==='greenhouse'?['job-boards.cdn.greenhouse.io','job-boards.cdn.eu.greenhouse.io','boards.greenhouse.io']:target.provider==='lever'?['jobs.lever.co','jobs.eu.lever.co','lever-client-logos.s3.amazonaws.com']:[]
     await page.setRequestInterception(true)
     page.on('request',req=>{
       const u=new URL(req.url())
+      // Check the exact posting before accepting any page text as evidence.
+      if(!attempted&&req.isNavigationRequest()&&req.frame()===page.mainFrame()&&!samePosting(u.href)){
+        redirected=true
+        void req.abort().catch(()=>{})
+        return
+      }
       // Greenhouse fetches a static JSON resource before
       // hydrating its dropdowns. Restrict this exception to static assets.
       const boardAsset=target.provider==='greenhouse'&&staticHosts.includes(u.hostname)&&u.hostname.startsWith('job-boards.cdn.')&&
@@ -202,36 +215,43 @@ async function runDirect(target,job,docs,guard){
       const ok=u.protocol==='https:'&&!u.port&&!u.username&&!u.password&&(u.hostname===host||boardAsset||
         (req.method()==='GET'&&staticHosts.includes(u.hostname)&&['script','stylesheet','font'].includes(req.resourceType()))||
         ['challenges.cloudflare.com','www.google.com','www.gstatic.com','hcaptcha.com','newassets.hcaptcha.com','js.hcaptcha.com','api.hcaptcha.com','www.recaptcha.net'].includes(u.hostname))
-      const allowed=ok&&(docs||['GET','HEAD','OPTIONS'].includes(req.method()))
+      const allowed=ok&&(docs||req.method()==='GET')
       void (allowed?req.continue():req.abort()).catch(()=>{})
     })
+    const changed=()=>redirected||!samePosting(page.url())
     const response=await page.goto(target.url,{waitUntil:'domcontentloaded',timeout:14000})
+    if(changed())return {reason:'changed'}
+    if(response?.status()===404)return {reason:'missing'}
     if(response?.status()===410)return {reason:'closed'}
     if(response?.status()===401)return {reason:'login'}
     if(!response?.ok())return {reason:'unavailable'}
     const found=await page.waitForSelector(target.provider==='brooksource'?'#gform_8':'#application-form',{timeout:4500}).catch(()=>null)
+    if(changed())return {reason:'changed'}
     if(!found){
       // Login or challenge pages may never render an application form.
-      const stop=await page.evaluate(inspectForm,{provider:target.provider,url:target.url,title:job.title})
+      const stop=await page.evaluate(inspectForm,{provider:target.provider,url:page.url(),inspection:!docs,title:job.title})
       return {reason:['login','verification','prior','closed'].includes(stop.reason)?stop.reason:'unavailable'}
     }
     if(target.provider==='greenhouse'){
       await page.waitForFunction(()=>document.readyState==='complete',{timeout:4000}).catch(()=>{})
     }
     await wait(850)
+    if(changed())return {reason:'changed'}
     if(!docs){
-      const meta={...target,title:mismatch||job.title,screened:true,withLetter:!!job.hasLetter}
+      const meta={...target,url:page.url(),inspection:true,title:mismatch||job.title,screened:true,withLetter:!!job.hasLetter}
       const checked=await page.evaluate(inspectForm,meta)
       if(checked.liveTitle)mismatch=checked.liveTitle
-      if(checked.reason&&!mismatch)return {reason:checked.reason}
+      if(checked.reason&&!checked.liveTitle)return {reason:checked.reason}
       const report=await screenPage(page,meta)
+      if(changed())return {reason:'changed'}
       if(mismatch)return {...report,blocked:'Live title differs from the saved role. Verify the posting in Role first.',liveTitle:mismatch}
       return report
     }
     return await drive(page,{...target,title:docs.title,withLetter:!!docs.coverLetter},docs,async()=>{
       if(!target.screen)await guard()
+      if(changed())throw Error('Destination changed')
       attempted=true
     },guard)
-  }catch{return {reason:attempted?'uncertain':'unavailable'}}
+  }catch{return {reason:attempted?'uncertain':redirected?'changed':'unavailable'}}
   finally{await browser?.close().catch(()=>{})}
 }

@@ -13,8 +13,14 @@ export function inspectPublicForm(meta,approved=null){
   if(canonical!==meta.url||location.search||location.hash)return {reason:'changed'}
   const text=document.body?.innerText||''
   const matched=[...document.querySelectorAll('h1,h2,h3')].some(e=>shown(e)&&norm(e.innerText)===norm(meta.title))
-  if(/no longer accepting|job (?:has been |is )?(?:closed|expired|filled)|already (?:applied|submitted)/i.test(text))return {reason:'changed'}
-  if(/sign in to apply|log in to apply|login to apply|create (?:an |your )?account to apply/i.test(text))return {reason:'login'}
+  // These inspectors execute in the page, outside the module scope.
+  const notice=text.replace(/if you(?: have|['’]ve)? (?:already|previously) (?:applied|submitted)|sign in to apply faster|already applied\s*\?|until (?:the |this )?(?:job|position) is filled/gi,'')
+  if(/\byou(?: have|['’]ve)? (?:already|previously) (?:applied|submitted)|^already (?:applied|submitted)\b/im.test(notice))return {reason:'prior'}
+  if(/application (?:is )?closed|no longer accepting applications|(?:job|posting|position) (?:has been |has |is )?(?:closed|expired|filled|no longer available)/i.test(notice))return {reason:'closed'}
+  if(/(?:sign in|log in|login|create (?:an |your )?account) (?:to your account )?to (?:apply(?! faster)|continue (?:your |the )?application)|session (?:has )?expired,? sign in again/i.test(notice)||
+    [...document.querySelectorAll('input[type=password]')].some(shown))return {reason:'login'}
+  if(/verify (?:that )?(?:you are|you['’]re) human|complete the captcha|security verification|checking if the site connection is secure|confirm you are not a robot/i.test(notice))return {reason:'verification'}
+  if(/already (?:applied|submitted)|no longer accepting|job (?:has been |is )?(?:closed|expired|filled)|sign in to apply faster/i.test(meta.inspection?notice:text))return {reason:'changed'}
   if(!matched)return {reason:'changed'}
   const forms=[...document.forms].filter(f=>shown(f)&&f.querySelector('input[type=file],input[type=email],input[autocomplete=email]'))
   if(forms.length!==1)return {reason:forms.length?'unverified':'interactive'}
@@ -134,7 +140,10 @@ export async function restrictForm(page,url){
   await page.setRequestInterception(true)
   page.on('request',req=>{
     const link=new URL(req.url())
-    const main=req.isNavigationRequest()&&req.frame()===page.mainFrame()&&link.href===url
+    const navigation=req.isNavigationRequest()&&req.frame()===page.mainFrame()
+    const main=navigation&&link.href===url
+    // Record only a flag. Never follow a new destination or infer login from its URL.
+    if(navigation&&!main&&!network.allowed)network.redirected=true
     const style=req.method()==='GET'&&req.resourceType()==='stylesheet'&&link.origin===new URL(url).origin&&!link.username&&!link.password
     let allow=style||main&&req.method()==='GET'
     if(main&&req.method()==='POST'&&network.allowed&&!network.sent){
@@ -149,18 +158,46 @@ export async function restrictForm(page,url){
   })
   return network
 }
+// The public posting is fetched before a browser is opened. Classify a stop
+// at this stage too, without returning the response body or redirect target.
+export async function readFormPosting(url,reqId){
+  let status
+  try{
+    const record=await loadPosting(url,async (link,options)=>{
+      status=undefined
+      const response=await fetch(link,options)
+      status=response.status
+      return response
+    })
+    const expected=String(reqId??'').trim()
+    if(expected&&expected!==String(record.reqId??'').trim())return {reason:'changed'}
+    return {record}
+  }catch(error){
+    if(status===401)return {reason:'login'}
+    if(status===404)return {reason:'missing'}
+    if(status===410||error?.message==='expired')return {reason:'closed'}
+    if([301,302,303,307,308].includes(status)||/^different (?:id|url|job)$/.test(error?.message))return {reason:'changed'}
+    return {reason:'unavailable'}
+  }
+}
+
 export async function visitForm(launch,target,job,docs=null,guard=null){
   let browser,network
   try{
-    const record=await loadPosting(target.source)
+    const {record,reason}=await readFormPosting(target.source,job.reqId)
+    if(reason)return {reason}
     if(!fitsJob({...job,url:target.source},record))return {reason:'changed'}
     if(/by (?:clicking|applying|submitting).{0,100}(?:agree|accept|consent|authorize)|AI.generated calls/i.test(record.description))return {reason:'consent'}
     browser=await launch()
     const page=await browser.newPage()
     network=await restrictForm(page,target.url)
     const res=await page.goto(target.url,{waitUntil:'domcontentloaded',timeout:14000})
-    if(!res?.ok()||page.url()!==target.url)return {reason:'unavailable'}
-    return await handleForm(page,{url:target.url,title:job.title,assist:target.assist},docs,guard,network)
-  }catch{return {reason:network?.allowed?'uncertain':'unavailable'}}
+    if(network.redirected||page.url()!==target.url)return {reason:'changed'}
+    if(res?.status()===401)return {reason:'login'}
+    if(res?.status()===404)return {reason:'missing'}
+    if(res?.status()===410)return {reason:'closed'}
+    if(!res?.ok())return {reason:'unavailable'}
+    return await handleForm(page,{url:target.url,title:job.title,assist:target.assist,inspection:!docs},docs,guard,network)
+  }catch{return {reason:network?.allowed?'uncertain':network?.redirected?'changed':'unavailable'}}
   finally{await browser?.close().catch(()=>{})}
 }
