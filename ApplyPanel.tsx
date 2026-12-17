@@ -1,3 +1,4 @@
+import {CheckSummary} from './ApplicationDiagnostics'
 import {submissionsPaused,pauseMessage} from './submission-pause.mjs'
 import {SavedAnswers} from './SavedAnswers'
 import {Questions} from './Questions'
@@ -15,7 +16,7 @@ export default function ApplyPanel({readPosting,job,profile,data,busy,dirty,appl
   const locked=lockedRun(job)
   const direct=destination(job)
   const [email,change]=useState(()=>(locked&&run?.email)||data.applicationEmail||emailIn(profile?.contact)||emailIn(job.resume))
-  const forms=useFormChecks(data,checkForm,profile,save)
+  const forms=useFormChecks(data,checkForm,profile,save,actor)
   const route=direct?null:browserPath(job)
   const check=forms.report(job)
   const screen=needsScreen(direct)
@@ -56,6 +57,8 @@ export default function ApplyPanel({readPosting,job,profile,data,busy,dirty,appl
   return <section className={s.sendPanel} aria-label="Application delivery">
     <div className={s.eyebrow}>Approved · Version {job.versions.at(-1)?.number}</div>
     <h3>{job.company} · {job.title}</h3>
+    {!dirty&&!locked&&!check&&<CheckSummary {...{job,actor,check}}/>}
+    {forms.cacheFailed&&<p className={s.notice}>This check could not be remembered on this browser.</p>}
     {run&&!(screen&&recoverable(job))&&['manual','uncertain','running'].includes(run.state)&&<p className={s.caution} role="status">{run.state==='running'&&oldEnough?reasons.uncertain:reasons[run.reason||run.state]}</p>}
     {locked&&oldEnough&&<>
       <label className={s.confirm}><input type="checkbox" disabled={busy} checked={checked} onChange={e=>confirm(e.target.checked)}/>I verified that this application was not received.</label>
