@@ -9,7 +9,7 @@ const credential=/\b(?:certifi(?:ed|cates?|cations?)|licensed|degrees?|bachelor[
 const ownership=/\b(?:ran|led|lead|leader|managed|owned|directed|spearheaded|oversaw|headed|founded|solely|independently)\b/gi
 const measure=/\b(?:costs?|revenue|sales|errors?|defects?|savings|profits?|margin|churn|retention|accuracy|latency|delays?|renewals?|waits?|backlogs?|returns?|orders?|requests?|tickets?|time|hours?|days?|weeks?|months?|years?|kilograms?|grams?|pounds?|kg|[kmg]bps|customers?|users?|accounts?|transactions?|invoices?|people|employees|reports?|projects?)\b/gi
 const academic=/\b(?:coursework|courses?|class(?:es)?|classroom|academic|capstone|university|college|school|student|seminars?|boot ?camps?|simulations?|training exercises?|practice labs?)\b/i
-const simulated=/\b(?:mock|sandbox|simulated|simulation|practice|role[- ]play(?:ing)?|rehears(?:als?|e[ds]?|ing)|training (?:lab|environment|exercise)|lab exercise|test environment|hypothetical|imaginary|fictitious|fictional|demonstration only|(?:tabletop|training|emergency|safety|evacuation|fire|rescue|practice|disaster|disaster recovery|business continuity|response|recovery|failover|preparedness) (?:drills?|exercises?))\b/i
+const simulated=/\b(?:mock|sandbox|simulated|simulation|practice|role[- ]play(?:ing)?|rehears(?:als?|e[ds]?|ing)|training (?:lab|environment|exercise)|lab exercise|test environment|hypothetical|imaginary|fictitious|fictional|demonstration only|(?:tabletop|training|workshop|emergency|safety|evacuation|fire|rescue|practice|disaster|disaster recovery|business continuity|response|recovery|failover|preparedness) (?:drills?|exercises?))\b/i
 // Practicing a profession is different from practicing a presentation.
 const practicedEvent=/\bpracti[cs](?:ed|ing) (?:[a-z-]+ ){0,4}(?:workshop|session|talk|speech|presentation|demo|demonstration|webinar|briefing|pitch|interview|scenario|drill|exercise|lesson)s?\b/i
 const isSimulation=text=>simulated.test(text)||practicedEvent.test(text)
@@ -218,6 +218,21 @@ function personalApproval({actor,verb,object}){
     (verb==='signed'&&/^off\b/.test(object))||
     (/^(?:gave|granted)$/.test(verb)&&/^(?:final )?approval\b/.test(object)))
 }
+// Reversing two clauses can move the noun to the other verb and leave
+// "it" referring to the same object. Require the same chronological order,
+// actors, verbs, employers and explicit object before resolving that pronoun.
+function sameSequence(source,draft,original,proposed){
+  if(original.length!==2||proposed.length!==2)return false
+  const link=text=>normalize(text).match(/\b(?:before|after)\b/g)??[]
+  const a=link(source),b=link(draft)
+  if(a.length!==1||b.length!==1||a[0]===b[0])return false
+  if(!original[0].object||original[0].object==='it'||original[1].object!=='it'||
+    proposed[0].object!==original[0].object||proposed[1].object!=='it')return false
+  return original.every(({actor,verb,employer},i)=>{
+    const other=proposed[1-i]
+    return actor===other.actor&&verb===other.verb&&employer===other.employer
+  })
+}
 function checkAttribution(source,draft,profile,issues){
   // Fronted locations in the original can establish context even if no
   // profile is attached. Never learn a new employer from the proposed edit.
@@ -226,6 +241,10 @@ function checkAttribution(source,draft,profile,issues){
     .map(name=>words(name).trim()).filter(Boolean).sort((a,b)=>b.length-a.length)
   const original=attribution(source,employers)
   const proposed=attribution(draft,employers)
+  if(sameSequence(source,draft,original,proposed)){
+    original[1].object=original[0].object
+    proposed[1].object=proposed[0].object
+  }
   // Routing work to a reviewer does not confer approval authority.
   if(pendingReview.test(source)&&!original.some(personalApproval)&&proposed.some(personalApproval))
     issues.add('approval authority beyond preparation for review')
@@ -488,7 +507,7 @@ export function claimIssue(part,draft,job,profile){
   // Include physical instruments, software and coordinated additions.
   // Stop modifiers at conjunctions so a documented first tool cannot
   // conceal another one, and avoid idioms such as "at scale".
-  check('tool',/\b(?:with|using|used|via|through|on|in|and|plus|alongside)\s+(?:(?:a|an|the|our)\s+)?((?:(?!(?:and|or|with|using|in|on|plus|alongside)\b)(?:[a-z-]+|[23]d)\s+){0,3}?(?:(?<!large )(?<!small )(?<!global )scales?|readers?|printers?|laminators?|sensors?|thermometers?|detectors?|monitoring stations?|cameras?|tablets?|apps?|(?:booking|tracking|scheduling|inventory|management|reporting|online|digital|electronic) systems?))\b/gi)
+  check('tool',/\b(?:with|using|used|via|through|on|in|and|plus|alongside)\s+(?:(?:a|an|the|our)\s+)?((?:(?!(?:and|or|with|using|in|on|plus|alongside)\b)(?:[a-z-]+|[23]d)\s+){0,3}?(?:(?<!large )(?<!small )(?<!global )scales?|readers?|printers?|laminators?|mou?lds?|(?:hand|manual|hydraulic|printing) press(?:es)?|sensors?|thermometers?|detectors?|monitoring stations?|cameras?|tablets?|apps?|(?:booking|tracking|scheduling|inventory|management|reporting|online|digital|electronic|captioning|transcription) systems?))\b/gi)
   check('tool',/\b(?:with|using|used|via|through|on|and|plus|alongside)\s+(?:(?:a|an|the|our)\s+)?((?:[a-z-]+\s+){0,3}?(?:platforms?|software|tools?|databases?|dashboards?|suites?|engines?|portals?|gateways?|scanners?|consoles?|(?:internal |proprietary |point[- ]of[- ]sale )systems?))\b/gi)
   // Instrumental wording distinguishes software from a job application.
   check('tool',/\b(?:using|used|via|through)\s+(?:(?:a|an|the|our)\s+)?((?:[a-z-]+\s+){1,3}?(?:applications?|apps?))\b/gi)
