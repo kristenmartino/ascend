@@ -10,8 +10,9 @@ const ownership=/\b(?:ran|led|lead|leader|managed|owned|directed|spearheaded|ove
 const measure=/\b(?:costs?|revenue|sales|errors?|defects?|savings|profits?|margin|churn|retention|accuracy|latency|delays?|renewals?|waits?|backlogs?|returns?|orders?|requests?|tickets?|time|hours?|days?|weeks?|months?|years?|kilograms?|grams?|pounds?|kg|[kmg]bps|customers?|users?|accounts?|transactions?|invoices?|people|employees|reports?|projects?)\b/gi
 const academic=/\b(?:coursework|courses?|class(?:es)?|classroom|academic|capstone|university|college|school|student|seminars?|boot ?camps?|simulations?|training exercises?|practice labs?)\b/i
 const simulated=/\b(?:mock|sandbox|simulated|simulation|practice|role[- ]play(?:ing)?|rehearsals?|training (?:lab|environment|exercise)|lab exercise|test environment|hypothetical|imaginary|fictitious|fictional|demonstration only|(?:tabletop|training|emergency|safety|evacuation|fire|rescue|practice|disaster|disaster recovery|business continuity|response|recovery|failover|preparedness) (?:drills?|exercises?))\b/i
-const internalAudience=/\b(?:internal|in-house|employee-only) (?:reviewers?|teams?|staff|stakeholders?|users?|clients?|customers?|audiences?|testers?|colleagues?|employees?|panels?)\b/i
-const externalAudience=/\b(?:(?:external|paying|prospective|enterprise|public) (?:users?|audiences?|reviewers?|stakeholders?|customers?|clients?)|(?<!internal )(?<!in-house )(?:clients?|customers?)(?=$|[,.!?;]|\s+(?:at|on|in|and|during|for|from|with)\b)|the public)\b/i
+const internalAudience=/\b(?:(?:internal|in-house|employee-only|staff-only) (?:reviewers?|teams?|staff|stakeholders?|users?|clients?|customers?|audiences?|testers?|colleagues?|employees?|panels?|previews?|presentations?|demos?|demonstrations?|briefings?)|(?:to|for|with) (?:our |the )?(?:staff|employees|colleagues) only)\b/i
+const staffOnly=/\b(?:only (?:(?:to|for|with) )?(?:our |the )?(?:[a-z-]+ ){0,2}(?:staff|employees|colleagues|team)|(?:staff|employees|colleagues) only)\b/i
+const externalAudience=/\b(?:(?:external|outside|paying|prospective|potential|enterprise|public) (?:users?|audiences?|reviewers?|stakeholders?|customers?|clients?|buyers?|participants?|retailers?|partners?|vendors?|distributors?|suppliers?)|(?<!internal )(?<!in-house )(?:clients?|customers?|buyers?)(?=$|[,.!?;]|\s+(?:at|on|in|and|during|for|from|with)\b)|the public)\b/i
 const employment=/\b(?:paid|paying|salaried|on the job|at work|professional(?:ly)?|employ(?:ed|ment|er|ee)|client work|production|live (?:work|operations|incidents?|customers?))\b/i
 const automation=/\b(?:automat(?:e[ds]?|ing|ion))\b/i
 const names=/\b(?:[A-Z]{2,}[A-Za-z0-9]*|[A-Z][a-z]+[A-Z]\w*|(?<=\w )[A-Z][a-z]+)\b/g
@@ -190,9 +191,14 @@ function attribution(text,employers){
       if(agents.length)phrase=phrase.slice(0,agents[0].index)
       const verb=pastAction.exec(phrase)
       if(!verb)continue
-      const subject=actorName(phrase.slice(0,verb.index))
-      if(/^(?:i|we|he|she|they)$/.test(subject)||actorRole.test(subject))actor=subject
-      else if(/^(?:which|who)$/.test(subject)&&actorRole.test(relative))actor=relative
+      const prefix=phrase.slice(0,verb.index).trim()
+      const subject=actorName(prefix)
+      // Keep a distinct actor for an explicit occupational subject, even
+      // outside the role vocabulary. "Who" refers to the prior recipient.
+      const namedSubject=/^(?:a|an|the|our|my) (?:[a-z]+ ){0,2}[a-z]+$/.test(prefix)&&
+        !/\b(?:i|we|they|was|were|is|are|have|had|has|been)$/.test(prefix)
+      if(/^(?:i|we|he|she|they)$/.test(subject)||actorRole.test(subject)||namedSubject)actor=subject
+      else if(relative&&(subject==='who'||(subject==='which'&&actorRole.test(relative))))actor=relative
       const object=phrase.slice(verb.index+verb[0].length).trim().replace(/^(?:the|a|an) /,'')
       actions.push({actor,employer,verb:verb[0],object})
     }
@@ -233,8 +239,20 @@ const proposal=/\b(?:propos(?:ed|al|ing)|suggest(?:ed|ion)|recommend(?:ed|ation)
 const execution=/\b(?:installed|implemented|delivered|executed|launched|deployed|completed|rolled out|shipped|introduced|built|carried out)\b/i
 const observation=/\b(?:recorded|observed|tracked|documented|measured|monitored|reported|noted|witnessed|logged)\b/i
 const causation=/\b(?:caused|drove|achieved|brought about|led to|resulted in|contributed to|responsible for|enabled|produced|directly improved)\b/i
+const simulatedData=/\b(?:synthetic|mock|simulated|dummy|fictitious|test|sample) (?:[a-z-]+ ){0,2}(?:data|datasets?|records?|files?|orders?|accounts?|payments?|transactions?|entries|invoices?|tickets?)\b/i
+const liveData=/\b(?:live|actual|real|production) (?:[a-z-]+ ){0,2}(?:data|datasets?|records?|files?|orders?|accounts?|payments?|transactions?|entries|invoices?|tickets?)\b/i
+const jointWork=/\b(?:jointly|together|collaborat(?:ed|ively)|(?:with|alongside) (?:a |an |my |our |the )?(?:[a-z]+ ){0,2}(?:colleagues?|coworkers?|teammates?|partners?|peers?|team)|(?:colleague|coworker|teammate|partner|team) and i)\b/i
+const soloWork=/\b(?:alone|solo|solely|independently|single[- ]handedly|by myself|on my own|without (?:help|assistance))\b/i
+const forecast=/\b(?:projected|estimated|forecast(?:ed|ing|s)?|predicted|anticipated|expected|projections?|estimates?)\b/i
+const realized=/\b(?:realized|realised|achieved|delivered|generated|secured|saved|actual|resulted in)\b/i
 function checkScope(source,draft,issues){
-  if(internalAudience.test(source)&&!externalAudience.test(source)&&externalAudience.test(draft))
+  if(simulatedData.test(source)&&(!simulatedData.test(draft)||(!liveData.test(source)&&liveData.test(draft))))
+    issues.add('a change from simulated records to live work')
+  if(jointWork.test(source)&&!soloWork.test(source)&&soloWork.test(draft))
+    issues.add('a change from shared responsibility to solo work')
+  if(forecast.test(source)&&(!forecast.test(draft)||(!realized.test(source)&&realized.test(draft))))
+    issues.add('a projected outcome presented as an achieved result')
+  if((internalAudience.test(source)||staffOnly.test(source))&&!externalAudience.test(source)&&externalAudience.test(draft))
     issues.add('a change from an internal audience to external customers or clients')
   if(proposal.test(source)&&(!proposal.test(draft)||(!execution.test(source)&&execution.test(draft))))
     issues.add('a change from a plan to completed work')
@@ -333,6 +351,9 @@ function metrics(text){
 // polarity and the action bound together, including any remaining modifiers.
 function deniedScope(phrase,source){
   const normalized=normalize(phrase)
+    // Preserve the denied action and its object across finite and gerund forms.
+    .replace(/^(?:not|didn't|didn’t) (issue|approve|authorize|authorise|grant|sign|select|decide|clear|release|certify|review|validate|process|inspect|assess|execute|accept|reject) /,
+      (_,verb)=>'without '+verb.replace(/e$/,'')+'ing ')
     // In a denial, retain the object of the authority being disclaimed.
     // Do not equate requesting or receiving permission with granting it.
     .replace(/\b(?:granting|giving) (permission|access)\b/g,'granting $1')
