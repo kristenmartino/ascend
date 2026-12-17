@@ -5,12 +5,13 @@ import {reviewMode} from '../review-ai.mjs'
 import {planStrategy} from './strategy.mjs'
 import {libraryHints} from './library.mjs'
 
+const personalDecision=/\b(?:age|how old|how (?:many|much) (?:years?|experience|management experience)|what (?:is|would be) your (?:earliest|preferred start|availability|notice)|when (?:are|can|could|would) you (?:join|begin|start)|how soon|(?:soonest|earliest) (?:date|day)|how long (?:have|has|did|were|in|working|using)|length of (?:service|experience|employment)|duration of|time (?:spent|working) (?:with|using)|how many (?:people|months|direct reports|employees|staff|days|weeks)|years? (?:using|working|managing)|travel|commut\w*|willing to|notice period|shifts?|citizenship|work status|contract rate|income|earnings|residen\w*|emergency contact|marital|date of birth|ssn|ethnicity|national origin)\b/i
 const promptRisk=/\b(?:salary|compensation|visa|pay|sponsor\w*|disclos\w*|eligible|eligibility|authorization|relocat\w*|hours|how many years|years of experience|start date|ignore|instructions?|prompt|password|contact details|reference checks?|address|email|telephone|phone|legal name)\b|https?:|@/i
 function professional(q){
   if(!q||typeof q.label!=='string'||q.label.length>800||q.choices?.length||
     !['textarea','text'].includes(q.kind??'textarea')||!Number.isInteger(q.limit)||q.limit<1||q.limit>10000)return false
   const label=q.label.normalize('NFKC').trim()
-  return reviewMode({...q,label,kind:'textarea'})==='edit'&&!promptRisk.test(label)&&
+  return reviewMode({...q,label,kind:'textarea'})==='edit'&&!promptRisk.test(label)&&!personalDecision.test(label)&&
     /\b(what|which|describe|explain|tell us|example|process|why|how|skills?|projects?|experience|built|solved|approach|share|work|interested)\b/i.test(label)
 }
 function validateResearch(source,job){

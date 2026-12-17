@@ -102,3 +102,56 @@ test('three separate local sessions, no preexisting drafts, no hidden fallback, 
   await assert.rejects(onDevice(ctx,abort,controller.signal))
   assert.equal(closed,4)
 })
+
+test('honor application address locally and invalidate same-version profile replacements',async()=>{
+  const {forApplication,nextSession}=await import('./session.mjs')
+  const email='selected@example.invalid'
+  const ctx=prepare({...input,profile:forApplication(sampleProfile,email)})
+  assert.ok(renderPackage(ctx).resume.includes(email))
+  assert.equal(forApplication(sampleProfile,'invalid'),sampleProfile)
+  assert.ok(sampleProfile.contact.includes('alex@example.com'))
+  const session=nextSession(null,sampleProfile,email)
+  assert.equal(nextSession(session,sampleProfile,email),session)
+  assert.notEqual(nextSession(session,{...sampleProfile},email).serial,session.serial)
+  assert.notEqual(nextSession(session,sampleProfile,'other@example.invalid').serial,session.serial)
+  const r=await workshop(ctx,{write:()=>draft,critique:()=> 'Keep the scope.',revise:()=>draft})
+  assert.ok(r.draft.resume.includes(email))
+  assert.ok(!JSON.stringify(writerPacket(ctx)).includes(email))
+})
+
+test('manual age, availability, travel and duration questions never reach a writer',()=>{
+  for(const label of ['How soon could you begin working?', 'How long have you worked with SQL?',
+    'How many direct reports have you managed?', 'How old are you?', 'How much experience do you have in SQL?', 'What is your earliest available start?', 'Can you travel overnight twice a month?'])
+    assert.throws(()=>prepare({...input,questions:[{label,limit:250}]}))
+})
+
+test('reconstruct only sourced bullets under verified employers, ignoring invented headers and unmarked prose',async()=>{
+  const ctx=prepare(input)
+  const run=resume=>workshop(ctx,{write:()=>draft,critique:()=> 'Check employment.',revise:()=>({...draft,resume})})
+  const bullet=sampleProfile.items[0].text
+  const wrong=await run('EXPERIENCE\nExample Logistics\n• '+bullet)
+  assert.equal(wrong.draft,null)
+  for(const marker of ['• ','•','▪ ','– ','- ','1. '])
+    assert.equal((await run(draft.resume+'\n'+marker+'Led a division of 350 employees.')).draft,null)
+  const right=await run('Invented title\nExample Retail\n• '+bullet+'\nInvented result')
+  assert.match(right.draft.resume,/Example Retail/)
+  assert.doesNotMatch(right.draft.resume,/Invented/)
+})
+
+test('citing an unrelated approved example cannot justify an invented metric or approval',()=>{
+  const ctx=prepare(input)
+  for(const claim of ['I approved and deployed the fix.', 'I increased revenue by 40%.','I managed 350 employees.',
+      'I have 12 years of SQL experience.', 'At Example Logistics, I used SQL to check duplicates.']){
+    assert.ok(reviewDraft(ctx,{...draft,coverLetter:claim}).flags.length,claim)
+    assert.ok(reviewDraft(ctx,{...draft,answers:[claim]}).flags.length,claim)
+  }
+})
+
+test('an explicitly attributed third-party outcome can never shift to the applicant',()=>{
+  const profile=structuredClone(sampleProfile)
+  profile.items[0].limits=['An engineer implemented the fix.']
+  const ctx=prepare({...input,profile})
+  const check=coverLetter=>reviewDraft(ctx,{...draft,coverLetter}).flags.length
+  assert.equal(check('An engineer implemented the fix.'),0)
+  assert.ok(check('I implemented the fix.'))
+})

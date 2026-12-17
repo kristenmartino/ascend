@@ -31,3 +31,7 @@ node quality/browser.mjs
 ```
 
 The rehearsal compares generation coverage without calling a model. Browser tests intercept requests and use an injected model. For a writing comparison, freeze the cases and inputs before generating externally reviewed drafts. Retain missing cases. Track human editing minutes only if observed. Use fresh cases for conclusions after changing the workflow.
+
+## Contact and attribution review
+
+Both local paths use the same configured application email as the standard generator. A profile replacement or address change resets the preview. The revised résumé is reconstructed locally using source IDs in the selected order, the trusted employment timeline and the effective local header. Free-form model headers and arbitrary résumé text are discarded. Personal and duration questions require manual handling. The editor’s claim checker also screens historical assertions in letters and answers against individual cited examples. It can withhold supported paraphrases. Passing these checks does not verify every claim.
