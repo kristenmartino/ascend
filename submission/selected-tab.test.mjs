@@ -42,6 +42,27 @@ test('old, different or overbroad responses cannot select the tab',()=>{
    assert.equal(f.closed(),1)
  }
 })
+test('Chrome document tokens match only within the original live check',()=>{
+ const token='7A9D02CB38B841788F90DF271BD3B143'
+ for(const documentId of [token,token.toLowerCase()]){
+   const f=fixture()
+   f.answer({documentId})
+   assert.deepEqual(f.states,['matched'])
+   f.disconnect()
+   assert.deepEqual(f.states,['matched','unavailable'])
+ }
+ for(const documentId of [token.slice(1),token+'1','G'+token.slice(1),[token],null,
+   token+'\n','0'.repeat(32),'00000000-0000-0000-0000-000000000000']){
+   const f=fixture()
+   f.answer({documentId})
+   assert.deepEqual(f.states,['unavailable'])
+ }
+ for(const change of [{challenge:'a'},{destination:destination+'/'}]){
+   const f=fixture()
+   f.answer({documentId:token,...change})
+   assert.deepEqual(f.states,['unavailable'])
+ }
+})
 test('closed views, changes and repeated responses cannot revive a match',()=>{
  for(const change of ['second','disconnect','leave','close']){
    const f=fixture()
