@@ -18,6 +18,9 @@ function assess(person, request, now, wanted) {
   if (c?.state !== 'clear' || c.ownerKey !== person.ownerKey || c.contactKey !== key || c.purpose !== purpose ||
       c.checkedOn !== today || c.revision !== revision ||
       (purpose === 'C3' && (c.roleKey !== role.key || c.employerKey !== role.employerKey))) return 'check-outreach'
+  if (purpose === 'C1' && p != null && (p.ownerKey !== person.ownerKey ||
+      p.contactKey !== key || p.revision !== revision || p.purpose !== 'C2' ||
+      !['granted','never-requested'].includes(p.state))) return 'check-permission'
   if (purpose !== 'C1' && (p?.ownerKey !== person.ownerKey || p.contactKey !== key ||
       p.revision !== revision || p.purpose !== 'C2')) return 'check-permission'
   if (purpose === 'C2' && p?.state !== 'never-requested') return 'check-permission'
@@ -32,7 +35,9 @@ function assess(person, request, now, wanted) {
   if (!matched.length) return 'no-relevant-evidence'
   const strength = ties.indexOf(person.strength)
   if (strength < 0) return 'review-relationship'
-  return {contactKey:key, matched, strength:ties[strength]}
+  const warnings = purpose === 'C3' && p.expiresOn <= role.deadline
+    ? ['grant-expires-by-deadline'] : []
+  return {contactKey:key, matched, strength:ties[strength], warnings}
 }
 
 // Dates are Eastern calendar dates. C3 is a suggestion to ASK for a letter.
@@ -56,7 +61,8 @@ export function referenceCandidates(request) {
   }
   const people = new Map()
   for (const person of contacts) {
-    if (!person || person.ownerKey !== ownerKey) throw Error('Invalid owner scope')
+    if (person == null) { result.invalid++; continue }
+    if (person.ownerKey !== ownerKey) throw Error('Invalid owner scope')
     if (!id(person.key)) { result.invalid++; continue }
     people.set(person.key,people.has(person.key) ? null : person)
   }
