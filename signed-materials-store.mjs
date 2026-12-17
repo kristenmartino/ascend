@@ -1,6 +1,6 @@
 import {blankDefaults,validDefaults,newAnswers} from './private-us-defaults.mjs'
 // Private, revision-bound materials only. No shared job, delivery record or dispatch interface.
-import {pin,hasReplacement,replacement,assertReplacement,openMaterials,matchesRecipient,decision,ready,sha} from './signed-materials.mjs'
+import {changedBytes,revisedIntro,pin,hasReplacement,replacement,assertReplacement,openMaterials,matchesRecipient,decision,ready,sha} from './signed-materials.mjs'
 const fail='Private review unavailable. Reopen in the original browser profile or check your sign-in.'
 function check(ok){if(!ok)throw Error(fail)}
 const text=s=>new TextEncoder().encode(s)
@@ -175,18 +175,23 @@ export async function privateMaterials(config,auth,current,action,change,request
     if(expectedPayload!==undefined)check(c.payload===expectedPayload)
     const key=await localKey(id,false)
     const parts=await Promise.all([a,b,c].map((r,i)=>decrypt(key,context(i,r.revision),r.payload)))
-    const packet=await openMaterials(new Blob(parts.slice(0,2)))
+    let packet=await openMaterials(new Blob(parts.slice(0,2)))
     const state=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(parts[2]))
     check(packet.source===source&&validateAnswers(state.answers)&&state.revision===c.revision)
     if(source===pin)check(Object.keys(state).length===3)
     else {
       check(Number.isSafeInteger(state.parentRevision)&&state.parentRevision>0)
-      check(Object.keys(state).length===(state.beforeMerge?5:4))
+      const updated=Object.hasOwn(state,'intro')
+      check(Object.keys(state).length===(state.beforeMerge?5:4)+(updated?1:0))
+      if(updated){
+        check(typeof state.intro==='string'&&state.revision>=2)
+        packet=await revisedIntro(packet,decode(state.intro))
+      }
       if(state.beforeMerge)check(validateAnswers(state.beforeMerge))
     }
     if(state.approval!==null){
       check(Number.isSafeInteger(state.approval.at)&&state.approval.at>0&&
-        state.approval.digest===await decision(owner,state.revision,state.answers,source))
+        state.approval.digest===await decision(owner,state.revision,state.answers,packet.source))
     }
     guard()
     return {packet,state}
@@ -256,10 +261,16 @@ export async function privateMaterials(config,auth,current,action,change,request
     check(saved&&JSON.stringify(saved.state)===JSON.stringify(initial))
     return upgrading?verifyParent(saved):saved
   }
-  if(hasReplacement)check(change?.source===source)
-  check(['save','approve','clear','reconcile'].includes(action)&&previous&&previous.state.revision===change.revision)
+  const active=previous?.packet.source
+  if(hasReplacement)check(change?.source===active)
+  const updating=action==='replaceIntro'
+  if(updating){
+    check(newer&&!newer.state.approval&&!newer.state.intro&&active===replacement.source&&
+      newer.state.revision===change.revision&&!conflict)
+  }
+  check(['save','approve','clear','reconcile','replaceIntro'].includes(action)&&previous&&previous.state.revision===change.revision)
   const revision=change.revision+1
-  let answers=change.answers
+  let answers=updating?previous.state.answers:change.answers
   if(conflict){
     check(change.parentRevision===prior.state.revision&&Array.isArray(change.choices)&&change.choices.length===4)
     answers=prior.state.answers.map((value,i)=>{
@@ -274,13 +285,17 @@ export async function privateMaterials(config,auth,current,action,change,request
   if(action==='approve')check(!previous.state.approval&&change.opened===true&&ready(answers,change.checks))
   if(previous.state.approval&&!conflict)check(action==='clear'&&JSON.stringify(answers)===JSON.stringify(previous.state.answers))
   if(action==='clear')check(previous.state.approval)
-  const approval=action==='approve'?{at:Date.now(),digest:await decision(owner,revision,answers,source)}:null
+  const approval=action==='approve'?{at:Date.now(),digest:await decision(owner,revision,answers,active)}:null
   const state={answers,revision,approval}
   if(newer){
     state.parentRevision=prior.state.revision
     if(conflict)state.beforeMerge=newer.state.answers
     else if(newer.state.beforeMerge)state.beforeMerge=newer.state.beforeMerge
   }
+  if(updating){
+    state.intro=encode(await changedBytes(previous.packet,change.file))
+    await verifyParent(previous)
+  }else if(newer?.state.intro)state.intro=newer.state.intro
   const key=await localKey(id,false)
   const payload=await encrypt(key,context(2,revision),text(JSON.stringify(state)))
   check(payload.length<=131072)
@@ -294,6 +309,7 @@ export async function privateMaterials(config,auth,current,action,change,request
   check(rows.length===1&&rows[0].record_key===names[2]&&rows[0].revision===revision&&rows[0].payload===payload)
   const saved=await read(target,measured?payload:undefined,measured)
   check(saved&&JSON.stringify(saved.state)===JSON.stringify(state))
+  if(updating)check(saved.packet.source!==active&&saved.state.approval===null)
   if(newer)await verifyParent(saved,measured)
   guard()
   return measured?{...saved,minimumVerified:true}:saved
