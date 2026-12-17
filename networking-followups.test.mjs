@@ -58,3 +58,26 @@ test('unlinked legacy replies cannot cancel reminders and voided replies restore
   assert.equal(r.reminders.length,1)
   assert.equal(r.contacts.numerator,0)
 })
+test('unlinked decline pauses only the affected ask without crediting a response',()=>{
+  const other={...s,id:'other',contactKey:'q'}
+  const separate={...s,id:'separate',purpose:'C2'}
+  for(const sendId of [undefined,'missing','other','separate']){
+    const decline={...reply,type:'Decline',sendId}
+    const events=[s,other,separate,decline]
+    const result=report(events)
+    assert.deepEqual(result.declinesToReview,[{contactKey:'p',purpose:'B'}])
+    assert.deepEqual(result.declinedAsks,[])
+    assert.equal(result.messages.numerator,0)
+    assert.equal(result.contacts.numerator,0)
+    assert.deepEqual(result.reminders.map(x=>x.sendId),['other','separate'])
+    const correction={...s,id:'void',type:'Void',targetId:decline.id,date:decline.date}
+    assert.equal(report([...events,correction]).reminders.length,3)
+  }
+})
+test('voiding a send does not silently cancel a decline on its replacement',()=>{
+  const decline={...reply,type:'Decline'}
+  const result=report([s,decline,{...s,id:'v',type:'Void',targetId:'s'},{...s,id:'replacement'}])
+  assert.equal(result.messages.numerator,0)
+  assert.equal(result.declinesToReview.length,1)
+  assert.equal(result.reminders.length,0)
+})
