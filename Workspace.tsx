@@ -1,3 +1,5 @@
+import EmployerQuestions from './EmployerQuestions'
+import {reviewEmail} from './private-review.mjs'
 import {submissionHold,submissionsPaused} from './submission-pause.mjs'
 import ApplicationChat from './ApplicationChat'
 import {SortHeading,SortMenu} from './SortControls'
@@ -480,7 +482,11 @@ function Role({threads,setThreads,revision,data,actor,busy,error,save,close,done
   const canRecordExternal=!submitted&&!lockedRun(original)&&original?.dispatch?.state!=='confirmed'
   const fit=scoreJob(job,data.weights)
   const allowTailor=!submitted && job.status!=='Closed'&&!lockedRun(job)
-  const tabs=['Role',...(allowTailor?['Tailor']:[]),'Materials','Fit',...(versions.length?['Versions']:[]),...(canSubmit?['Apply','Submission']:[]),...(canRecordExternal?['External submission']:[])]
+  const [questionDirty,markQuestionDirty]=useState(false)
+  const [questionBusy,markQuestionBusy]=useState(false)
+  const questionTab=checkForm&&canSubmit&&!dirty&&last&&!submitted&&!original.dispatch&&!original.attemptIds?.length&&
+    ['lever','greenhouse'].includes(destination(original)?.provider)
+  const tabs=['Role',...(allowTailor?['Tailor']:[]),'Materials',...(questionTab?['Employer questions']:[]),'Fit',...(versions.length?['Versions']:[]),...(canSubmit?['Apply','Submission']:[]),...(canRecordExternal?['External submission']:[])]
   const [newMatch,match]=useState('')
   const top=useRef<HTMLDivElement>(null)
   useEffect(()=>{
@@ -525,6 +531,8 @@ function Role({threads,setThreads,revision,data,actor,busy,error,save,close,done
     }catch(e){report(e.message)}
   }
   function move(tab) {
+    if(questionBusy||section===tab)return
+    if(questionDirty&&!window.confirm('Discard unsaved private answers?'))return
     if(tab==='Tailor'&&section!=='Tailor'&&!problem&&paste===null&&job.postingInfo?.kind!=='edited')void retrieve()
     select(tab);report('');copyLabel('');confirmSubmit(false)
   }
@@ -539,7 +547,7 @@ function Role({threads,setThreads,revision,data,actor,busy,error,save,close,done
     edit(current=>({...current,...values,...(!values.tailoring&&current.tailoring&&Object.keys(values).some(k=>['resume','coverLetter','title','company','description'].includes(k))?{tailoring:{...current.tailoring,edited:true}}:{})}))
     setDirty(true);report('');copyLabel('');match('')
   }
-  function cancel() { if((!dirty&&!paste) || window.confirm('Discard your unsaved changes?')){stopRead();close()} }
+  function cancel() { if(questionBusy)return; if((!dirty&&!paste&&!questionDirty) || window.confirm('Discard your unsaved changes?')){stopRead();close()} }
   async function commit(action='save'){
     if(pending)return
     report('')
@@ -599,7 +607,7 @@ function Role({threads,setThreads,revision,data,actor,busy,error,save,close,done
       </>}
     </section>
   const footer=<>
-    {section==='External submission'?<button className={s.primary} disabled={busy||pending||!confirmed||!date||!externalAppliedBy.trim()} onClick={()=>commit('recordExternal')}>Record external application</button>:section==='Apply'?<button className={s.btn} disabled={busy} onClick={()=>move('Role')}>Role details</button>:section==='Tailor' ? <>{staged&&<button className={s.btn} disabled={busy||pending} onClick={()=>commit()}>Save role</button>}<button className={s.btn} disabled={busy||pending} onClick={()=>move('Materials')}>Back to materials</button></> : section==='Submission' ?
+    {section==='Employer questions'?<button className={s.btn} disabled={questionBusy} onClick={cancel}>Close questions</button>:section==='External submission'?<button className={s.primary} disabled={busy||pending||!confirmed||!date||!externalAppliedBy.trim()} onClick={()=>commit('recordExternal')}>Record external application</button>:section==='Apply'?<><button className={s.btn} disabled={busy} onClick={()=>move('Role')}>Role details</button>{questionTab&&<button className={s.primary} disabled={busy} onClick={()=>move('Employer questions')}>Review questions privately</button>}</>:section==='Tailor' ? <>{staged&&<button className={s.btn} disabled={busy||pending} onClick={()=>commit()}>Save role</button>}<button className={s.btn} disabled={busy||pending} onClick={()=>move('Materials')}>Back to materials</button></> : section==='Submission' ?
       <button className={s.primary} disabled={busy||pending||!confirmed||!date} onClick={()=>commit('submit')}>Mark as Applied</button> :
       <>
         <button className={section==='Materials'&&canApprove||canSubmit?s.btn:s.primary} disabled={busy||pending} onClick={()=>commit()}>{newMatch?'Save anyway':'Save'}</button>
@@ -608,8 +616,8 @@ function Role({threads,setThreads,revision,data,actor,busy,error,save,close,done
       </>}
   </>
   return <Dialog wide title={original ? original.title:'Add role'} subtitle={original?original.company+' · '+original.status:'New opportunity'}
-    busy={busy} error={issue||newMatch||error} close={cancel} footer={footer}
-    tabs={<div className={s.tabs}>{tabs.map(t=><button key={t} disabled={pending||busy} aria-pressed={section===t} onClick={()=>move(t)}>{t}</button>)}</div>}>
+    busy={busy||questionBusy} error={issue||newMatch||error} close={cancel} footer={footer}
+    tabs={<div className={s.tabs}>{tabs.map(t=><button key={t} disabled={pending||busy||questionBusy} aria-pressed={section===t} onClick={()=>move(t)}>{t}</button>)}</div>}>
     <div ref={top}/>
     {job.priorFlag && <p className={s.caution}><b>Check first</b> · {job.priorFlag}</p>}
     {revised && <p className={s.notice}>Changing this version clears approval. Review the revised materials before applying.</p>}
@@ -705,6 +713,7 @@ function Role({threads,setThreads,revision,data,actor,busy,error,save,close,done
       <p>Leave unknown materials and answers blank. Both members can see this record; omit sensitive identifiers.</p>
       <label className={s.confirm}><input type="checkbox" checked={confirmed} onChange={e=>confirmSubmit(e.target.checked)}/>I confirm the application was already submitted outside Ascend on this date.</label>
     </>}
+    {section==='Employer questions'&&questionTab&&<EmployerQuestions job={original} email={reviewEmail(data,original)} disabled={busy} onDirty={markQuestionDirty} onBusy={markQuestionBusy}/>}
     {section==='Apply'&&canSubmit&&<ApplyPanel {...{readPosting,job,profile,data,busy,dirty,applyNow,checkForm,move,done,save,actor}}/>}
     {section==='Submission' && canSubmit && <>
       <h3>{job.company} · {job.title}</h3>

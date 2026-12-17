@@ -1,3 +1,4 @@
+import {privateInspection} from './public-questions.mjs'
 import {needsScreen,recoverable} from './screening.mjs'
 import {browserPath} from './assist.mjs'
 import {workspaceStore} from './application-service.mjs'
@@ -38,7 +39,7 @@ export default async function handler(req,res){
   const store=workspaceStore(base,key,auth)
   try{await store.account()}catch{return res.status(401).end()}
   try{
-    const result=await inspectJob(store,req.body)
+    const result=await inspectJob(store,req.body,visitForm,req.headers['x-ascend-review']==='private'?privateInspection:inspectDirect)
     return res.status(result.status).json(result)
   }catch{return res.status(503).json({reason:'unavailable'})}
 }
