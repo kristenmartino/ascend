@@ -120,6 +120,7 @@ function Panel({job,email,disabled,onDirty,onBusy}:Props){
     {!report&&<p className={q.intro}>Read the employer’s required questions. Your answers and approval are private to your account. Checking the form does not send your materials.</p>}
     {(!access||error)&&<p className={q.warning} role="alert">{!access?'Question review is unavailable in this workspace.':error}</p>}
     {report&&<>
+      {report.reviewOnly&&<p className={q.intro}>Private review only. This form supports a US phone number. Choose the country code and both answers yourself. Optional demographic questions are omitted. Ascend cannot submit this form yet.</p>}
       <div className={q.progress} aria-hidden="true"><span style={{width:100*count/Math.max(1,fields.length)+'%'}}/></div>
       {!fields.length&&<p>No required screening questions. Save this check to review your documents.</p>}
       {data.reviewedAt&&!dirty&&!stale&&<p role="status">Private approval recorded {new Date(data.reviewedAt).toLocaleString()}. No application was sent.</p>}

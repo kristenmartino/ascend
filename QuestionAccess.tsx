@@ -4,7 +4,7 @@ export type ReviewChange={digest:string,answers:string[],revision:number,files?:
 export type ReviewResult={
   report:{
     screen:true, questions:Array<{key:string,label:string,kind:string,choices:string[],limit?:number,personal?:boolean,blocked?:boolean}>,
-    digest:string,at:number,blocked?:string
+    digest:string,at:number,blocked?:string,reviewOnly?:boolean
   },
   answers:string[]|null,
   revision:number
