@@ -201,13 +201,13 @@ function Review({access,packet,state,run,dirty,working,problem}){
       </div>
       <aside className={m.stack}>
         <section className={m.card}>
-          {state.parentRevision&&<p>Updated résumé · Based on original private revision {state.parentRevision}. A separate review is required for this version.</p>}
+          {state.parentRevision&&<p>Updated résumé and contact email · Based on original private revision {state.parentRevision}. A separate review is required for this version.</p>}
           <span className={p.kicker}>Verified attachment</span><h2>Résumé</h2>
           <div>{d.resume.filename}<br/><small>PDF · {Math.ceil(bytes.length/1024)} KB · {d.resume.sha256.slice(0,12)}</small></div>
           {pdf&&<a className={m.pdf} href={pdf} target="_blank" rel="noopener noreferrer" onClick={()=>setOpened(true)}>Open résumé PDF ↗</a>}
           {hasReplacement&&source===pin&&<details className={m.copy}>
             <summary>Update résumé from a verified packet</summary>
-            <p>Choosing the revised packet creates a separate review with this job’s saved answers. The original stays private. Approval and review checks start over.</p>
+            <p>Choosing the revised packet updates the résumé and contact email in a separate review with this job’s saved answers. The original stays private. Approval and review checks start over.</p>
             {dirty.current&&<p>Save your edited draft first.</p>}
             <label>Choose revised review packet<input type="file" accept=".json,application/json"
               disabled={working||!!problem||dirty.current} onChange={e=>{

@@ -44,12 +44,12 @@ const digest=b=>createHash('sha256').update(b).digest('hex')
 const source=path=>readFileSync(new URL(path,import.meta.url),'utf8')
 const moduleURL=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64')
 const email='owner@example.invalid'
-async function fixture(id,reverse,revised=false,basePin=null,next=null){
+async function fixture(id,reverse,revised=false,basePin=null,next=null,contact={}){
   const {draft,listing,options}=make(reverse)
   const pdf=Buffer.from('%PDF-fictional-'+id+(revised?'-changed':''))
   const resume={filename:'Synthetic.pdf',bytes:pdf.length,sha256:digest(pdf)}
   const posting='https://example.invalid/'+id,destination=posting+'/apply'
-  Object.assign(draft,{role:id,posting,destination,resume,status:'local draft',approval:false,submission:false,
+  Object.assign(draft,{contact:{name:'Owner',email:revised?email:'prior@example.invalid',...contact},role:id,posting,destination,resume,status:'local draft',approval:false,submission:false,
     historyVerified:false,locationSelectionVerified:false})
   Object.assign(listing,{text:id,hostedUrl:posting,applyUrl:destination})
   const prompts=['Questions',...draft.questions.flatMap((q,i)=>[q.prompt,'✱',...options[i]]),
@@ -174,9 +174,19 @@ test('encrypted owner consent survives new packet pins without rewriting prior d
   await assert.rejects(run(upgrade,'replaceResume',{...change,revision:2}))
   await assert.rejects(run(upgrade,'replaceResume',{...change,file:first.file}))
   await assert.rejects(run(upgrade,'replaceResume',{...change,file:b.file}))
+  // Even a separately pinned package must match the intended recipient and
+  // cannot silently change another contact field.
+  for(const contact of [{email:'another@example.invalid'},{name:'Other Person'}]){
+    const candidate=await fixture('another',false,true,null,null,contact)
+    const wrong=await fixture('another',false,true,first.pin,candidate.meta,contact)
+    await assert.rejects(run(wrong,'replaceResume',{...change,file:wrong.file}))
+  }
   assert.equal(writes,initialWrites)
   const upgraded=await run(upgrade,'replaceResume',change)
   assert.deepEqual(upgraded.state,{answers:edits,revision:1,approval:null,parentRevision:3})
+  assert.equal(original.packet.draft.contact.email,'prior@example.invalid')
+  assert.equal(upgraded.packet.draft.contact.email,email)
+  assert.equal((await run(upgrade,'read')).packet.draft.contact.email,email)
   assert.equal(upgraded.packet.source,next.pin)
   assert.equal(upgraded.packet.draft.resume.sha256,next.meta.pdf)
   assert.deepEqual((await run(first,'read')).state,original.state)
