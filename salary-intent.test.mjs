@@ -101,3 +101,18 @@ test('conversational posting questions still work offline without capturing advi
     assert.equal(asksPay(request,[{payLookup:true}]),false,request)
   }
 })
+
+test('factual salary variants still quote the posting without invoking a model',async()=>{
+  for(const request of ['What is the salary per year?','Is there salary information?',
+    'What is the salary for this position according to the job posting?',
+    'Can you check the posting for salary?','What is the pay range for this role in USD?',
+    'Does the job posting mention salary or compensation?','Is a salary listed in the job post?']){
+    assert.equal(asksPay(request),true,request)
+    const out=await chat({...opts,request})
+    assert.match(out.feedback,/105,000–\$115,000/)
+    assert.deepEqual(out.changes,[])
+  }
+  for(const request of ['Check the posting for salary and advise me','Is there salary information I should add?',
+    'What is the salary per year I should ask for?','Does the job posting mention salary or benefits?'])
+    assert.equal(asksPay(request),false,request)
+})

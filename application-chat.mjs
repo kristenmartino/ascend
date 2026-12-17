@@ -104,12 +104,16 @@ async function digest(model,context,source,signal,progress){
 }
 // A factual pay lookup must not depend on model availability or context size.
 // Only a complete factual request may skip whole-application discussion.
-const employer='(?:(?:the|this) )?(?:posting|job(?: posting| description)?|role|listing|ad|position|employer|company)'
+const employer='(?:(?:the|this) )?(?:posting|job(?: posting| post| description)?|role|listing|ad|position|employer|company)'
 const payTerm='(?:(?:the|a|any) )?(?:(?:listed|posted|stated|annual|base|total|starting|hourly) )*(?:salary|salaries|pay|compensation|wages?|base rate|hourly rate|remuneration)(?: range| band| rate)?'
 const source='(?:it|'+employer+')'
 const listed='(?:listed|posted|stated|specified|provided|mentioned|offered)'
 const location='(?: (?:for|in|on|by) '+employer+')?'
 const payFact=[
+  'check '+employer+' for '+payTerm,
+  'does '+source+' (?:mention|list|include) '+payTerm+' or '+payTerm,
+  '(?:is there|does '+source+' (?:include|list)) (?:any )?'+payTerm+' information',
+  '(?:what is|show me) '+payTerm+location+'(?: per (?:year|month|hour)| in USD| according to '+employer+')',
   '(?:(?:what is|how much is|show me|tell me|find|check|is there|is) )?'+payTerm+'(?: '+listed+')?'+location,
   'what '+payTerm+' is '+listed+location,
   'what '+payTerm+' does '+source+' (?:list|offer|state|specify|mention|show|include|provide)',
