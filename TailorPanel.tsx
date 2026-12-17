@@ -2,6 +2,7 @@ import {useEffect,useMemo,useRef,useState} from 'react'
 import {browserWrite,checkProfile,chooseLearning,compose,languageOptions,planDraft,subset,writingInput} from './tailor.mjs'
 import {emailIn,validEmail} from './delivery.mjs'
 import {descriptionKind} from './posting.mjs'
+import QualityPanel from './quality/QualityPanel'
 import s from './Workspace.module.css'
 
 export function Trace({trace}:any){
@@ -159,6 +160,8 @@ export default function Tailor({job,profile,setProfile,useDraft,applicationEmail
           </label>)}
         </details>
       </details>}
+      <QualityPanel key={JSON.stringify([job.id,job.company,job.title,job.description,job.descriptionKind,profile.version,ids,family,focus,courseChoices])}
+        {...{profile,job,ids,family,focus,sample,status,courseChoices}}/>
       <p>{mode==='match'?'Matches this job to your approved examples on this device and assembles a draft without generative AI.':status==='available'?'On this device, AI prioritizes résumé examples and skills, selects two examples for your letter and writes a proposed first step for the role. Your past work stays in your own wording.':'This will download the browser’s AI model, which can take several GB. Choose Evidence match to skip the download.'}</p>
       <div className={s.generate}>
         <button className={s.primary} disabled={working||count<2} onClick={generate}>{working?'Generating…':descriptionKind(job)==='summary'?'Generate from summary':result?'Generate again':'Generate application'}</button>

@@ -16,6 +16,6 @@ export const sampleProfile={
  skills:[{id:'sql',label:'SQL',links:['accuracy']},{id:'bi',label:'Power BI',links:['report']},{id:'delivery',label:'Customer onboarding',links:['launch']}]
 }
 export const sampleJobs=[
- {company:'Sample Markets',title:'BI Developer',description:'Build Power BI dashboards for store leadership. Reconcile returns with SQL, explain discrepancies and document key sales metrics.'},
+ {company:'Sample Markets',title:'BI Developer',descriptionKind:'full',description:'Build Power BI dashboards for store leadership. Reconcile returns with SQL, explain discrepancies and document key sales metrics. Partner with store managers to validate weekly reports and investigate duplicate returns.'},
  {company:'Sample Transit',title:'Implementation Consultant',description:'Lead customer onboarding. Map order fields, test imports with users, and coordinate launch decisions across branches.'}
 ]

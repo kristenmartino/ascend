@@ -1,0 +1,33 @@
+# Plan a complete application
+
+[Dedicated Materials priority #105](https://github.com/kristenmartino/ascend/issues/105) · [Answer pilot #55](https://github.com/kristenmartino/ascend/issues/55)
+
+Open **Application studio → Plan the full application** with a connected, approved profile and a complete posting. For a fictional walkthrough, open `/sample` and use the first role. Try “Describe a project where you used SQL to check sales reports.” with a 250-character limit.
+
+## What the preview does
+
+1. Choose relevant examples in Application studio. Omitted items stay out of this preview. Add professional free-text questions with the employer’s field limits. Optional [Career Library files](Library.md) supply retrieval cues and local wording reminders. The public employer note needs a source and a date. The app never visits the link or independently verifies the note.
+2. Select **Preview package**. Check the three priority excerpts, matched examples and gaps. A keyword match is a starting point for review. The local draft uses existing approved bullets and proposed plans. It can leave a question unanswered or withhold a draft when evidence is missing. Check for incomplete answers, particularly for multi-part questions.
+3. Where an installed browser model is available, **Draft, critique and revise on device** requests a second version. A fresh session reviews the writing without seeing the first writer’s notes. The writer revises once. No model download or hosted fallback occurs in this flow. Failure leaves the evidence preview intact. Changing inputs cancels pending results.
+4. Read the sources, limits, alternative draft, critique and unanswered questions side by side with the posting. The preview cannot approve, save, submit, share, write to history or change an existing draft. Changing the role, profile, focus or selection clears the panel.
+
+## Boundaries
+
+- The in-tab preview belongs to the existing tailoring screen. It adds no API, database, new profile grant or private dashboard integration. It does not affect the separate owner-only pilot. Only use material already authorized for the selected role.
+- Employer context may guide positioning. It cannot establish applicant experience. Story text, private reminders, contact header, saved answers and application history do not enter model packets. Selected job evidence, employment and education do. Do not put personal data in the employer note or posting.
+- Each free-writing pass is untrusted. Exact bullet comparisons, source IDs, field limits, question filtering and stale-context checks cannot establish that every sentence is true. Verify employer placement, ownership, numbers and proposal-only answers independently. A proposed action with no cited historical claim is labeled separately. No safety or factual approval follows from a clean structural screen.
+- [desktop.mjs](desktop.mjs) accepts caller-supplied writing, critique and revision functions. [on-device.mjs](on-device.mjs) connects the installed browser model. A desktop-session experiment and a real browser model are different conditions. No hosted model or access to a desktop subscription is bundled.
+- [Benchmark](Benchmark.md) covers fictional comparison, blind scoring and incomplete responses. [Conversion](Conversion.md) covers offline cohort reporting and missing observations. No personal events are collected.
+
+## Reproduce
+
+Run from the repository root after npm ci. Use the fictional build settings in [Backlog](../Backlog.md).
+
+```sh
+node --test quality/*.test.mjs
+node --input-type=module -e "import {rehearse} from './quality/rehearse.mjs'; const r=await rehearse(); console.log(r.baseline.length,r.packets.length,r.previews.length,r.failures)"
+NEXT_PUBLIC_SUPABASE_URL=https://ascend-test.invalid NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=fixture npm run build
+node quality/browser.mjs
+```
+
+The rehearsal compares generation coverage without calling a model. Browser tests intercept requests and use an injected model. For a writing comparison, freeze the cases and inputs before generating externally reviewed drafts. Retain missing cases. Track human editing minutes only if observed. Use fresh cases for conclusions after changing the workflow.

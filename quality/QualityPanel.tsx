@@ -1,0 +1,129 @@
+import {useEffect,useRef,useState} from 'react'
+import {prepare,renderPackage} from './package.mjs'
+import {onDevice} from './on-device.mjs'
+import {instructions} from './desktop.mjs'
+import s from './Quality.module.css'
+
+export default function QualityPanel({profile,job,ids,family,focus,sample,status,courseChoices}:any){
+  const [questions,change]=useState<any[]>([])
+  const [library,load]=useState<any>({})
+  const [research,note]=useState({url:'',checkedOn:'',note:''})
+  const [error,fail]=useState('')
+  const [preview,show]=useState<any>()
+  const [busy,wait]=useState(false)
+  const [stage,progress]=useState('')
+  const [alternative,offer]=useState<any>()
+  const active=useRef<AbortController|null>(null)
+  function cancel(){
+    active.current?.abort()
+    active.current=null
+    progress('')
+  }
+  async function write(){
+    if(active.current||!preview)return
+    const controller=new AbortController()
+    active.current=controller
+    fail('');offer(null);progress('Checking device…')
+    try{
+      const result=await onDevice(preview.ctx,(window as any).LanguageModel,controller.signal,progress)
+      if(!controller.signal.aborted)offer(result)
+    }catch{
+      if(!controller.signal.aborted)fail('The device could not produce a checked package. Your original preview is unchanged.')
+    }finally{if(active.current===controller)cancel()}
+  }
+  const revision=useRef(0)
+  useEffect(()=>()=>{revision.current++;active.current?.abort()},[])
+  function invalidate(){cancel();offer(null);show(null);fail('')}
+  async function read(key:string,file?:File){
+    const request=++revision.current
+    invalidate()
+    const next={...library,[key]:undefined}
+    load(next)
+    if(!file)return
+    wait(true)
+    try{
+      if(file.size>2000000)throw Error()
+      const data=JSON.parse(await file.text())
+      if(request===revision.current)load({...next,[key]:data})
+    }catch{if(request===revision.current)fail('Choose a readable Career Library JSON file under 2 MB.')}
+    finally{if(request===revision.current)wait(false)}
+  }
+  function generate(){
+    invalidate()
+    try{
+      const source=Object.values(research).some(Boolean)?{...research,company:job.company.trim()}:null
+      const ctx=prepare({profile,job,family,focus,courseChoices,allowedIds:ids,questions,research:source,...library})
+      let draft=null,notice=''
+      try{draft=renderPackage(ctx)}catch(e){notice=e.message}
+      show({ctx,draft,notice})
+    }catch(e){fail(e.message)}
+  }
+  const ctx=preview?.ctx,draft=preview?.draft
+  const update=(i:number,patch:any)=>{invalidate();change(questions.map((q,j)=>i===j?{...q,...patch}:q))}
+  return <details className={s.panel}>
+    <summary>Plan the full application</summary>
+    <p>Compare the job’s priorities with your selected examples. This preview stays in this tab. It never updates your materials or answers.</p>
+    {!sample&&<details><summary>Career Library and employer research</summary>
+      <p>Optional, matching snapshots only. Story topics help rank evidence. Wording preferences and research stay in your review notes.</p>
+      {['stories','preferences'].map((key,i)=><label key={key}>{i?'Résumé preferences':'Interview stories'}
+        <input type="file" accept=".json" disabled={busy} onChange={e=>read(key,e.target.files?.[0])}/></label>)}
+      {Object.keys(research).map((key,i)=><label key={key}>{['Public employer source','Date checked','Relevant employer detail'][i]}
+        <input type={['url','date','text'][i]} value={research[key]} maxLength={i===2?500:1000}
+          onChange={e=>{invalidate();note({...research,[key]:e.target.value})}}/></label>)}
+    </details>}
+    {questions.map((q,i)=><div key={i} className={s.question}>
+      <label>Professional question {i+1}<textarea value={q.label} maxLength={800} rows={2} onChange={e=>update(i,{label:e.target.value})}/></label>
+      <label>Character limit<input type="number" min="1" max="10000" value={q.limit||''} onChange={e=>update(i,{limit:Number(e.target.value)})}/></label>
+      <button type="button" onClick={()=>{invalidate();change(questions.filter((_,j)=>i!==j))}}>Remove</button>
+    </div>)}
+    <div className={s.actions}>
+      <button type="button" disabled={busy||questions.length>=12} onClick={()=>{invalidate();change([...questions,{label:'',limit:0}])}}>Add a question</button>
+      <button type="button" disabled={busy} onClick={generate}>Preview package</button>
+    </div>
+    {error&&<p role="alert">{error}</p>}
+    {ctx&&<section aria-label="Package preview">
+      <h4>What the job calls for</h4>
+      {ctx.strategy.priorities.map(({text,ids},i)=><div className={s.priority} key={i}>
+        <b>{text}</b>
+        {!ids.length&&<p>Missing direct evidence</p>}
+        {ids.map(id=>{const e=ctx.evidence.find(e=>e.id===id),hint=ctx.hints.byItem[id]
+          return <div key={id}><p>{e.employer} · {e.id} · {e.text}</p>
+            <small>{[...e.limits,...(hint?.cautions||[]),...(hint?.storyIds||[])].join(' · ')}</small></div>})}
+      </div>)}
+      {preview.notice&&<p role="alert">{preview.notice}</p>}
+      {draft&&<>
+        <h4>Drafts for review</h4>
+        <details><summary>Résumé</summary><pre>{draft.resume}</pre></details>
+        <details><summary>Cover letter</summary><pre>{draft.coverLetter}</pre><small>Sources · {draft.letterIds.join(', ')}</small></details>
+        {draft.answers.map((a,i)=><div className={s.priority} key={i}><b>{a.label}</b>
+          <pre>{a.text||'No answer drafted'}</pre><small>{a.text.length} / {a.limit} · {a.ids.join(', ')} {a.review}</small></div>)}
+      </>}
+      {status==='available'&&<>
+        <p>Optional on-device review uses the posting, professional questions, employer note, selected examples, employment and education. Review all claims before use.</p>
+        {stage?<button type="button" onClick={cancel}>Cancel · {stage}</button>:
+          <button type="button" onClick={write}>Draft, critique and revise on device</button>}
+      </>}
+      {alternative&&<div className={s.priority}>
+        <h4>On-device revision · Human review required</h4>
+        {!alternative.draft?<p role="alert">Revision withheld. {alternative.flags.join(' · ')}</p>:<>
+          <p>Source IDs are suggestions. Check attribution, numbers, limits and any proposed actions.</p>
+          <pre>{alternative.draft.resume}</pre><pre>{alternative.draft.coverLetter}</pre>
+          {alternative.draft.answers.map((text,i)=><div key={i}><b>{questions[i].label}</b><pre>{text}</pre>
+            <small>{text.length} / {questions[i].limit} · {alternative.proposals.includes(i+1)?'Proposed action only':alternative.notes.answerIds[i].join(', ')}</small></div>)}
+          <details><summary>Critique and open questions</summary>
+            <p>Letter sources · {alternative.notes.letterIds.join(', ')}</p>
+            <p>{alternative.feedback}</p><p>{alternative.notes.gaps.join(' · ')}</p>
+          </details>
+        </>}
+      </div>}
+      <details><summary>Review notes and sources</summary>
+        {ctx.reference&&<p>{ctx.reference.note} · {ctx.reference.url} · {ctx.reference.checkedOn}</p>}
+        {(draft?.checks||ctx.strategy.gaps).map((t,i)=><p key={i}>{t}</p>)}
+        <p>{instructions.reviewer}</p>
+        {ctx.hints.rules.map((t,i)=><p key={i}>{t}</p>)}
+        {ctx.hints.rejected.map((t,i)=><p key={i}>Avoid · {t}</p>)}
+        {ctx.evidence.map(e=><p key={e.id}>{e.id} · {e.employer} · {e.text} {e.limits.join(' ')}</p>)}
+      </details>
+    </section>}
+  </details>
+}
