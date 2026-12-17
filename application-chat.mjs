@@ -1,7 +1,7 @@
 import {candidates,comparison,excerpts,rankSchema,projectSources,checkAttribution} from './project-comparison.mjs'
 import {resumeLines,sectionIssue,guidance,style} from './resume-sections.mjs'
 import {languageOptions} from './tailor.mjs'
-import {reviewMode,resolvePosting,directReply,lookupKind,contact,letterRows} from './review-ai.mjs'
+import {reviewMode,resolvePosting,directReply,contact,letterRows} from './review-ai.mjs'
 
 const clean=s=>String(s??'').replace(contact,'[contact removed]')
 export function matchingProfile(job,p){
@@ -106,17 +106,21 @@ async function digest(model,context,source,signal,progress){
 // Only a complete factual request may skip whole-application discussion.
 const employer='(?:(?:the|this) )?(?:posting|job(?: posting| description)?|role|listing|ad|position|employer|company)'
 const payTerm='(?:(?:the|a|any) )?(?:(?:listed|posted|stated|annual|base|total|starting|hourly) )*(?:salary|salaries|pay|compensation|wages?|base rate|hourly rate|remuneration)(?: range| band| rate)?'
+const source='(?:it|'+employer+')'
+const listed='(?:listed|posted|stated|specified|provided|mentioned|offered)'
+const location='(?: (?:for|in|on|by) '+employer+')?'
 const payFact=[
-  '(?:(?:what is|how much is|show me|tell me|find|check) )?'+payTerm+'(?: (?:for|in|on) '+employer+'| (?:listed|posted|stated))?',
-  '(?:what|how much) does '+employer+' pay',
-  '(?:what does|does) '+employer+' (?:say about|list|offer|state|specify|mention|show|include|provide)(?: for)? '+payTerm,
-  '(?:is there|is) '+payTerm+'(?: (?:listed|posted|stated|specified))?(?: (?:for|in|on) '+employer+')?'
+  '(?:(?:what is|how much is|show me|tell me|find|check|is there|is) )?'+payTerm+'(?: '+listed+')?'+location,
+  'what '+payTerm+' is '+listed+location,
+  'what '+payTerm+' does '+source+' (?:list|offer|state|specify|mention|show|include|provide)',
+  '(?:what|how much) does '+source+' pay(?: per (?:hour|year|month)| annually| hourly)?',
+  '(?:what does|does) '+source+' (?:say about|list|offer|state|specify|mention|show|include|provide)(?: for)? '+payTerm
 ].map(pattern=>new RegExp('^'+pattern+'$','i'))
 export function asksPay(request,turns=[]){
-  const current=request.trim().replace(/\s+/g,' ').replace(/^what['’]s /i,'what is ').replace(/[?.!]+$/,'').trim()
+  const current=request.trim().replace(/\s+/g,' ').replace(/[?.!]+$/,'').trim()
+    .replace(/^(?:(?:can|could|would) you )?(?:please )?/i,'').replace(/^what['’]s /i,'what is ')
   if(payFact.some(pattern=>pattern.test(current)))return true
-  return !!turns.at(-1)?.payLookup&&lookupKind({request:current,target:'salary'})==='pay'&&
-    !lookupKind({request:current,target:''})
+  return !!turns.at(-1)?.payLookup&&/^(?:what is the range|are you sure|why did you lie|how much|check again|yes it does|look again)$/i.test(current)
 }
 export function intent(request){
   const action=request.replace(/\b(?:do not|don['’]t|never)\s+(?:mention|include|add|claim|invent|use|reference|imply|introduce)\b(?!\s+(?:any\s+)?(?:edits?|changes?|revisions?))/gi,'')

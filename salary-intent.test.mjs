@@ -82,3 +82,22 @@ test('salary advice uses both documents even after a verified posting lookup',as
     assert(asksPay(request),request)
   }
 })
+
+test('conversational posting questions still work offline without capturing advice or mixed requests',async()=>{
+  const facts=['What is the salary listed in the posting?', 'What salary range is listed?',
+    'Can you tell me the salary?', 'Does it list a salary?', 'How much does it pay?',
+    'What does this role pay per year?', 'Please show me the pay band for this position.',
+    'What compensation does the employer offer?', 'Is a salary range provided in this listing?']
+  for(const request of facts){
+    const reply=await chat({...opts,request})
+    assert.equal(reply.payLookup,true,request)
+    assert.match(reply.feedback,/105,000–\$115,000/)
+    assert.deepEqual(reply.changes,[])
+  }
+  for(const request of ['What salary should I ask for?', 'What is the salary expectation?',
+    'Does it pay enough for my experience?', 'Can you tell me the salary and assess my fit?',
+    'How much does it pay compared with my current job?', 'What salary range is realistic for me?',
+    'Can you tell me the salary? Should I negotiate?']){
+    assert.equal(asksPay(request,[{payLookup:true}]),false,request)
+  }
+})
