@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {checkAttribution} from './project-comparison.mjs'
 import {chat} from './application-chat.mjs'
 const request='Compare the selected projects with alternatives in my profile. Rank them for this role and explain what to keep, replace or remove. Discuss first.'
 const job={title:'Payments manager',company:'Example',descriptionKind:'full',resume:'ALEX EXAMPLE\nPROJECTS\n• Built Atlas for payments testing.',coverLetter:'I test billing software.',
@@ -153,4 +154,28 @@ test('project citations belong to individual claims and advice cannot mask a lat
     assert.match(result,/Consider adding Beacon because it shows testing/)
     assert.doesNotMatch(result,/lists Grove/)
   }
+})
+
+test('distinguishes a revenue forecast from a project called Forecast',async()=>{
+  const expanded={...profile,items:[...profile.items,{job:'EMP-INDEPENDENT',text:'Built Forecast to predict revenue.'}]}
+  const fact='Your application includes a forecast of quarterly revenue.'
+  for(const claim of ['Your résumé lists Forecast.','Your cover letter mentions forecast.','Your résumé includes Forecast for billing.']){
+    const out=await chat({...review,profile:expanded,model:answer(fact+' '+claim)})
+    assert(out.feedback.includes(fact),out.feedback)
+    assert(!out.feedback.includes(claim),out.feedback)
+    assert.equal(out.changes.length,0)
+  }
+})
+
+test('common-noun filtering preserves full titles and independently checks later references',()=>{
+  const project=name=>({name,key:name.toLowerCase(),ids:[],source:'profile'})
+  const source=[project('Forecast')]
+  const prose='Your résumé includes a forecast of revenue.'
+  assert.equal(checkAttribution(prose,source),prose)
+  for(const claim of ['Your résumé includes a Forecast of revenue.',
+    'Your résumé includes a forecast of revenue and lists Forecast (R3).',
+    'Your résumé includes a forecast of revenue and mentions forecast.']){
+    assert(!checkAttribution(claim,source).includes(claim),claim)
+  }
+  assert(!checkAttribution(prose,[project('Forecast of Revenue')]).includes(prose))
 })
