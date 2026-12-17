@@ -600,3 +600,23 @@ test('Core #91 claim probes require specific unrestricted evidence in both edito
   assert.equal(claimIssue({text:'Did not use Tableau.'},'I did not use Tableau.'),'')
   assert.equal(claimIssue({text:'Used R and Excel.'},'Used Excel and R.'),'')
 })
+
+test('Core #91 keeps direction tied to each metric and flags expanded responsibility',()=>{
+  for(const [before,after] of [
+    ['Increased costs by 10% and reduced errors by 30%.','Reduced costs by 10% and increased errors by 30%.'],
+    ['Costs rose by 10% then errors fell by 30%.','Costs fell by 10% then errors rose by 30%.'],
+    ['Reduced costs by 10% and errors by 30%.','Cut costs by 10% while increasing errors by 30%.'],
+    ['Observed the team using Tableau.','Used Tableau.'],
+    ['Did not use SQL.','Did not use SQL. Used SQL daily.'],
+    ['Tested invoices.','Tested invoices with powerbi.'],
+    ['Assisted with testing.','Ran testing.']
+  ]){
+    const job={...claimJob,resume:claimJob.resume.replace('Tested invoices.',before)}
+    const rows=documents(job),part=rows.find(r=>r.section==='experience'),draft='• '+after
+    assert.throws(()=>revise(job.resume,part,draft),/Check evidence/,after)
+    assert.throws(()=>stageChanges(job,rows,[{id:part.id,after:draft}]),/Check evidence/,after)
+  }
+  assert.equal(claimIssue({text:'Increased costs by 10% and reduced errors by 30%.'},'Cut errors by 30% and increased costs by 10%.'),'')
+  assert.equal(claimIssue({text:'Reduced costs by 10% and errors by 30%.'},'Cut errors by 30% and reduced costs by 10%.'),'')
+  assert.equal(claimIssue({text:'Observed the team using Tableau.'},'Shadowed the team using Tableau.'),'')
+})
