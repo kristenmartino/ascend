@@ -53,3 +53,15 @@ test('missing ratings and invalid rows never turn into actionable reviews',()=>{
   assert.equal(result.coverage[1].status,'rate')
   assert.deepEqual(result.reviews,[])
 })
+test('require separate aggregate clearance for scoped contacts and flag duplicate roles',()=>{
+  const p={...contacts[0],ownerKey:'o',clearance:{state:'clear',purpose:'C1'}}
+  const scoped={ownerKey:'o',revision:'v',contacts:[p]}
+  assert.equal(plan(scoped).reviews.length,0)
+  p.dailyClearance={state:'clear',purpose:'daily',ownerKey:'o',revision:'v',checkedOn:today,contactKey:p.key}
+  assert.equal(plan(scoped).reviews.length,1)
+  assert.equal(plan({...scoped,revision:'new'}).reviews.length,0)
+  assert.throws(()=>plan({...scoped,ownerKey:'helper'}))
+  p.permission={state:'pending'}
+  assert.equal(plan(scoped).reviews.length,0)
+  assert.deepEqual(plan({roles:[roles[0],roles[0]]}).duplicateRoles,['r'])
+})
