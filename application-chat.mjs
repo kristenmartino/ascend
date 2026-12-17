@@ -1,18 +1,36 @@
-import {candidates,comparison,rankSchema} from './project-comparison.mjs'
+import {candidates,comparison,excerpts,rankSchema,projectSources,checkAttribution} from './project-comparison.mjs'
 import {resumeLines,sectionIssue,guidance,style} from './resume-sections.mjs'
 import {languageOptions} from './tailor.mjs'
-import {reviewMode,resolvePosting} from './review-ai.mjs'
+import {reviewMode,resolvePosting,directReply,lookupKind,contact,letterRows} from './review-ai.mjs'
 
-const contact=/https?:\/\/\S+|\S+@\S+|(?:www\.)?\b(?:linkedin|github)\.com\/\S+|(?:\+?1[ .-]?)?\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}\b/gi
 const clean=s=>String(s??'').replace(contact,'[contact removed]')
 export function matchingProfile(job,p){
   const name=s=>s?.split('\n')[0].trim().toLowerCase()
   return !!name(p?.contact)&&name(p.contact)===name(job.resume)
 }
+// Cached questions may predate screening flags. Require a recognizable work
+// topic as well as an editable field, both before caching and on replay.
+const workTopic=/\b(?:projects?|products?|rollouts?|experience|skills?|examples?|achievements?|accomplishments?|tools?|technolog\w+|software|library|libraries|process|delivery|team|clients?|customers?|stakeholders?|leadership|portfolio|your work|work with|built|implemented|launched|managed|improved)\b/i
+function screeningRow(q,answer){
+  const question=clean(q.label)
+  const include=workTopic.test(question)&&reviewMode(q)==='edit'
+  return {question,answer:include?clean(answer):'[personal decision withheld]'}
+}
+export function safeQuestions(questions=[]){
+  return questions.map(({question,answer,...flags})=>screeningRow({kind:'text',...flags,label:question},answer))
+}
 export function screeningContext(check){
-  return (check?.questions||[]).map((q,i)=>({
-    question:clean(q.label),answer:reviewMode(q)==='edit'?clean(check.answers?.[i]):'[personal decision withheld]'
-  }))
+  return (check?.questions||[]).map((q,i)=>screeningRow(q,check.answers?.[i]))
+}
+function historicalText(v,job){
+  const resume=String(v.resume||'').trim()
+  const visible=documents({...v,resume:v.resume||job.resume?.split(/\r?\n/)[0]}).map(r=>r.text)
+  // Some earlier versions contain just a summary fragment, with no header.
+  const name=job.resume?.split(/\r?\n/)[0]?.trim().toLowerCase()
+  if(resume&&!/[\r\n]/.test(resume)&&resume.toLowerCase()!==name&&
+     !/^[\p{Lu}][\p{L}'-]*(?:\s+[\p{Lu}][\p{L}'.-]*){0,4}$/u.test(resume)&&
+     !visible.includes(resume)&&clean(resume)===resume)visible.unshift(resume)
+  return [v.number,visible.join('\n')]
 }
 export function documents(job){
   const rows=[]
@@ -20,9 +38,8 @@ export function documents(job){
     if(row.section==='header'||clean(row.text)!==row.text)continue
     rows.push({...row,id:'R'+(rows.length+1),field:'resume'})
   }
-  for(const m of (job.coverLetter||'').matchAll(/[^\r\n]+/g)){
-    const text=m[0].trim()
-    if(text&&clean(text)===text)rows.push({id:'L'+(rows.length+1),field:'coverLetter',start:m.index+m[0].indexOf(text),text,editable:true})
+  for(const row of letterRows(job.coverLetter,job.resume)){
+    rows.push({...row,id:'L'+(rows.length+1),field:'coverLetter'})
   }
   return rows
 }
@@ -85,43 +102,88 @@ async function digest(model,context,source,signal,progress){
   }
   return notes.join('\n')
 }
+// A factual pay lookup must not depend on model availability or context size.
+export function asksPay(request,turns=[]){
+  const current=request.replace(/\bpay (attention|close attention|off|down|for)\b/gi,'')
+  if(intent(current)!=='discuss')return false
+  return lookupKind({request:current.trim(),target:turns.at(-1)?.payLookup?'salary':''})==='pay'
+}
 export function intent(request){
-  const veto=/\b(?:discuss first|discussion only|no (?:edits?|revisions?|changes?)|(?:do not|don['’]t|without|before) (?:make |making |suggesting |proposing )?(?:any )?(?:edit|revis|rewrit|chang|draft)\w*)\b/i.test(request)
-  if(!veto&&/\b(?:revise|rewrite|redraft|reword|improve (?:my|this|the|both)|suggest (?:edits|changes|revisions)|propose (?:specific )?(?:improvements|edits|changes)|edit (?:this|my|the|both)|make (?:these|those|the) changes)\b/i.test(request))return 'edit'
+  const action=request.replace(/\b(?:do not|don['’]t|never)\s+(?:mention|include|add|claim|invent|use|reference|imply|introduce)\b(?!\s+(?:any\s+)?(?:edits?|changes?|revisions?))/gi,'')
+  const caution=/\b(?:tips? (?:on|to|for)|advice (?:on|to|for)|suggestions? (?:on|to|for)|how (?:can|could|do|should|would|might) (?:I|we)|how to|should (?:I|we|you)|would (?:I|we|it)|do (?:I|we) need to|what (?:would|should|could) you|do you (?:think|recommend)|do not|don['’]t|not yet|never|just discuss|only discuss|feedback only|advice only|hold off|no (?:suggested |actual )?(?:edits?|changes?|rewrites?|revisions?))\b/i.test(action)
+  const veto=caution||/\b(?:discuss first|discussion only|no (?:edits?|revisions?|changes?)|(?:do not|don['’]t|without|before) (?:make |making |suggesting |proposing )?(?:any )?(?:edit|revis|rewrit|chang|draft)\w*)\b/i.test(request)
+  if(!veto&&/\b(?:revise|rewrite|redraft|reword|improve (?:my|this|the|both)|suggest (?:edits|changes|revisions)|propose (?:specific )?(?:improvements|edits|changes)|edit (?:this|my|the|both)|(?:apply|make) (?:these|those|the|both|all) (?:changes|edits|revisions)|use the (?:first|second|third) suggestion)\b/i.test(request))return 'edit'
   if(/\bprojects?\b/i.test(request)&&/\b(?:compar\w*|rank\w*|evaluat\w*|selection|strongest|best|keep|replace|remove)\b/i.test(request))return 'rank'
   return 'discuss'
 }
+// For a narrow posting question quote a unique matching sentence directly.
+// Mixed, ambiguous and application questions continue through whole-draft review.
+function postingFact(request,posting){
+  if(!/^(?:what|where|which|when)\b/i.test(request)||!/\b(?:region|location|deadline|date|timezone|time zone|office|hours|schedule)\b/i.test(request)||
+     /\b(?:and|or|my|me|I|you|we|our|application|profile|draft|letter|cv|fit)\b|résumé|resume|[,;&]/i.test(request))return ''
+  const terms=request.toLowerCase().match(/[a-z0-9]+/g).filter(x=>!/^(?:what|where|which|when|the|a|an|is|are|in|on|at|for|of|does|this|posting|job|role|say|list)$/.test(x))
+  if(terms.length<2)return ''
+  const matches=posting.split(/(?<=[.!?])\s+|\n+/).filter(line=>{
+    const words=line.toLowerCase().match(/[a-z0-9]+/g)||[]
+    return terms.every(term=>words.includes(term))
+  })
+  return matches.length===1&&matches[0].length<=420?'Posting excerpt — “'+matches[0].trim()+'”':''
+}
 const discussSchema={type:'object',properties:{feedback:string},required:['feedback'],additionalProperties:false}
 export async function chat({job,profile,questions,turns,request,model,readPosting,signal,progress}){
-  const found=await resolvePosting(job,readPosting,signal)
+  questions=safeQuestions(questions)
+  const payLookup=asksPay(request,turns)
+  const found=await resolvePosting(job,readPosting,signal,payLookup)
+  if(payLookup){
+    const {feedback}=directReply('pay',found)
+    return {request,feedback,payLookup,changes:[],issues:[],skipped:0,partial:!!found.reviewUnavailable,sectioned:false}
+  }
   const rows=documents(job)
   const p=matchingProfile(job,profile)?profile:null
   const context={company:job.company,title:job.title,request:clean(request),postingStatus:found.reviewUnavailable?'partial or unavailable':'full'}
+  const conversation=turns.map(t=>[clean(t.request),clean(t.feedback),t.changes.map(c=>[clean(c.before),clean(c.after),c.decision])])
   const mode=intent(request)
   if(mode==='rank'){
     progress('Comparing selected projects and alternatives…')
     const items=candidates(rows,p,found)
     const posting=clean(found.description)
-    const prompt=rules+' Rank every project ID exactly once, strongest first. For each, quote a short exact requirement from the posting in requirement. In reason, name the project exactly and explain how its evidence supports or falls short of that requirement. Respect limits. Return JSON now. No edits.'
-    let raw=null
-    if(items.length&&posting&&model)try{
-      raw=await run(model,prompt,JSON.stringify({...context,posting,current:rows.map(({section,text})=>({section,text})),questions,previous:turns.at(-1)?.request,projects:items.map(({id,name,text,selected,limits})=>({id,name,text:clean(text),selected,limits}))}),signal,rankSchema,progress)
-    }catch{signal.throwIfAborted()}
-    return {request,feedback:comparison(items,raw,posting,!!p),changes:[],skipped:0,issues:[],partial:!!found.reviewUnavailable,sectioned:false}
+    const prompt=rules+' Return exactly '+items.length+' entries, strongest first. Use each of these IDs once and stop after the last project: '+items.map(x=>x.id).join(', ')+'. For each, quote a short exact requirement from the posting in requirement. In evidence copy the full text field for that project exactly, including punctuation. Do not add commentary. Respect limits. Return JSON now. No edits.'
+    let raw=null,source=posting,reduced=false,failure='On-device AI is unavailable.'
+    if(items.length&&posting.trim()&&model)try{
+      const projects=items.map(({id,name,text,selected,limits})=>({id,name:clean(name),text:clean(text),selected,limits}))
+      // Prior feedback can repeat screening answers. Only carry the prior request.
+      const previous=conversation.at(-1)?.[0]
+      const rank=payload=>run(model,prompt,JSON.stringify({...context,projects,previous,...payload}),signal,rankSchema,progress)
+      raw=await rank({posting:source,current:rows.map(({section,text})=>({section,text}))})
+      if(raw===null){
+        progress('Retrying with project details and posting excerpts…')
+        reduced=true
+        source=excerpts(posting,items)
+        raw=await rank({posting:source,postingStatus:'project-focused excerpts'})
+      }
+      failure=raw===null?'The comparison exceeded the on-device model’s capacity.':''
+    }catch{signal.throwIfAborted();failure='On-device AI could not complete the comparison.'}
+    return {request,feedback:comparison(items,raw,source,!!p,failure,reduced),reduced:reduced&&raw!=null,changes:[],skipped:0,issues:[],partial:!!found.reviewUnavailable,sectioned:false}
   }
   const editing=mode==='edit'
+  const fact=!editing&&postingFact(request,clean(found.description))
+  if(fact)return {request,feedback:fact,changes:[],issues:[],skipped:0,partial:!!found.reviewUnavailable,sectioned:false}
+  const previous=(job.versions||[]).filter(v=>v.resume!==job.resume||v.coverLetter!==job.coverLetter)
+  const sources=projectSources(rows,p,previous.flatMap(v=>documents(v))).filter(x=>clean(x.name)===x.name)
   const background={
-    posting:clean(found.description),questions,savedAnswers:clean(job.answers),
-    conversation:turns.map(t=>[clean(t.request),clean(t.feedback),t.changes.map(c=>[c.before,c.after,c.decision])]),
+    projectLocations:sources.map(({name,source})=>[name,source]),
+    // Free-form answer blobs lack reliable question boundaries. Only include
+    // structured answers filtered by screeningContext, including on follow-up.
+    posting:clean(found.description),questions,
+    conversation,
     experience:p?.items.map(x=>[p.jobs.find(j=>j.id===x.job)?.name,clean(x.text),x.limits]),
     skills:p?.skills.map(x=>x.label),education:p?.education,
-    history:(job.versions||[]).filter(v=>v.resume!==job.resume||v.coverLetter!==job.coverLetter||v.answers!==job.answers)
-      .map(v=>[v.number,clean(v.resume),clean(v.coverLetter),clean(v.answers)])
+    history:previous.map(v=>historicalText(v,job))
   }
   const current=rows.map(({id,text,editable,section,employer})=>({id,text,editable,section,employer}))
   const kinds=[...new Set(current.filter(r=>r.editable&&r.section).map(r=>r.section))]
   const guide=kinds.length?' For résumé rows only, follow these section rules. '+style+' '+kinds.map(k=>k+' — '+guidance(k)).join(' '):''
-  const system=editing?instructions+guide:rules+' Review the entire application. R and L identifiers locate passages within the résumé and cover letter. They do not restrict the review to a single line. Answer now in feedback only. Give concrete evidence from the application and actual posting. Do not describe the input, promise future analysis or draft replacements.'
+  const system=editing?instructions+guide:rules+' Review the entire application. Answer factual posting questions directly in one sentence without assessing the candidate. Only current rows are in the drafts. Never attribute profile examples, earlier versions or screening answers to the résumé unless the matching current row contains them. R and L identifiers locate passages within the résumé and cover letter. They do not restrict the review to a single line. Answer now in feedback only. Give concrete evidence from the application and actual posting. Do not describe the input, promise future analysis or draft replacements.'
   const ask=(materials,evidence)=>run(model,system,JSON.stringify({...context,current:materials,evidence}),signal,editing?schema:discussSchema,progress)
   progress('Reviewing application…')
   let result=await ask(current,background)
@@ -141,6 +203,7 @@ export async function chat({job,profile,questions,turns,request,model,readPostin
   const out=JSON.parse(result)
   if(!editing&&out)out.changes=[]
   if(typeof out?.feedback!=='string'||!out.feedback.trim()||!Array.isArray(out.changes))throw Error('Invalid reply')
+  out.feedback=checkAttribution(out.feedback,sources)
   const changes=[],issues=new Set()
   for(const c of out.changes){
     if(typeof c?.after!=='string'||typeof c.why!=='string'||changes.some(x=>x.id===c.id))continue
@@ -148,7 +211,7 @@ export async function chat({job,profile,questions,turns,request,model,readPostin
     const issue=sectionIssue(row,c.after)
     if(issue){issues.add(issue);continue}
     try{stageChanges(job,rows,[c])}catch{continue}
-    changes.push({section:row.section,id:c.id,after:c.after,why:c.why,before:row.text,field:row.field,decision:'pending'})
+    changes.push({section:row.section,id:c.id,after:c.after,why:checkAttribution(c.why,sources),before:row.text,field:row.field,decision:'pending'})
   }
   return {request,feedback:out.feedback,issues:[...issues],changes,sectioned,partial:!!found.reviewUnavailable,skipped:out.changes.length-changes.length}
 }

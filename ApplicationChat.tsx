@@ -1,6 +1,6 @@
 import {sections} from './resume-sections.mjs'
-import {useEffect,useRef,useState} from 'react'
-import {chat,intent,documents,matchingProfile,screeningContext,stageChanges} from './application-chat.mjs'
+import {useEffect,useMemo,useRef,useState} from 'react'
+import {chat,asksPay,intent,documents,matchingProfile,safeQuestions,screeningContext,stageChanges} from './application-chat.mjs'
 import {languageOptions,checkProfile} from './tailor.mjs'
 import c from './ReviewTools.module.css'
 import s from './Workspace.module.css'
@@ -22,14 +22,15 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
   const last=turns.at(-1)
   const selected=last?.changes.filter(x=>x.decision==='accepted')||[]
   const connected=matchingProfile(job,profile)
-  const contextRows:Array<{id:string,section?:string}>=open?documents(job):[]
+  const contextRows:Array<{id:string,field:string,editable:boolean,section?:string}>=open?documents(job):[]
   const areas=Array.from(new Set<string>(contextRows.filter(r=>r.section&&sections[r.section]).map(r=>sections[r.section].label)))
   const live=check?.questions?JSON.stringify(screeningContext(check)):null
-  const questions=live?JSON.parse(live):threads['questions'+key]||[]
+  const questions=live?JSON.parse(live):safeQuestions(threads['questions'+key])
   useEffect(()=>{
     if(live)setThreads(prev=>({...prev,['questions'+key]:JSON.parse(live)}))
   },[live,key,setThreads])
-  const snapshot=JSON.stringify([job.resume,job.coverLetter,job.answers,job.description,job.title,job.company,questions,connected&&profile.version])
+  // Only an opaque identity enters the thread. Raw answers and contact headers stay out.
+  const snapshot=useMemo(()=>Symbol(),[job.resume,job.coverLetter,job.answers,job.description,job.title,job.company,JSON.stringify(questions),connected&&profile.version])
   const stale=last&&last.snapshot!==snapshot
   const working=!!status
   const prompt=useRef<HTMLTextAreaElement>(null)
@@ -48,8 +49,10 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
     statusTo('Checking on-device AI…');report('')
     try{
       const model=(window as any).LanguageModel
-      const available=await model?.availability(languageOptions)
-      if(intent(request)!=='rank'&&(!available||available==='unavailable'))throw Error('Use Chrome with on-device AI enabled. Your drafts are unchanged.')
+      if(!asksPay(request,turns)&&intent(request)!=='rank'){
+        const available=await model?.availability(languageOptions)
+        if(!available||available==='unavailable')throw Error('Use Chrome with on-device AI enabled. Your drafts are unchanged.')
+      }
       ctrl.signal.throwIfAborted()
       const reply=await chat({job,profile,questions,turns,request,model,readPosting,signal:ctrl.signal,progress:statusTo})
       ctrl.signal.throwIfAborted()
@@ -70,7 +73,7 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
       <div className={c.bar}><b>{job.company} · {job.title}</b>
         {!!turns.length&&<button type="button" disabled={working} className={s.link} onClick={()=>{save([]);report('');write('')}}>Clear chat</button>}</div>
       <small>On-device AI · Chat stays in this workspace until refresh or sign-out. Personal decisions are withheld. Nothing is sent to the employer.</small>
-      <details><summary>Whole application · {areas.length} résumé sections · {job.coverLetter?'Cover letter included':'No cover letter'}</summary>
+      <details><summary>Whole application · {areas.length} résumé sections · {contextRows.some(r=>r.field==='coverLetter'&&r.editable)?'Cover letter included':'No cover letter body available'}</summary>
         <p>{areas.join(' · ')||'No recognized résumé sections'}</p>
         <p>Ask about the entire application here. Proposed edits are shown one passage at a time so you can choose which to keep. Contact details are excluded.</p>
       </details>
@@ -89,7 +92,7 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
       {turns.slice(0,-1).map((t,i)=><details key={i}><summary>{t.request}</summary><div className={c.history}>{t.feedback}
         {t.changes.map(x=><p key={x.id}>{x.decision} · {x.after}</p>)}</div></details>)}
       {last&&<div className={c.reply} aria-live="polite"><b>{last.request}</b>{last.feedback}
-        <p><small>{last.partial?'Full posting unavailable. Check the original listing.':'Full posting'}{last.sectioned?' · Reviewed in sections using summarized evidence.':''}</small></p>
+        <p><small>{last.partial?'Full posting unavailable. Check the original listing.':last.reduced?'Full posting available · AI retry used excerpts':'Full posting'}{last.sectioned?' · Reviewed in sections using summarized evidence.':''}</small></p>
         {last.issues?.map(issue=><p key={issue}>{issue}</p>)}
         {!!last.skipped&&<p>{last.skipped} unsupported edits omitted. Ask for another revision.</p>}</div>}
       {last?.changes.length>0&&(stale?<p>Application context changed. Ask again to revise the current draft.</p>:<>
@@ -109,7 +112,7 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
       </>)}
       <div className={c.prompts}>{starters.map(([label,text])=><button type="button" key={label} disabled={working||disabled}
         onClick={()=>{write(text);prompt.current?.focus()}}>{label}</button>)}</div>
-      <small>{intent(input)==='edit'?'Edit suggestions · Review before saving':intent(input)==='rank'?'Project comparison · Discussion only':'Discussion only · Ask to rewrite or revise for suggested edits'}</small>
+      <small>{asksPay(input,turns)?'Posting pay lookup · Discussion only':intent(input)==='edit'?'Edit suggestions · Review before saving':intent(input)==='rank'?'Project comparison · Discussion only':'Discussion only · Ask to rewrite or revise for suggested edits'}</small>
       <div className={c.compose}>
         <textarea ref={prompt} aria-label="Application message" placeholder={last?'Ask a follow-up or refine the edits…':'Ask about the whole application…'}
           rows={3} maxLength={1800} value={input} disabled={working||disabled} onChange={e=>write(e.target.value)}

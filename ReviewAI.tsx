@@ -9,9 +9,9 @@ type Turn={sectioned?:boolean,source:string,request:string,feedback:string,draft
 export default function ReviewAI(props:any){
   const [open,toggle]=useState(false)
   const [selection,select]=useState(0)
-  const {field,value,q,disabled}=props
+  const {field,value,q,disabled,job}=props
   const mode=reviewMode(q)
-  const parts=useMemo<Array<{start:number,text:string,section?:string}>>(()=>open?passages(field,value):[],[open,field,value])
+  const parts=useMemo<Array<{start:number,text:string,section?:string}>>(()=>open?passages(field,value,job.resume):[],[open,field,value,job.resume])
   const index=Math.min(selection,Math.max(0,parts.length-1))
   if(mode==='off')return null
   return <div className={c.tool}>
