@@ -66,7 +66,12 @@ async function fixture(id,reverse,revised=false,basePin=null,next=null,contact={
   const pin=digest(JSON.stringify([draftText,indexText,listingText,prompts,pdf].map(digest)))
   const initial=basePin||pin
   const recipient=digest(JSON.stringify(['recipient.v1',initial,email]))
+  const introPdf=Buffer.from('%PDF-fictional-'+id+'-revised-intro')
+  const introHash=digest(introPdf)
+  const intro={pdf:introHash,bytes:introPdf.length,source:digest(JSON.stringify(['ascend.intro.v1',next?.source,introHash,introPdf.length]))}
   const reader=source('signed-materials.mjs')
+    .replace(/const intro=\{[^}]+\}/,'const intro='+JSON.stringify(intro))
+    .replace(/const spans=.*\n/,'const spans=[[0,0,10]]\n')
     .replace(/const pin='[^']+'/, "const pin='"+initial+"'")
     .replace(/const recipient='[^']+'/, "const recipient='"+recipient+"'")
     .replace(/const replacement=\{[^}]+\}/,'const replacement='+JSON.stringify(next||{source:'',pdf:'',bytes:0}))
@@ -74,7 +79,7 @@ async function fixture(id,reverse,revised=false,basePin=null,next=null,contact={
     .replace('./signed-materials.mjs',moduleURL(reader))
     .replace('./private-us-defaults.mjs',new URL('private-us-defaults.mjs',import.meta.url).href)
   const {privateMaterials}=await import(moduleURL(store))
-  return {file,privateMaterials,pin,meta:{source:pin,pdf:resume.sha256,bytes:pdf.length}}
+  return {file,privateMaterials,pin,intro,introPdf,meta:{source:pin,pdf:resume.sha256,bytes:pdf.length}}
 }
 test('encrypted owner consent survives new packet pins without rewriting prior drafts or approvals',async t=>{
   const keys=new Map(),rows=new Map()
@@ -221,6 +226,47 @@ test('encrypted owner consent survives new packet pins without rewriting prior d
   assert.deepEqual(combined.state.answers,edits.with(2,newer[2]))
   assert.deepEqual((await run(first,'read')).state.answers,newer)
   assert.deepEqual((await run(upgrade,'read')).state,combined.state)
+
+  // The next PDF must inherit the reconciled answers without carrying an approval.
+  const revisedPDF=new Blob([upgrade.introPdf])
+  const request={source:next.pin,revision:combined.state.revision,file:revisedPDF}
+  const task=(args={})=>run(upgrade,'replaceIntro',{...request,...args})
+  const count=writes
+  for(const incorrect of [{source:first.pin},{revision:request.revision-1},{file:first.file},{file:new Blob([Buffer.alloc(revisedPDF.size)])}]){
+    await assert.rejects(task(incorrect))
+  }
+  assert.equal(writes,count)
+  const existing=new Map(rows)
+  await run(upgrade,'approve',{...request,answers:combined.state.answers,opened:true,checks:[true,true,true]})
+  await assert.rejects(task({revision:request.revision+1}))
+  rows.clear();for(const [k,v] of existing)rows.set(k,v)
+  const saved=await task()
+  assert.equal(saved.state.revision,request.revision+1)
+  assert.equal(saved.state.approval,null)
+  assert.equal(saved.packet.source,upgrade.intro.source)
+  assert.deepEqual(Buffer.from(saved.packet.bytes),upgrade.introPdf)
+  assert.deepEqual(saved.packet.draft.contact,combined.packet.draft.contact)
+  assert.deepEqual(saved.state.answers,combined.state.answers)
+  assert.deepEqual(saved.state.beforeMerge,combined.state.beforeMerge)
+  assert.equal([...rows].filter(([k,v])=>existing.get(k)!==v).length,1)
+  assert.deepEqual((await run(upgrade,'read')).state,saved.state)
+  await assert.rejects(task())
+  const reviewNew={answers:saved.state.answers,source:saved.packet.source,revision:saved.state.revision,opened:true,checks:[true,true,true]}
+  await assert.rejects(run(upgrade,'approve',{...reviewNew,source:next.pin}))
+  await assert.rejects(run(upgrade,'approve',{...reviewNew,opened:false}))
+  const approvedNew=await run(upgrade,'approve',reviewNew)
+  assert.equal(approvedNew.state.approval.digest,digest(JSON.stringify(['ascend.materials-only.v1','first',saved.packet.source,reviewNew.revision+1,reviewNew.answers])))
+  assert.deepEqual((await run(upgrade,'read')).state,approvedNew.state)
+  rows.clear();for(const [k,v] of existing)rows.set(k,v)
+  lost=true
+  const attempts=writes
+  await assert.rejects(task())
+  const reopened=await run(upgrade,'read')
+  assert.deepEqual(reopened.state,saved.state)
+  assert.equal(writes,attempts+1)
+  await assert.rejects(task())
+  assert.equal(writes,attempts+1)
+  console.log('PASS encrypted intro, stale and approved denial, private answers and contact, single-row update, saved checks reset, fresh source, lost response and no second write')
   const rec=[...rows.values()].find(r=>r.record_key.startsWith('v:materials1:defaults:'))
   const r={key:rec.record_key,data:{}}
   await assert.rejects(records(configForTest(),{},[r],()=>assert.fail()))

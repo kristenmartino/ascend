@@ -1,7 +1,12 @@
-// Two snapshots of one review. No profile, provider ID or document in the bundle.
+// Verified snapshots of one review. No profile, provider ID or document in the bundle.
 export const pin='e63379e9d92aee07d4b47f4a0210e167bd74046517f2b0b2a01c29087012dfa6'
 // An upgrade must be pinned alongside its exact PDF before the control is available.
 export const replacement={source:'9758d0b28fae7fb56d62737265153b99d1a30a315d23da91e5355d75e8925ffc',pdf:'27857ba704f3d12dd1c279127f2e1fe212d30fa3dc5539b34da1708456eafa66',bytes:116570}
+// Only the new PDF fingerprint and the unchanged ranges are public.
+// Each triple is [new offset, prior offset, byte count]. All other bytes
+// stay inside the existing encrypted, revision-checked review record.
+export const intro={source:'0c78c74f30dcac68f11e30f76478cf66ea961c460097c822ec64d7c221fa0f1d',pdf:'655a82263f2e563d2890a3d6e0b4dd779ab36f1c8e7fd13faac9a2c20cf732f9',bytes:116970}
+const spans=[[7181,7115,60434],[77540,77140,16553],[94750,94350,18427]]
 export const hasReplacement=Boolean(replacement.source&&replacement.pdf&&replacement.bytes)
 const check=ok=>{if(!ok)throw new Error('Review file mismatch')}
 function exact(a,b){
@@ -67,7 +72,8 @@ export async function matchesRecipient(email){
     await sha(JSON.stringify(['recipient.v1',pin,email.trim().toLowerCase()]))===recipient
 }
 export function assertReplacement(original,next){
-  check(hasReplacement&&original.source===pin&&next.source===replacement.source&&
+  check(hasReplacement&&original.source===pin&&
+    (next.source===replacement.source||next.source===intro.source&&next.draft.resume.sha256===intro.pdf)&&
     original.draft.resume.sha256!==next.draft.resume.sha256)
   const {resume:oldResume,...prior}=original.draft
   const {resume:newResume,...updated}=next.draft
@@ -80,4 +86,39 @@ export function assertReplacement(original,next){
 export async function decision(owner,revision,answers,source=pin){
   check(owner&&Number.isSafeInteger(revision)&&revision>0&&ready(answers,[true,true,true]))
   return sha(JSON.stringify(['ascend.materials-only.v1',owner,source,revision,answers]))
+}
+
+export async function changedBytes(packet,file){
+  check(packet.source===replacement.source&&file?.size===intro.bytes)
+  const bytes=new Uint8Array(await file.arrayBuffer())
+  check(bytes.length===intro.bytes&&await sha(bytes)===intro.pdf)
+  const parts=[]
+  let cursor=0
+  for(const [start,,length] of spans){
+    parts.push(bytes.subarray(cursor,start))
+    cursor=start+length
+  }
+  parts.push(bytes.subarray(cursor))
+  const diff=new Uint8Array(await new Blob(parts).arrayBuffer())
+  await revisedIntro(packet,diff)
+  return diff
+}
+
+export async function revisedIntro(packet,diff){
+  check(packet.source===replacement.source&&packet.draft.resume.sha256===replacement.pdf&&
+    await sha(packet.bytes)===replacement.pdf&&
+    await sha(JSON.stringify(['ascend.intro.v1',packet.source,intro.pdf,intro.bytes]))===intro.source)
+  const bytes=new Uint8Array(intro.bytes)
+  let cursor=0,used=0
+  for(const [start,offset,length] of spans){
+    bytes.set(diff.subarray(used,used+start-cursor),cursor)
+    used+=start-cursor
+    bytes.set(packet.bytes.subarray(offset,offset+length),start)
+    cursor=start+length
+  }
+  check(diff.length===used+bytes.length-cursor)
+  bytes.set(diff.subarray(used),cursor)
+  check(await sha(bytes)===intro.pdf)
+  const resume={...packet.draft.resume,bytes:bytes.length,sha256:intro.pdf}
+  return {...packet,draft:{...packet.draft,resume},bytes,source:intro.source}
 }

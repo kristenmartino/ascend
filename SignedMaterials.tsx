@@ -1,7 +1,7 @@
 import SelectedTab from './submission/SelectedTab'
 import PrivateUsDefaults from './PrivateUsDefaults'
 import {useState,useEffect,useRef} from 'react'
-import {ready,hasReplacement,pin,replacement} from './signed-materials.mjs'
+import {intro,ready,hasReplacement,pin,replacement} from './signed-materials.mjs'
 import p from './PrivatePacket.module.css'
 import m from './SignedMaterials.module.css'
 
@@ -36,8 +36,11 @@ export default function SignedMaterials({access,issue}){
         // replacement can restart them, with an up-to-date original.
         const parent=x=>x.conflict?.revision??x.state.parentRevision??0
         if(next.packet.source!==prior.packet.source){
-          if(!hasReplacement||prior.packet.source!==pin||next.packet.source!==replacement.source||
-            parent(next)<prior.state.revision)throw Error()
+          const first=prior.packet.source===pin&&next.packet.source===replacement.source&&
+            parent(next)>=prior.state.revision
+          const second=prior.packet.source===replacement.source&&next.packet.source===intro.source&&
+            next.state.revision>prior.state.revision&&parent(next)>=parent(prior)
+          if(!hasReplacement||!(first||second))throw Error()
         }else{
           if(next.state.revision<prior.state.revision||parent(next)<parent(prior))throw Error()
           if(next.state.revision===prior.state.revision){
@@ -202,10 +205,21 @@ function Review({access,packet,state,run,dirty,working,problem,minimumVerified=f
       </div>
       <aside className={m.stack}>
         <section className={m.card}>
-          {state.parentRevision&&<p>Updated résumé and contact email · Based on original private revision {state.parentRevision}. A separate review is required for this version.</p>}
+          {source===intro.source&&<p role="status">Revised opening · Your contact details and saved answers were kept. Review this PDF before approving.</p>}
+          {source!==intro.source&&state.parentRevision&&<p>Updated résumé and contact email · Based on original private revision {state.parentRevision}. A separate review is required for this version.</p>}
           <span className={p.kicker}>Verified attachment</span><h2>Résumé</h2>
           <div>{d.resume.filename}<br/><small>PDF · {Math.ceil(bytes.length/1024)} KB · {d.resume.sha256.slice(0,12)}</small></div>
           {pdf&&<a className={m.pdf} href={pdf} target="_blank" rel="noopener noreferrer" onClick={()=>setOpened(true)}>Open résumé PDF ↗</a>}
+          {source===replacement.source&&!approved&&<details className={m.copy}>
+            <summary>Update résumé opening</summary>
+            <p>Choose the revised PDF to save it privately. Your answers stay the same. Review checks start over.</p>
+            {dirty.current&&<p>Save your edited draft first.</p>}
+            <label>Choose revised PDF<input type="file" accept=".pdf,application/pdf"
+              disabled={disabled||dirty.current} onChange={e=>{
+                const file=e.currentTarget.files?.[0];e.currentTarget.value=''
+                if(file&&!disabled&&!dirty.current)void run('replaceIntro',{file,source,revision:state.revision})
+              }}/></label>
+          </details>}
           {hasReplacement&&source===pin&&<details className={m.copy}>
             <summary>Update résumé from a verified packet</summary>
             <p>Choosing the revised packet updates the résumé and contact email in a separate review with this job’s saved answers. The original stays private. Approval and review checks start over.</p>
@@ -235,7 +249,7 @@ function Review({access,packet,state,run,dirty,working,problem,minimumVerified=f
           {minimumVerified&&!working&&!problem&&!dirty.current&&<small role="status">One-time save size verified.</small>}
           <small role="status">{working?'Verifying saved version…':problem?'Reload before making a decision.':dirty.current?'Unsaved edits. Save before leaving Review.':'Saved privately · Revision '+state.revision}</small>
         </section>
-        {source===replacement.source&&!dirty.current&&!working&&!problem&&
+        {(source===replacement.source||source===intro.source)&&!dirty.current&&!working&&!problem&&
           <SelectedTab listing={d.posting} destination={d.destination}/>}
       </aside>
     </div>
