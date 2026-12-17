@@ -29,7 +29,7 @@ try {
 async function replay(reviewItem){
   const {networkingDay}=await import('../networking-daily.mjs')
   const {referenceCandidates}=await import('../networking-references.mjs')
-  const {renderNetworkingDraft}=await import('../networking-templates.mjs')
+  const {renderNetworkingDraft,reviewDraftText}=await import('../networking-templates.mjs')
   const {outreachReport}=await import('../networking-followups.mjs')
   const {insights}=await import('../career.mjs')
   const today='2026-12-16',ownerKey='o',revision='v',scope={ownerKey,contactKey:'p',revision}
@@ -48,12 +48,17 @@ async function replay(reviewItem){
    const row=purpose.startsWith('C')?referenceCandidates({...request,purpose}).candidates[0]:networkingDay(request).reviews[0]
    assert.equal(row.contactKey,'p')
    const contact={id:row.contactKey,name:'Jo',evidenceVersion:revision,roles:[{key:'r',label:'BI'}]}
-   const props={contacts:[contact],suggest:(_,purpose,roleKey)=>renderNetworkingDraft({today,purpose,roleKey,firstName:'Jo',context:'our dashboard',active:true,confirmed:role.application==='confirmed',verified:true,verifiedOn:today,company:'Example',roleTitle:'BI Analyst',deadline:role.deadline})}
+   const props={contacts:[contact],reviewText:text=>reviewDraftText(text,{today}),suggest:(_,purpose,roleKey)=>renderNetworkingDraft({today,purpose,roleKey,firstName:'Jo',context:'our dashboard',active:true,confirmed:role.application==='confirmed',verified:true,verifiedOn:today,company:'Example',roleTitle:'BI Analyst',deadline:role.deadline})}
    const draft={id:'p',purpose,roleKey:['A','C3'].includes(purpose)?'r':'',text:'',basis:'',ready:true}
    const suggestion=reviewItem(props,draft)
    draft.text=suggestion.result.text
    draft.basis=suggestion.basis
    assert.ok(reviewItem(props,draft).ready,purpose)
+   for(const text of ['Hi <name>', 'TODO', 'Hi {name}', 'Hi []']){
+     assert.equal(reviewItem(props,{...draft,text}).ready,false)
+   }
+   const later={...props,reviewText:text=>reviewDraftText(text,{today:'2027-02-01'})}
+   assert.equal(reviewItem(later,{...draft,text:'Happy holidays!'}).ready,false)
    contact.evidenceVersion='new'
    assert.ok(!reviewItem(props,draft).ready)
    const e={ownerKey,purpose,contactKey:'p',date:today,id:'s',type:'Sent'}
