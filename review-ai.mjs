@@ -85,10 +85,16 @@ function asksLocation(label){
 }
 const personalField=/\b(?:(?:street|mailing|residential|home|postal|email|e-mail|current) address|address line|zip(?: code)?|postal code|phone|telephone|mobile number|work(?:ing)? permit|work entitlement|right to work|permission to work|(?:annual|expected|desired|target|current|yearly) earnings|income expectations|first name|last name|full name|date of birth)\b|^(?:address|email|city|state|country|earnings)\b/i
 const sensitive=/\b(?:salary|pay|compensation|visa|sponsor\w*|eligib\w*|authoriz\w*|immigration|citizen\w*|relocat\w*|criminal|conviction|relative|family member|start date|availability|how many years|years of experience|referr\w*|disclos\w*|previously employed|age|government id|notice period|clearance|willing to)\b/i
+// Also match personal clauses embedded in otherwise professional prompts.
+const identityField=/\b(?:names?(?! (?:a|an|one|two|three|the) (?:projects?|tools?|products?|technologies|skills?)\b)|surname|forename|initials|pronouns?|birthdate|nationality)\b/i
+const workPermission=/\b(?:authoris\w*|(?:allowed|permitted|legally able|legal right|entitled|legally entitled) to work|work(?:ing)? (?:rights?|permission|status|legally)|legally work|can you work in|able to work in)\b/i
+const compensationField=/\b(?:wages?|remuneration|stipend|earnings|income|ote|(?:base|total|desired|expected|minimum|target) (?:package|comp)|(?:hourly|daily|day|contract|minimum|desired|expected|target|annual|monthly|weekly) (?:billing )?rates?|your rate|hourly|rate (?:expectations|per|of pay)|per (?:hour|annum)|how much (?:do|would|will|are) you)\b/i
 export function reviewMode(q){
   if(!q)return 'edit'
   if(q.blocked||q.personal||privateStep(q.label))return 'off'
-  if(commonAnswer(q)||asksLocation(q.label)||personalField.test(q.label)||sensitive.test(q.label)||!['text','textarea','combo','select-one','radio'].includes(q.kind))return 'explain'
+  const label=String(q.label).replace(/[-_/]+/g,' ').replace(/\s+/g,' ')
+  if(identityField.test(label)||workPermission.test(label)||compensationField.test(label))return 'explain'
+  if(commonAnswer(q)||asksLocation(q.label)||personalField.test(label)||sensitive.test(q.label)||!['text','textarea','combo','select-one','radio'].includes(q.kind))return 'explain'
   return 'edit'
 }
 

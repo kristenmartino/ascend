@@ -136,24 +136,38 @@ export function projectSources(rows,profile,previous){
   })
 }
 
+// A list of citations must match in place. With multiple projects, only
+// accept unambiguous adjacent pairs such as "Atlas (R2) and Bloom (R3)".
+function citationsMatch(sentence,mentions){
+  const refs=[...sentence.matchAll(/\b[RL]\d+\b/gi)]
+  if(!refs.length||!mentions.length)return true
+  if(mentions.length===1)return refs.every(([id])=>mentions[0].ids.includes(id.toUpperCase()))
+  const cited=new Set()
+  for(const ref of refs){
+    const prefix=' '+norm(sentence.slice(0,ref.index))
+    const matches=mentions.filter(x=>prefix.endsWith(' '+x.key))
+    if(matches.length!==1||!matches[0].ids.includes(ref[0].toUpperCase()))return false
+    cited.add(matches[0])
+  }
+  return cited.size===mentions.length
+}
 export function checkAttribution(feedback,sources){
   const notes=new Set()
   const kept=[]
-  for(const sentence of feedback.split(/(?<=[.!?])\s+|\n+/)){
+  for(const sentence of feedback.split(/(?<=[.!?])\s+|\n+|(?:[;,]\s*|\s+)(?:(?:and|but|yet|while)\s+)?(?=(?:your|the|this|my) (?:current )?(?:r[ée]sum[ée]|cv|cover letter|application|draft|materials) (?:already )?(?:lists?|mentions?|includes?|shows?|features?|contains?|highlights?)\b)/i)){
     // A lowercase modifier like “forecast accuracy” is not a named project.
     const named=sentence.replace(/\b\p{Ll}+\b(?=\s+(?:accuracy|quality|performance|metrics|analysis|management|skills|experience)\b)/gu,'')
     const names=' '+norm(named)+' '
     const mentions=sources.filter(x=>names.includes(' '+x.key+' '))
-    const refs=sentence.match(/\b[RL]\d+\b/g)||[]
     const resume=/\br(?:é|e)sum(?:é|e)|\bcv\b/i.test(sentence)
     const letter=/\bletter\b/i.test(sentence)
     const draft=/\b(?:application|drafts?|materials|selected projects|project section|already (?:listed|included|featured)|it (?:also )?(?:lists|mentions|includes|shows))\b/i.test(sentence)
     const past=/\b(?:earlier|prior|previous|old|older|original) (?:draft|version|application|resume|cover letter)\b|(?:earlier|prior|previous|old|older|original) résumé/i.test(sentence)&&!/\b(?:current|now|latest)\b/i.test(sentence)
     const advice=sentence.search(/\b(?:consider adding|could add|should add|would add|could include|recommend adding)\b/i)
-    const conflict=mentions.some(({ids,key,historical})=>{
-      if(refs.length&&!refs.some(id=>ids.includes(id)))return true
+    const conflict=!citationsMatch(sentence,mentions)||mentions.some(({ids,key,historical})=>{
       if(past)return !historical
-      if(advice>=0&&!(' '+norm(sentence.slice(0,advice))+' ').includes(' '+key+' '))return false
+      if(advice>=0&&!(' '+norm(sentence.slice(0,advice))+' ').includes(' '+key+' ')&&
+        !/\b(?:already|currently|is listed|is included|appears in|is on)\b/i.test(sentence.slice(advice)))return false
       if(/\b(?:not (?:in|on|listed|included)|missing from)\b/i.test(sentence)&&!ids.length)return false
       return (resume&&!ids.some(id=>id.startsWith('R')))||
         (letter&&!ids.some(id=>id.startsWith('L')))||(draft&&!ids.length)

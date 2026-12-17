@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {chat,documents,screeningContext,stageChanges} from './application-chat.mjs'
+import {reviewInput} from './review-ai.mjs'
+import {safeQuestions,chat,documents,screeningContext,stageChanges} from './application-chat.mjs'
 
 const job={company:'Example',title:'Payments manager',descriptionKind:'full',description:'Own billing.',
   resume:'ALEX EXAMPLE\n2025550101\nEXPERIENCE\n• Improved provider migrations.',
@@ -45,7 +46,8 @@ test('unflagged personal screening answers stay out of the cache, retries, ranki
   assert.equal(inputs.length,7)
   for(const body of inputs){
     assert.doesNotMatch(body,/123 Fiction Street|"Yes"|123456/)
-    assert.match(body,/Tested invoices/)
+    if(JSON.parse(body).projects)assert.doesNotMatch(body,/Tested invoices/)
+    else assert.match(body,/Tested invoices/)
   }
 })
 
@@ -105,4 +107,42 @@ test('professional geography and software questions retain evidence without expo
   const questions=[...work,...personal].map(label=>({label,kind:'textarea'}))
   const rows=screeningContext({questions,answers:questions.map(()=>'Example')})
   for(const [i,row] of rows.entries())assert.equal(row.answer,i<work.length?'Example':'[personal decision withheld]',row.question)
+})
+
+test('personal and mixed answers stay out of both editors, legacy cache replay and ranking retries',async()=>{
+  const labels=['What is your full legal name?','Are you legally allowed to work in the US?',
+    'What is your desired hourly rate?','Describe a payments project and give your preferred name',
+    'Describe your work and whether you are permitted to work here',
+    'Describe a project and share your minimum daily rate','What are your wage expectations?',
+    'Describe your experience and confirm work authorisation','Describe your project and desired base package']
+  const questions=labels.map(label=>({label,kind:'text'}))
+  const answers=['Jamie Fiction','Yes','$57',...labels.slice(3).map((_,i)=>'PrivateValue'+i)]
+  for(const [i,q] of questions.entries()){
+    const input=reviewInput({job,q,text:answers[i],request:'Explain',turns:[]})
+    assert.equal(input.current,'',q.label)
+  }
+  questions.push({label:'Additional information',kind:'textarea'},{label:'Describe a payments project',kind:'text'})
+  answers.push('PrivateValueOther','Example rollout')
+  const live=screeningContext({questions,answers})
+  const legacy=questions.map(({label},i)=>({question:label,answer:answers[i]}))
+  assert.deepEqual(safeQuestions(legacy),live)
+  assert(live.slice(0,-1).every(x=>x.answer==='[personal decision withheld]'))
+  assert.equal(live.at(-1).answer,'Example rollout')
+  const calls=[]
+  const model={create:async()=>({destroy(){},prompt:async body=>{
+    calls.push(body)
+    if(calls.length===1)return null
+    return JSON.parse(body).source?'Evidence':'{"feedback":"Example rollout","changes":[]}'
+  }})}
+  const opts={job:{...job,resume:job.resume+'\nPROJECTS\n• Built Atlas for payments testing.'},
+    questions:legacy,model,signal:new AbortController().signal,progress(){}}
+  const turn=await chat({...opts,turns:[],request:'Review the whole application'})
+  assert(turn.sectioned)
+  await chat({...opts,turns:[turn],request:'Revise my cover letter'})
+  for(const body of calls)assert.doesNotMatch(body,/Jamie Fiction|"Yes"|\$57|PrivateValue/)
+  assert.match(calls.at(-1),/Example rollout/)
+  calls.length=0
+  await chat({...opts,turns:[turn],request:'Compare my projects'})
+  assert.equal(calls.length,2)
+  for(const body of calls)assert.doesNotMatch(body,/"questions"|Example rollout|Jamie Fiction|"Yes"|\$57|PrivateValue/)
 })

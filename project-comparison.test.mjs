@@ -19,7 +19,8 @@ test('oversized project comparison retries with relevant excerpts and identifies
   assert.equal(calls[0].posting,job.description)
   assert(calls[1].posting.length<3500)
   assert.match(calls[1].posting,/Introduction.*Test payments regularly.*Vermont/s)
-  assert.match(JSON.stringify(calls[1].previous),/Compare testing work/)
+  assert.equal(calls[1].previous,'Consider testing')
+  assert.doesNotMatch(JSON.stringify(calls[1]),/Compare testing work/)
   assert.match(out.feedback,/AI ranked projects using posting excerpts/)
   assert.match(out.feedback,/“Test payments regularly.”/)
   assert.deepEqual(out.changes,[])
@@ -135,5 +136,21 @@ test('preserves recommendations, verified historical references and common words
     'Your résumé includes Beacon, so consider adding Atlas.','An earlier draft included Beacon.']){
     const out=await chat({...review,job:role,profile:expanded,model:answer(feedback)})
     assert(!out.feedback.includes(feedback),feedback)
+  }
+})
+
+test('project citations belong to individual claims and advice cannot mask a later assertion',async()=>{
+  const role={...job,resume:'ALEX EXAMPLE\nPROJECTS\n• Built Atlas for payments.\n• Built Bloom for testing.'}
+  const check=async feedback=>(await chat({...review,job:role,model:answer(feedback)})).feedback
+  const correct='Your résumé lists Atlas (R2) and Bloom (R3).'
+  assert.equal(await check(correct),correct)
+  for(const claim of ['Your résumé lists Atlas (R3) and Bloom (R2).',
+    'Your résumé lists Atlas (R2) and Bloom (R2).','Your résumé lists Atlas (R2, R3).']){
+    assert(!(await check(claim)).includes(claim))
+  }
+  for(const join of [' and ', ', but ', '; ']){
+    const result=await check('Consider adding Beacon because it shows testing'+join+'your résumé lists Grove.')
+    assert.match(result,/Consider adding Beacon because it shows testing/)
+    assert.doesNotMatch(result,/lists Grove/)
   }
 })

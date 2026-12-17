@@ -8,15 +8,19 @@ export function matchingProfile(job,p){
   const name=s=>s?.split('\n')[0].trim().toLowerCase()
   return !!name(p?.contact)&&name(p.contact)===name(job.resume)
 }
+// Cached questions may predate screening flags. Require a recognizable work
+// topic as well as an editable field, both before caching and on replay.
+const workTopic=/\b(?:projects?|products?|rollouts?|experience|skills?|examples?|achievements?|accomplishments?|tools?|technolog\w+|software|library|libraries|process|delivery|team|clients?|customers?|stakeholders?|leadership|portfolio|your work|work with|built|implemented|launched|managed|improved)\b/i
+function screeningRow(q,answer){
+  const question=clean(q.label)
+  const include=workTopic.test(question)&&reviewMode(q)==='edit'
+  return {question,answer:include?clean(answer):'[personal decision withheld]'}
+}
 export function safeQuestions(questions=[]){
-  return questions.map(({question,answer})=>({
-    question:clean(question),answer:reviewMode({label:question,kind:'text'})==='edit'?clean(answer):'[personal decision withheld]'
-  }))
+  return questions.map(({question,answer,...flags})=>screeningRow({kind:'text',...flags,label:question},answer))
 }
 export function screeningContext(check){
-  return (check?.questions||[]).map((q,i)=>({
-    question:clean(q.label),answer:reviewMode(q)==='edit'?clean(check.answers?.[i]):'[personal decision withheld]'
-  }))
+  return (check?.questions||[]).map((q,i)=>screeningRow(q,check.answers?.[i]))
 }
 function historicalText(v,job){
   const resume=String(v.resume||'').trim()
@@ -147,9 +151,10 @@ export async function chat({job,profile,questions,turns,request,model,readPostin
     let raw=null,source=posting,reduced=false,failure='On-device AI is unavailable.'
     if(items.length&&posting.trim()&&model)try{
       const projects=items.map(({id,name,text,selected,limits})=>({id,name:clean(name),text:clean(text),selected,limits}))
-      const previous=conversation.at(-1)
+      // Prior feedback can repeat screening answers. Only carry the prior request.
+      const previous=conversation.at(-1)?.[0]
       const rank=payload=>run(model,prompt,JSON.stringify({...context,projects,previous,...payload}),signal,rankSchema,progress)
-      raw=await rank({posting:source,current:rows.map(({section,text})=>({section,text})),questions})
+      raw=await rank({posting:source,current:rows.map(({section,text})=>({section,text}))})
       if(raw===null){
         progress('Retrying with project details and posting excerpts…')
         reduced=true
