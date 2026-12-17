@@ -1,4 +1,5 @@
-import {sameReview,sessionAverage,firstPerson,restatedRates,sameBounds,pairedDenial,separateDenial,nounList,withoutCredential,sameExclusion} from './phrasing.mjs'
+import {attributionConflict,sameDatedAction} from './attribution.mjs'
+import {scopedAbsence,sameReview,sessionAverage,firstPerson,restatedRates,sameBounds,pairedDenial,separateDenial,nounList,withoutCredential,sameExclusion} from './phrasing.mjs'
 import {claimIssue} from '../claim-review.mjs'
 
 // Restrict the exception to an entire, first-person boundary. In particular,
@@ -71,7 +72,7 @@ function conflicts(e,line){
   const prior=tokens(e.text)
   const claim=tokens(line)
   if(prior===claim)return false
-  if(reversedTiming(prior,claim))return true
+  if(attributionConflict(prior,source.slice(1),claim)||reversedTiming(prior,claim))return true
   if((claim.match(rank)||[]).some(term=>!prior.includes(term)))return true
   // Keep the whole denial, including objects, quantities and time bounds.
   for(const [span] of claim.matchAll(denial)){
@@ -109,7 +110,7 @@ function sourceCheck(e,line,employers){
   if(/^I (?:did not|didn't|never|have not|haven't) [^,;.!?]+[.]?$/i.test(line)&&
     (e.limits||[]).some(s=>tokens(s)===tokens(line)))return true
   const limits=e.limits||[]
-  if(pairedDenial(limits,line)||sameExclusion(limits,line))return true
+  if(scopedAbsence(limits,line)||pairedDenial(limits,line)||sameExclusion(limits,line))return true
   const credential=withoutCredential(e.text,limits,line)
   if(credential&&sourceCheck(e,credential,employers))return true
   const rest=separateDenial(limits,line)
@@ -118,7 +119,7 @@ function sourceCheck(e,line,employers){
   // forbidden first-person verbs. The restatement matches both sentences.
   if(sameReview(e.text,line))return true
   if(conflicts(e,line))return false
-  if(sessionAverage(e.text,line))return true
+  if(sameDatedAction(tokens(e.text),tokens(line))||sessionAverage(e.text,line))return true
   const prior=normalize(e.text)
   const verbs=line.match(ownership)||[]
   if(verbs.some(v=>!prior.toLowerCase().split(/\W+/).includes(v.toLowerCase())))return false

@@ -57,7 +57,7 @@ export function reviewDraft(ctx,draft){
     const ids=draft?.notes?.answerIds?.[i]
     // Prospective plans have no historical source. Flag them separately for the
     // reviewer, never require a made-up citation to satisfy a structural check.
-    const proposal=Array.isArray(ids)&&!ids.length&&/\b(?:would|suggest|propose|recommend)\b/i.test(label)&&
+    const proposal=Array.isArray(ids)&&!ids.length&&/\bwould\b|(?:^|[.!?] | and )(?:suggest|propose|recommend) (?:a|an|one|how)\b/i.test(label)&&
       nonempty(a)&&proposalReview(ctx,a)
     if(proposal){
       proposals.push(i+1)

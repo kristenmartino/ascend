@@ -124,3 +124,29 @@ test('bullet-style assertions in prose retain the shared ownership and simulatio
   assert.ok(check('Tested the workflow on synthetic tickets.',[],
     'Tested the workflow on live customer tickets.').issues.length)
 })
+
+test('a supported summary does not grant original collection or selection credit',()=>{
+  const report='I compiled the summary from counts provided by the warehouse.'
+  assert.ok(check(report,['I did not gather original counts.'],'I compiled counts I collected for the warehouse.').issues.length)
+  assert.deepEqual(check(report,['I did not gather original counts.'],'I compiled counts collected by the warehouse.').issues,[])
+  const task='I provided attendance counts to the organizer.'
+  assert.ok(check(task,['I had no role in choosing venues.'],'I provided attendance counts and helped choose venues.').issues.length)
+  assert.ok(check(task,['I neither assigned seats nor supervised staff.'],'I provided counts while supervising staff.').issues.length)
+})
+
+test('a refusal or date attributed to another person cannot become a personal accomplishment',()=>{
+  const s='I refused to lead the event. I wrote the agenda.'
+  assert.ok(check(s,[],'I refused to lead the event, then took it on.').issues.length)
+  const t='I sent my draft on 2 March 2025. The editor published it on 8 March 2025.'
+  assert.ok(check(t,[],'On 8 March 2025 I published my draft.').issues.length)
+  assert.deepEqual(check(t,[],'On 8 March 2025 the editor published my draft.').issues,[])
+})
+
+test('permission to describe a missing responsibility is limited to the actual project',()=>{
+  const run=(limit,s)=>check('I coached volunteers.',[limit],s)
+  const bounded='I had no direct reports on this project.'
+  assert.deepEqual(run('No direct reports, hiring or budget authority.',bounded).issues,[])
+  for(const limit of ['No evidence of direct reports.', 'No direct reports until July.', 'No direct reports, except during orientation.'])
+    assert.ok(run(limit,bounded).issues.length)
+  assert.ok(run('No direct reports.','I had no direct reports at any employer.').issues.length)
+})

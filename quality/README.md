@@ -41,3 +41,11 @@ The rehearsal compares generation coverage without calling a model. Browser test
 ## Contact and attribution review
 
 Both local paths use the same configured application email as the standard generator. A profile replacement or address change resets the preview. The revised résumé is reconstructed locally using source IDs in the selected order, the trusted employment timeline and the effective local header. Free-form model headers and arbitrary résumé text are discarded. Personal and duration questions require manual handling. The editor’s claim checker also screens historical assertions in letters and answers against individual cited examples. It can withhold supported paraphrases. Passing these checks does not verify every claim.
+
+## False rejections and evidence checks
+
+The writer packet includes first-person wording when a selected bullet has a recognized action and the full sentence passes the local checks. The critic sees the underlying evidence. The revision step gets the flagged passage, matching source IDs and any field-length problem. A complete quoted passage keeps its qualifications together. A changed sentence must stand on its own evidence.
+
+The checker recognizes a limited set of equivalent bounds, explicit denials, passive approvals and dated handoffs. For an average it checks the count, unit, observation window and exact division. For paired percentages it checks both fractions against the preceding approved counts. Ambiguous calculations and new outcomes still require review. A statement about missing documentation can precede a plan if it makes no claim about the applicant's past. The final auditor still receives the whole passage and can withhold it.
+
+For regression work, test the faithful wording and a minimally changed unsupported version together. Keep the shared checker and its attribution tests in the run. Count withheld packages as missing in the desktop comparison. Measure replay on cases seen during development separately from blinded results on unseen applications.

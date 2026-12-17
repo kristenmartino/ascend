@@ -49,7 +49,10 @@ const nouns=new Set(('independent laboratory field bench design product producti
 export function nounList(tail){
   if(tail!==tail.toLowerCase())return false
   const words=key(tail).split(' ')
-  return words.length<=12&&words.every((w,i)=>w==='and'||w==='or'?i>0&&i<words.length-1&&nouns.has(words[i-1])&&nouns.has(words[i+1]):nouns.has(w))
+  return words.length<=12&&words.every((w,i)=>{
+    if(w==='and'||w==='or')return nouns.has(words[i-1])&&nouns.has(words[i+1])
+    return nouns.has(w)
+  })
 }
 
 // A recorded exclusion of the same credential can support "without a
@@ -110,4 +113,18 @@ export function sessionAverage(text,line){
   return duration>0&&duration===quantity(draft[1])&&source[5]===draft[2]+'s'&&
     source[6]===draft[3]&&source[1]===draft[4]&&source[3]===draft[6]&&
     Number.isSafeInteger(duration*Number(draft[5]))&&duration*Number(draft[5])===Number(source[2])
+}
+
+// A role-specific exclusion does not cover an applicant's whole career.
+// Keep the local scope explicit. Unknown, unmeasured and provisional
+// statements are deliberately outside this vocabulary.
+export function scopedAbsence(limits,line){
+  const m=/^i had no (direct reports|budget authority|approval authority|hiring authority|signing authority) (?:in|on|during) (?:this|that) (?:example|work|assignment|project|role)$/.exec(key(line))
+  if(!m)return false
+  return limits.some(l=>{
+    const s=key(l)
+    const excluded=new Set(['direct reports','budget authority','approval authority','hiring authority',
+      'signing authority','hiring','staffing','supervision','performance reviews','budget responsibility'])
+    return s.startsWith('no '+m[1])&&s.slice(3).split(/, (?:or )?| or /).every(x=>excluded.has(x))
+  })
 }

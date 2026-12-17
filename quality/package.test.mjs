@@ -249,3 +249,10 @@ test('a candid gap preceding a proposal is checked, surfaced and independently a
     'I cannot verify revenue, having founded a company.'])assert.ok(reviewDraft(ctx,make(hidden)).flags.length)
   assert.equal((await workshop(ctx,{write:()=>clean,critique:()=> 'Check.',revise:()=>clean})).draft,null)
 })
+
+test('an imperative proposal is allowed but a question about an earlier recommendation still needs sources',()=>{
+  const answer={...draft,answers:['I would compare the totals with the ledger.'],notes:{...draft.notes,answerIds:[[]]}}
+  const flags=label=>reviewDraft(prepare({...input,questions:[{label,limit:200}]}),answer).flags
+  assert.deepEqual(flags('Describe the risk and suggest a check.'),[])
+  assert.ok(flags('Why did you recommend a check?').length)
+})
