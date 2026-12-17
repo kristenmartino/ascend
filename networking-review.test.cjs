@@ -10,7 +10,7 @@ const contacts = Array.from({length: 11}, (_, i) => ({
   name: 'Example '+i, id: String(i), evidenceVersion:'v1',
   roles:[{key:'a',label:'Test A'}, {key:'b',label:'Test B'}]
 }))
-const props = {contacts, suggest: () => ({text:'Hello', blockers:[], warnings:[]})}
+const props = {contacts, reviewText:()=>({blockers:[],warnings:[]}), suggest: () => ({text:'Hello', blockers:[], warnings:[]})}
 const item = {id:'0', text:'Edited text', purpose:'A', roleKey:'b', ready:true}
 const draft = {...item, basis:reviewItem(props,item).basis}
 const render = (drafts, data = props) =>
@@ -50,4 +50,21 @@ test('missing, duplicate, reserved and blocked contacts fail closed', () => {
 test('blank text and placeholders cannot be ready', () => {
   for (const text of ['   ','Hi [name]','Hello {{name}}'])
     assert.equal(reviewItem(props,{...draft,text}).ready,false)
+})
+test('review current edited text even when suggestion and evidence are unchanged',()=>{
+  const data = {...props,reviewText:text=>({
+    blockers:text.includes('TODO')?['Remove unfinished text.']:[],
+    warnings:['Check timing.']
+  })}
+  const changed={...draft,text:'TODO'}
+  assert.equal(reviewItem(data,changed).ready,false)
+  assert.match(render([changed],data),/Remove unfinished text/)
+  assert.match(render([changed],data),/Check timing/)
+  assert.equal(reviewItem(data,draft).ready,true)
+})
+test('missing validation, blank evidence or malformed approval never restore ready status',()=>{
+  assert.equal(reviewItem({...props,reviewText:undefined},draft).eligible,false)
+  const empty={...props,contacts:[{...contacts[0],evidenceVersion:' '}]}
+  assert.equal(reviewItem(empty,{...draft,basis:reviewItem(empty,draft).basis}).ready,false)
+  assert.equal(reviewItem(props,{...draft,ready:'false'}).ready,false)
 })
