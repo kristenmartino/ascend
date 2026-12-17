@@ -121,3 +121,19 @@ test('review preserves correct evidence, scopes edit reasons and respects profil
   })})
   assert.equal(other.feedback,'Your résumé lists Atlas.')
 })
+
+test('preserves recommendations, verified historical references and common words without legitimizing false claims',async()=>{
+  const role={...job,versions:[{number:1,resume:'ALEX EXAMPLE\nPROJECTS\n• Built Orion for API testing.'}]}
+  const expanded={...profile,items:[...profile.items,{job:'EMP-INDEPENDENT',text:'Built Forecast to predict revenue.'}]}
+  for(const feedback of ['Consider adding Beacon to your résumé because it shows forecasting work.',
+    'An earlier draft included Orion, which matched API testing better.',
+    'Your résumé shows forecast accuracy work.']){
+    const out=await chat({...review,job:role,profile:expanded,model:answer(feedback)})
+    assert(out.feedback.includes(feedback),feedback)
+  }
+  for(const feedback of ['Your current résumé shows Orion.','Your résumé lists Forecast.',
+    'Your résumé includes Beacon, so consider adding Atlas.','An earlier draft included Beacon.']){
+    const out=await chat({...review,job:role,profile:expanded,model:answer(feedback)})
+    assert(!out.feedback.includes(feedback),feedback)
+  }
+})

@@ -132,7 +132,7 @@ export function projectSources(rows,profile,previous){
     const locations=[...new Set(hits.map(r=>r.field==='resume'?'résumé':'cover letter'))]
     const source=ids.length?locations.join(' and ')+' ('+ids.join(', ')+')':
       [...origins].join(' and ')+' · name not found in either current draft'
-    return {name,key,ids,source}
+    return {name,key,ids,source,historical:origins.has('earlier version')}
   })
 }
 
@@ -140,18 +140,24 @@ export function checkAttribution(feedback,sources){
   const notes=new Set()
   const kept=[]
   for(const sentence of feedback.split(/(?<=[.!?])\s+|\n+/)){
-    const words=' '+norm(sentence)+' '
-    const mentions=sources.filter(x=>words.includes(' '+x.key+' '))
+    // A lowercase modifier like “forecast accuracy” is not a named project.
+    const named=sentence.replace(/\b\p{Ll}+\b(?=\s+(?:accuracy|quality|performance|metrics|analysis|management|skills|experience)\b)/gu,'')
+    const names=' '+norm(named)+' '
+    const mentions=sources.filter(x=>names.includes(' '+x.key+' '))
     const refs=sentence.match(/\b[RL]\d+\b/g)||[]
     const resume=/\br(?:é|e)sum(?:é|e)|\bcv\b/i.test(sentence)
     const letter=/\bletter\b/i.test(sentence)
     const draft=/\b(?:application|drafts?|materials|selected projects|project section|already (?:listed|included|featured)|it (?:also )?(?:lists|mentions|includes|shows))\b/i.test(sentence)
-    const assertion=/\b(?:lists?|features?|includes?|highlights?|mentions?|appears?|shows?)\b/i.test(sentence)
-    const proposal=!assertion&&/\b(?:consider adding|could add|should add|would add|could include|recommend adding|not (?:in|on|listed|included)|missing from)\b/i.test(sentence)
-    const conflict=mentions.some(({ids})=>
-      (refs.length&&!refs.some(id=>ids.includes(id)))||
-      (!proposal&&((resume&&!ids.some(id=>id.startsWith('R')))||
-      (letter&&!ids.some(id=>id.startsWith('L')))||(draft&&!ids.length))))
+    const past=/\b(?:earlier|prior|previous|old|older|original) (?:draft|version|application|resume|cover letter)\b|(?:earlier|prior|previous|old|older|original) résumé/i.test(sentence)&&!/\b(?:current|now|latest)\b/i.test(sentence)
+    const advice=sentence.search(/\b(?:consider adding|could add|should add|would add|could include|recommend adding)\b/i)
+    const conflict=mentions.some(({ids,key,historical})=>{
+      if(refs.length&&!refs.some(id=>ids.includes(id)))return true
+      if(past)return !historical
+      if(advice>=0&&!(' '+norm(sentence.slice(0,advice))+' ').includes(' '+key+' '))return false
+      if(/\b(?:not (?:in|on|listed|included)|missing from)\b/i.test(sentence)&&!ids.length)return false
+      return (resume&&!ids.some(id=>id.startsWith('R')))||
+        (letter&&!ids.some(id=>id.startsWith('L')))||(draft&&!ids.length)
+    })
     for(const x of mentions)if(conflict||!x.ids.length)notes.add(x.name+' — '+x.source)
     if(!conflict)kept.push(sentence)
   }
