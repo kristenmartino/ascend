@@ -15,27 +15,41 @@ function role(id, values = keys.map(() => 50)) {
 const rank = (rows, track = 'A') => rankTrack(rows, track, current)
 const ids = result => result.ranked.map(row => row.id)
 
+const examples = () => [
+  role('JQ-101', [80, 70, 100, 60, 40, 100, 80, 25]),
+  role('JQ-202', [75, 70, 30, 80, 95, 100, 85, 60])
+]
+
 test('the same two assessments reverse order across tracks without changing either input', () => {
-  const rows = [role('bi', [80, 70, 100, 60, 40, 100, 80, 25]), role('pm', [75, 70, 30, 80, 95, 100, 85, 60])]
+  const rows = examples()
   const original = structuredClone(rows)
   const compact = track => rank(rows, track).ranked.map(row => [row.id, row.score])
-  assert.deepEqual(compact('A'), [['bi', 77.2], ['pm', 69.8]])
-  assert.deepEqual(compact('B'), [['pm', 78.5], ['bi', 68.3]])
+  assert.deepEqual(compact('A'), [['JQ-101', 77.2], ['JQ-202', 69.8]])
+  assert.deepEqual(compact('B'), [['JQ-202', 78.5], ['JQ-101', 68.3]])
   assert.deepEqual(rows, original)
   for (const track of [undefined, 'both', 'a', 'best']) assert.throws(() => rankTrack(rows, track, current))
 })
 
-test('sort on exact hundredths, then coverage, then stable ID independent of input order', () => {
+test('either job losing its pay evidence goes pending on both tracks', () => {
+  for (const i of [0, 1]) {
+    const rows = examples()
+    rows[i].assessment.factors.compensation = null
+    for (const [track, coverage] of [['A', 91], ['B', 90]]) {
+      const result = rank(rows, track)
+      assert.deepEqual(ids(result), [rows[1 - i].id])
+      assert.deepEqual(result.held, [{id: rows[i].id, reason: 'pending', coverage, unknown: ['compensation']}])
+    }
+  }
+})
+
+test('sort by exact hundredths then stable ID independent of input order', () => {
   const high = role('z')
   high.assessment.factors.networking = known(51)
-  const partial = role('a')
-  partial.assessment.factors.networking = null
-  const rows = [partial, role('R2'), high, role('R1')]
+  const rows = [role('R2'), high, role('R1')]
   const result = rank(rows)
   assert.deepEqual(result, rank(rows.toReversed()))
-  assert.deepEqual(ids(result), ['z', 'R1', 'R2', 'a'])
-  assert.deepEqual(result.ranked.map(r => [r.score, r.hundredths, r.coverage]),
-    [[50, 5004, 100], [50, 5000, 100], [50, 5000, 100], [50, 5000, 96]])
+  assert.deepEqual(ids(result), ['z', 'R1', 'R2'])
+  assert.deepEqual(result.ranked.map(r => [r.score, r.hundredths]), [[50, 5004], [50, 5000], [50, 5000]])
 })
 
 test('each independent check must be positive before even a perfect score can enter a rank', () => {
@@ -76,13 +90,28 @@ test('a stale assessment cannot move across jobs, posting versions or comparison
   }
 })
 
-test('missing assessments, missing qualifications and absent evidence stay pending', () => {
-  const rows = [role('none'), role('unknown', keys.map(() => null)), role('unverified')]
-  rows[0].assessment = null
-  rows[2].assessment.factors.qualification_fit = null
-  assert.deepEqual(rank(rows).held, rows.map(({id}) => ({id, reason: 'pending'})))
-  const partial = role('partial', [80, null, null, null, null, null, null, null])
-  assert.deepEqual(rank([partial]).ranked, [{id: 'partial', score: 57.5, hundredths: 5750, coverage: 25}])
+test('only complete rows rank among all 256 masks and one unassessed job', () => {
+  const rows = Array.from({length: 256}, (_, mask) =>
+    role('R' + mask, keys.map((_, i) => mask & (1 << i) ? null : 0)))
+  const none = {...role('none'), assessment: null}
+  for (const [track, weights] of Object.entries(WEIGHTS_V1)) {
+    const result = rank([...rows, none], track)
+    assert.deepEqual(result.ranked, [{id: 'R0', score: 0, hundredths: 0, coverage: 100}])
+    const expected = rows.slice(1).map(({id, assessment}) => {
+      const unknown = keys.filter(k => assessment.factors[k] === null)
+      const coverage = 100 - unknown.reduce((sum, k) => sum + weights[k], 0)
+      return {id, reason: 'pending', coverage, unknown}
+    })
+    assert.deepEqual(result.held, [...expected, {id: 'none', reason: 'pending'}])
+  }
+})
+
+test('eligibility, validity, version and duplicate holds precede factor details', () => {
+  const rows = ['held', 'invalid', 'stale', 'dup', 'dup'].map(id => role(id, keys.map(() => null)))
+  rows[0].eligibility.history = 'unknown'
+  rows[1].assessment.factors.compensation = {}
+  rows[2].assessment.evidence = 'old'
+  assert.deepEqual(rank(rows).held, rows.map(({id}) => ({id, reason: id === 'dup' ? 'duplicate' : id})))
 })
 
 test('malformed rows are isolated and neither private references nor supplied totals reach the result', () => {
@@ -113,7 +142,18 @@ test('only complete weight vectors totaling 100 can locally recompute a valid as
     const weights = {...WEIGHTS_V1, B: {...WEIGHTS_V1.B, qualification_fit: value}}
     assert.throws(() => rankTrack([], 'A', current, weights))
   }
-  const oneWeight = {...WEIGHTS_V1, B: Object.fromEntries(keys.map(k => [k, k === 'networking' ? 100 : 0]))}
+})
+
+test('a missing zero-weight factor stays pending even with 100% weighted coverage', () => {
+  const row = role('job')
   row.assessment.factors.networking = null
-  assert.deepEqual(rankTrack([row], 'B', current, oneWeight).held, [{id: 'job', reason: 'pending'}])
+  const vector = Object.fromEntries(keys.map(k => [k, k === 'qualification_fit' ? 100 : 0]))
+  const weights = {A: vector, B: vector}
+  const scores = scoreTracks(row.assessment.factors, weights)
+  for (const track of ['A', 'B']) {
+    assert.deepEqual(scores[track], {coverage: 100})
+    const result = rankTrack([row], track, current, weights)
+    assert.deepEqual(result.ranked, [])
+    assert.deepEqual(result.held, [{id: 'job', reason: 'pending', coverage: 100, unknown: ['networking']}])
+  }
 })

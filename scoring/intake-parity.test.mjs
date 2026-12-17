@@ -65,6 +65,12 @@ test('one mock assessment ranks consistently across offline intake routes and ac
         assert.deepEqual(result.held, [])
         assert.deepEqual(result.ranked, [{id: assessment.id, score: value, hundredths, coverage: 100}])
       }
+      const pending = {...row, assessment: {...assessment, factors: {...assessment.factors, compensation: null}}}
+      for (const [track, coverage] of [['A', 91], ['B', 90]]) {
+        const result = rankTrack([pending], track, current)
+        assert.deepEqual(result.ranked, [])
+        assert.deepEqual(result.held, [{id: assessment.id, reason: 'pending', coverage, unknown: ['compensation']}])
+      }
       assert.deepEqual(next, before)
     }
   }

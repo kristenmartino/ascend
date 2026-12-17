@@ -38,16 +38,21 @@ function weightKey(weights) {
   return 'v1/' + tracks.map(track => keys.map(k => weights[track][k]).join(',')).join('/')
 }
 
-function calculate(factors, weights) {
-  let hundredths = 0, coverage = 0
+function missingFactors(factors) {
+  return keys.filter(k => factors[k] === null)
+}
+
+function calculate(factors, weights, unknown) {
+  // Count the missing ratings themselves. Even a zero-weight factor needs evidence.
+  if (unknown.length) return {coverage: 100 - unknown.reduce((sum, k) => sum + weights[k], 0)}
+  let hundredths = 0
   const points = {}
   for (const k of keys) {
-    const weighted = (factors[k]?.rating ?? 50) * weights[k]
+    const weighted = factors[k].rating * weights[k]
     hundredths += weighted
     points[k] = weighted / 100
-    if (factors[k] !== null) coverage += weights[k]
   }
-  return {score: Math.floor((hundredths + 5) / 10) / 10, hundredths, coverage, points}
+  return {score: Math.floor((hundredths + 5) / 10) / 10, hundredths, coverage: 100, points}
 }
 
 function validFactors(factors) {
@@ -57,9 +62,10 @@ function validFactors(factors) {
 export function scoreTracks(factors, weights = WEIGHTS_V1) {
   const weightsVersion = weightKey(weights)
   if (!validFactors(factors)) throw new TypeError('Expected eight supported ratings or explicit unknowns.')
+  const unknown = missingFactors(factors)
   return {
-    weightsVersion, unknown: keys.filter(k => factors[k] === null),
-    A: calculate(factors, weights.A), B: calculate(factors, weights.B)
+    weightsVersion, unknown,
+    A: calculate(factors, weights.A, unknown), B: calculate(factors, weights.B, unknown)
   }
 }
 
@@ -81,7 +87,6 @@ function holdReason(row, current, duplicates) {
   if (!exact(a, [...bindings, 'factors']) || !bindings.every(k => token(a[k]))) return 'invalid'
   if (a.id !== row.id || a.posting !== row.posting || versions.some(k => a[k] !== current[k])) return 'stale'
   if (!validFactors(a.factors)) return 'invalid'
-  if (a.factors.qualification_fit === null) return 'pending'
   return null
 }
 
@@ -108,11 +113,13 @@ export function rankTrack(rows, track, current, weights = WEIGHTS_V1) {
       held.push({id: row.id, reason})
       continue
     }
-    const {score, hundredths, coverage} = calculate(row.assessment.factors, weights[track])
-    if (!coverage) held.push({id: row.id, reason: 'pending'})
+    const {factors} = row.assessment
+    const unknown = missingFactors(factors)
+    const {score, hundredths, coverage} = calculate(factors, weights[track], unknown)
+    if (unknown.length) held.push({id: row.id, reason: 'pending', coverage, unknown})
     else ranked.push({id: row.id, score, hundredths, coverage})
   }
-  ranked.sort((a, b) => b.hundredths - a.hundredths || b.coverage - a.coverage ||
+  ranked.sort((a, b) => b.hundredths - a.hundredths ||
     (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
   return {track, weightsVersion, ranked, held}
 }

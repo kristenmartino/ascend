@@ -9,7 +9,7 @@ const keys = [
 const weights = {A: [25, 18, 20, 9, 8, 11, 5, 4], B: [25, 20, 5, 10, 20, 10, 5, 5]}
 const known = rating => ({rating, reason: 'private explanation', sources: ['private citation']})
 const record = values => Object.fromEntries(keys.map((key, i) => [key, values[i]]))
-const uniform = rating => record(keys.map(() => rating === null ? null : known(rating)))
+const uniform = rating => record(keys.map(() => known(rating)))
 
 test('a single set of ratings gives two independent scores without exposing evidence', () => {
   const input = record([80, 70, 100, 60, 40, 100, 80, 25].map(known))
@@ -47,17 +47,16 @@ test('each rating increases only its own contribution by its track weight', () =
   }
 })
 
-test('unknown is neutral and loses weighted coverage while supported zero and 50 both count', () => {
-  const unknown = uniform(null)
-  const baseline = scoreTracks(unknown)
-  for (const [track, vector] of Object.entries(weights)) {
-    assert.deepEqual([baseline[track].score, baseline[track].coverage], [50, 0])
-    for (const [i, key] of keys.entries()) {
-      const neutral = scoreTracks({...unknown, [key]: known(50)})[track]
-      const zero = scoreTracks({...unknown, [key]: known(0)})[track]
-      assert.deepEqual(neutral.points, baseline[track].points)
-      assert.deepEqual([neutral.score, zero.score], [50, 50 - vector[i] / 2])
-      assert.deepEqual([neutral.coverage, zero.coverage], [vector[i], vector[i]])
+test('all 256 evidence masks give coverage but only eight known ratings give totals', () => {
+  for (let mask = 0; mask < 256; mask++) {
+    const missing = keys.filter((_, i) => mask & (1 << i))
+    const input = record(keys.map(k => missing.includes(k) ? null : known(0)))
+    const scores = scoreTracks(Object.fromEntries(Object.entries(input).reverse()))
+    assert.deepEqual(scores.unknown, missing)
+    for (const [track, vector] of Object.entries(weights)) {
+      const coverage = vector.reduce((sum, w, i) => sum + (input[keys[i]] === null ? 0 : w), 0)
+      if (mask) assert.deepEqual(scores[track], {coverage})
+      else assert.deepEqual(scores[track], {score: 0, hundredths: 0, coverage, points: record(keys.map(() => 0))})
     }
   }
 })
