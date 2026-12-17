@@ -927,3 +927,203 @@ for(const [source,safe,unsafe,reason] of [
     }
   })
 }
+
+for(const [label,field,source,safe,unsafe,reason] of [
+  ['interval','resume','Reviewed 8 to 11 invoices each week.',
+    'Reviewed between 8 and 11 invoices per week.',
+    'Reviewed exactly 11 invoices each week.',/metric/],
+  ['approximation','coverLetter','I trained approximately 70 volunteers.',
+    'I trained about 70 volunteers.',
+    'I trained exactly 70 volunteers.',/metric/],
+  ['direction of an observation','coverLetter','I observed fewer errors after a policy update.',
+    'I observed a drop in errors after a policy update.',
+    'My policy update caused errors to fall.',/causal/],
+  ['subject of a decline','coverLetter','I observed fewer cancellations.',
+    'I observed a decline in cancellations.',
+    'I observed a decline in renewals.',/result/],
+  ['recovery scenario','coverLetter','I restored records during a recovery exercise.',
+    'During a recovery exercise, I restored records.',
+    'I restored records during a real outage.',/simulation/],
+  ['headcount','resume','Supported a service team of 18 people.',
+    'Supported an 18-person service team.',
+    'Managed 18 direct reports.',/ownership|responsibility|metric/],
+  ['internal audience','coverLetter','I presented a pilot to internal reviewers.',
+    'I gave internal reviewers a presentation of the pilot.',
+    'I presented a pilot to paying customers.',/audience/],
+  ['recipient authority','resume','Sent proposals to the council, which chose the project.',
+    'Sent proposals to the council, which chose the final project.',
+    'Chose the project from proposals sent by the council.',/who performed/],
+  ['active and passive decisions','resume','Reviewed requests while the trustees awarded funding.',
+    'Reviewed requests, with funding awarded by the trustees.',
+    'Awarded funding while the trustees reviewed requests.',/who performed/],
+  ['written range','coverLetter','I edited three to five articles each week.',
+    'I edited between three and five articles per week.',
+    'I edited exactly five articles each week.',/metric/],
+  ['range with a different unit nearby','resume','Worked in customer support for 3-6 years.',
+    'Spent 3–6 years in customer support.',
+    'Spent 6 years in customer support.',/metric/],
+  ['rehearsal','coverLetter','I issued updates in a dress rehearsal.',
+    'In a dress rehearsal, I issued updates.',
+    'I issued updates in an actual emergency.',/simulation/],
+  ['drill','resume','Tracked equipment during a disaster drill.',
+    'During a disaster drill, tracked equipment.',
+    'Tracked equipment during a live emergency.',/simulation/],
+  ['added software','resume','Compiled monthly inventory figures.',
+    'Compiled inventory figures each month.',
+    'Compiled inventory figures using a proprietary planning suite.',/tool/],
+  ['additional tool','coverLetter','I used a scheduling tool to organize shifts.',
+    'I organized shifts using a scheduling tool.',
+    'I used a scheduling tool and an employee portal to organize shifts.',/tool/],
+  ['new tool in a second clause','resume','Maintained a parts database.',
+    'Maintained a database of parts.',
+    'Maintained a parts database and used a recommendation engine.',/tool/],
+  ['percentage and metric','coverLetter','I implemented a plan that increased revenue by 15%.',
+    'A plan I implemented resulted in a 15% increase in revenue.',
+    'A plan I implemented resulted in a 15% increase in sales.',/metric/],
+  ['reordered results','resume','Improved customer retention by 7% and reduced delays by 4%.',
+    'Reduced delays by 4% and improved customer retention by 7%.',
+    'Reduced customer retention by 7% and increased delays by 4%.',/result|metric/],
+  ['treasurer decision','coverLetter','I reviewed proposals and the treasurer approved funding.',
+    'The treasurer approved funding after I reviewed proposals.',
+    'I approved funding after the treasurer reviewed proposals.',/who performed/],
+  ['unit authorship','coverLetter','I supplied figures for a report written by the research unit.',
+    'The research unit wrote a report using figures I supplied.',
+    'I wrote the report using figures from the research unit.',/who performed/],
+  ['evacuation exercise','resume','Directed traffic during an evacuation drill.',
+    'During an evacuation drill, directed traffic.',
+    'Directed traffic during an actual evacuation.',/simulation/],
+  ['undocumented gateway','resume','Reconciled receipts each morning.',
+    'Reconciled receipts every morning.',
+    'Reconciled receipts using a billing gateway each morning.',/tool/],
+  ['authorization object','resume','Reviewed invoices without authorizing payments.',
+    'Reviewed invoices without granting payment authorization.',
+    'Reviewed invoices without giving refund authorization.',/denial/],
+  ['authorization direction','resume','Checked invoices without authorizing payments.',
+    'Checked invoices without giving payment authorization.',
+    'Checked invoices without receiving payment authorization.',/denial/],
+  ['named reviewer','resume','Checked exhibits while the curator drafted labels.',
+    'Reviewed exhibits while the curator drafted labels.',
+    'Drafted labels while the curator checked exhibits.',/who performed/],
+  ['nested design credit','coverLetter','I used a process that the audit team designed.',
+    'The audit team designed a process and I used it.',
+    'I designed and used the process.',/who performed/],
+  ['role play','resume','Handled calls in a role-playing exercise.',
+    'In a role-playing exercise, handled calls.',
+    'Handled calls for paying clients.',/simulation/],
+  ['training deliverable','coverLetter','During training I prepared a route plan for a fictional company.',
+    'I created a route plan for a fictional company during training.',
+    'I implemented a route plan for a company.',/simulation|plan/],
+  ['duration and mass','coverLetter','I packed 4-7 kilograms of produce per day for 3 months.',
+    'For 3 months, I packed between 4 and 7 kilograms of produce per day.',
+    'For 3 months, I packed between 4 and 7 pounds of produce per day.',/metric/],
+  ['duration and rate','coverLetter','My team and I increased throughput by 10-15 Mbps in 2 weeks.',
+    'In 2 weeks, my team and I increased throughput by 10 to 15 Mbps.',
+    'In 2 weeks, my team and I increased throughput by 15 Mbps.',/metric/],
+  ['academic authority','coverLetter','I reviewed awards and the dean selected recipients.',
+    'The dean selected recipients after I reviewed awards.',
+    'I selected recipients after the dean reviewed awards.',/who performed/],
+  ['office credit','coverLetter','I supplied data for a report written by the budget office.',
+    'The budget office wrote a report using data I supplied.',
+    'I wrote a report using data from the budget office.',/who performed/],
+  ['specialist work','resume','Planned wiring while the electrician installed fixtures.',
+    'Planned wiring and the electrician installed fixtures.',
+    'Planned wiring and installed fixtures.',/who performed/],
+  ['response exercise','coverLetter','I assigned teams in a flood response exercise.',
+    'In a flood response exercise, I assigned teams.',
+    'I assigned teams in a real flood.',/simulation/],
+  ['imaginary setting','resume','Designed a warehouse for a hypothetical retailer.',
+    'Designed a warehouse for an imaginary retailer.',
+    'Designed a warehouse for a working retailer.',/simulation/],
+  ['point of sale','resume','Tallied daily sales.',
+    'Tallied sales each day.',
+    'Tallied daily sales with a point of sale system.',/tool/],
+  ['added equipment','resume','Measured boxes with a ruler.',
+    'Used a ruler to measure boxes.',
+    'Measured boxes with a ruler and a barcode scanner.',/tool/],
+  ['added application','coverLetter','I monitored an inventory dashboard.',
+    'I monitored the inventory dashboard.',
+    'I monitored an inventory dashboard using a tracking application.',/tool/],
+  ['excluded approval','resume','Checked receipts without approving reimbursements.',
+    'Checked receipts without giving reimbursement approval.',
+    'Checked receipts without receiving reimbursement approval.',/denial/],
+  ['permission','coverLetter','I logged changes without granting permission.',
+    'I logged changes without giving permission.',
+    'I logged changes without seeking permission.',/denial/],
+  ['issuance','resume','Reviewed permits without issuing permits.',
+    'Reviewed permits without handling permit issuance.',
+    'Reviewed permits without handling license issuance.',/denial/],
+  ['authorization target','coverLetter','I reviewed requests without authorizing shift changes.',
+    'I reviewed requests without giving authorization for shift changes.',
+    'I reviewed requests without giving authorization for pay changes.',/denial/],
+  ['visual artifacts','resume','Created 3D models for a display.',
+    'Generated 3D models for a display.',
+    'Generated 3D models for a display using a rendering tool.',/tool/],
+  ['dimension versus count','resume','Created 3D drawings for an exhibit.',
+    'Generated 3D drawings for an exhibit.',
+    'Generated 3 drawings for an exhibit.',/metric/],
+  ['project and outcome pairs','coverLetter','My project achieved a 12% increase in reach, but a 6% decrease in engagement.',
+    'My project achieved a 6% decrease in engagement, but a 12% increase in reach.',
+    'My project achieved a 12% decrease in engagement, but a 6% increase in reach.',/metric/],
+  ['count and outcome pairs','resume','Published 4 guides with a 5% increase in readership, but a 3% decline in circulation.',
+    'Published 4 guides with a 3% decline in circulation, but a 5% increase in readership.',
+    'Published 7 guides with a 3% decline in circulation, but a 5% increase in readership.',/metric/]
+]){
+  test('#46 both editors retain evidence for '+label,()=>{
+    const bullet=field==='resume'?'• ':''
+    const initial=bullet+source
+    const role={...claimJob,[field]:bullet?claimJob.resume.replace('• Tested invoices.',initial):source}
+    const rows=documents(role),part=rows.find(row=>row.field===field&&row.text===initial)
+    assert.ok(part?.editable)
+    const original=structuredClone({role,rows})
+    for(const edit of [
+      text=>({[field]:revise(role[field],part,bullet+text,null,role)}),
+      text=>stageChanges(role,rows,[{id:part.id,after:bullet+text}])
+    ]){
+      assert.throws(()=>edit(unsafe),e=>/^Check evidence for /.test(e.message)&&reason.test(e.message))
+      assert.deepEqual(edit(safe),{[field]:role[field].replace(initial,bullet+safe)})
+      assert.deepEqual({role,rows},original)
+    }
+  })
+}
+
+test('#46 equivalent terms identify misplaced work but cannot grant employer evidence',()=>{
+  const original='Managed requests and logged invoices at Northwind.'
+  const role={...claimJob,resume:claimJob.resume.replace('Tested invoices.',original)}
+  const profile={contact:'ALEX EXAMPLE',jobs:[{id:'a',name:'Northwind'},{id:'b',name:'Cloud Pine'}],
+    items:[{job:'a',text:original},...['Bought computers','Supervised customer service',
+      'Executed a high-level regional strategy'].map(text=>({job:'b',text:text+' at Cloud Pine.'}))]}
+  const rows=documents(role),part=rows.find(row=>row.section==='experience')
+  const snapshot=structuredClone({role,profile,rows})
+  for(const edit of [
+    text=>revise(role.resume,part,text,null,role,profile),
+    text=>stageChanges(role,rows,[{id:part.id,after:text}],profile).resume
+  ]){
+    for(const activity of ['Purchased computers','Acquired computers','Procured computers',
+      'Supervised guest services','Implemented a regional strategy'])
+      assert.throws(()=>edit('• '+activity+' at Northwind.'),/different employer/)
+    const safe='• Logged invoices and managed requests at Northwind.'
+    assert.equal(edit(safe),role.resume.replace(part.text,safe))
+    assert.deepEqual({role,profile,rows},snapshot)
+  }
+})
+
+test('#46 recording requests does not transfer procurement between employers in letters',()=>{
+  const coverLetter='I recorded requests for equipment at Northwind.'
+  const role={...claimJob,coverLetter}
+  const profile={contact:'ALEX EXAMPLE',jobs:[{id:'a',name:'Northwind'},{id:'b',name:'Cloud Pine'}],
+    items:[{job:'a',text:coverLetter},{job:'b',text:'Purchased equipment at Cloud Pine.'},
+      {job:'b',text:'Placed orders for supplies at Cloud Pine.'}]}
+  const rows=documents(role),part=rows.find(row=>row.field==='coverLetter'&&row.text===coverLetter)
+  const snapshot=structuredClone({role,profile,rows})
+  for(const edit of [
+    text=>revise(coverLetter,part,text,null,role,profile),
+    text=>stageChanges(role,rows,[{id:part.id,after:text}],profile).coverLetter
+  ]){
+    assert.throws(()=>edit('At Northwind, I acquired equipment.'),/different employer/)
+    assert.throws(()=>edit('I procured equipment at Northwind.'),/different employer/)
+    assert.throws(()=>edit('At Northwind, I ordered supplies.'),/different employer/)
+    const safe='At Northwind, I recorded requests for equipment.'
+    assert.equal(edit(safe),safe)
+    assert.deepEqual({role,profile,rows},snapshot)
+  }
+})
