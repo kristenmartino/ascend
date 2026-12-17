@@ -128,3 +128,18 @@ export function scopedAbsence(limits,line){
     return s.startsWith('no '+m[1])&&s.slice(3).split(/, (?:or )?| or /).every(x=>excluded.has(x))
   })
 }
+
+// Keep a reference to the prior example anchored to the same cited source.
+// A statement of uncertainty may name a group, never a new participant,
+// personal achievement, quantity or outcome.
+export function referencedGap(tail,sources){
+  const frequency=/^(?:a |the )?(?:regular |weekly |monthly |exact )?(?:schedule|frequency|attendance|cadence|timing) for (?:these|those|the) (sessions|meetings|classes|workshops|events|visits|reviews)\.$/.exec(tail)
+  const followUp=/^whether (participants|beginners|attendees|students|users|volunteers) (?:did|completed|repeated) the (check|exercise|step|task) after the (revision|change|update)\.$/.exec(tail)
+  return sources.some(e=>{
+    const words=new Set(key(e.text).split(/\W+/))
+    if(frequency)return words.has(frequency[1])
+    if(!followUp||!words.has(followUp[1])||!words.has(followUp[2]))return false
+    return /\b(?:revised|rewrote|changed|updated)\b/i.test(e.text)&&
+      (e.limits||[]).some(s=>/\bno\b[^.]*\b(?:results|follow-up|measurement|outcomes)\b/i.test(s))
+  })
+}

@@ -1,5 +1,5 @@
 import {attributionConflict,sameDatedAction} from './attribution.mjs'
-import {scopedAbsence,sameReview,sessionAverage,firstPerson,restatedRates,sameBounds,pairedDenial,separateDenial,nounList,withoutCredential,sameExclusion} from './phrasing.mjs'
+import {referencedGap,scopedAbsence,sameReview,sessionAverage,firstPerson,restatedRates,sameBounds,pairedDenial,separateDenial,nounList,withoutCredential,sameExclusion} from './phrasing.mjs'
 import {claimIssue} from '../claim-review.mjs'
 
 // Restrict the exception to an entire, first-person boundary. In particular,
@@ -9,10 +9,11 @@ const ownership=/\b(?:approved|deployed|owned|implemented|led|managed|commanded|
 const action=/\b(?:achieved|automated|built|created|delivered|designed|developed|drove|earned|established|grew|improved|increased|introduced|maintained|measured|raised|ran|recovered|reduced|released|saved|secured|sold|trained|used|won|wrote|generated|cut|doubled|tripled)\b/i
 const pastStatement=/\b(?:I|we) (?!would\b|could\b|might\b|want\b|hope\b|am interested\b|look forward\b)\w+|\b(?:I|we)'ve\b|\b(?:my|our) (?:project|work|experience|role|team|contribution|responsibility|results?)\b/i
 const boundary=/^I (?:(?:cannot|can't|couldn't|could not) (?:claim|confirm|verify|trace|attribute|substantiate|quantify|establish|document)|have no (?:documented experience|verified experience|evidence|record|basis))\s+(.+)/i
-function limitation(line,employers){
+function limitation(line,employers,sources=[]){
   const tail=boundary.exec(line)?.[1]
   // A limit on what can be verified does not support a second action,
   // an employer attribution or a subordinate clause about the applicant.
+  if(tail&&!employers.length&&referencedGap(tail,sources))return true
   if(tail&&!employers.length&&/^responsibility for (?:a |an |the )?(?:(?:department|project|program|team|annual|operating) )?(?:budget|schedule|hiring|staffing|payroll|approvals)\.$/.test(tail))return true
   if(!tail||employers.length||/[,()\[\]{}]|\b(?:at|for|through|where|from|as|personally|having|with whom|by|including|following|of \w+ing|founder|cofounder|owner|director|manager|chief|president|head of)\b/i.test(tail))return false
   if(/\band\b/i.test(tail)&&nounList(tail))return true
@@ -153,7 +154,7 @@ export function checkPassage(ctx,text,ids){
     if(sources.some(e=>restatedRates(e,lines,index)))continue
     const mentioned=employers(line)
     if(boundary.test(line)){
-      if(limitation(line,mentioned))limitations.push(index+1)
+      if(limitation(line,mentioned,sources))limitations.push(index+1)
       else issues.push(index+1)
       continue
     }

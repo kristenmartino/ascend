@@ -150,3 +150,14 @@ test('permission to describe a missing responsibility is limited to the actual p
     assert.ok(run(limit,bounded).issues.length)
   assert.ok(run('No direct reports.','I had no direct reports at any employer.').issues.length)
 })
+
+test('an unknown schedule or follow-up refers only to documented groups and tasks',()=>{
+  const run=s=>check('I updated the exercise for students in two workshops.',['No follow-up results.'],s)
+  assert.deepEqual(run('I cannot verify the schedule for those workshops.').limitations,[1])
+  assert.deepEqual(run('I cannot verify whether students did the exercise after the update.').limitations,[1])
+  for(const s of ['I cannot verify the schedule for those meetings.',
+    'I cannot verify the schedule for those workshops at Fictional Works.',
+    'I cannot verify whether volunteers did the exercise after the update.',
+    'I cannot verify whether students did the exercise after I managed the team.'])
+    assert.deepEqual(run(s).issues,[1])
+})

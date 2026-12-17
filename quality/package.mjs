@@ -12,7 +12,8 @@ function professional(q){
     !['textarea','text'].includes(q.kind??'textarea')||!Number.isInteger(q.limit)||q.limit<1||q.limit>10000)return false
   const label=q.label.normalize('NFKC').trim()
   const decisionText=label.replace(/\bwho (?:assigned|scheduled|covered) their shifts\b/gi,'who scheduled them')
-  return editableQuestion({...q,label,kind:'textarea'})&&!promptRisk.test(label)&&!personalDecision.test(decisionText)&&
+  const content=label.replace(/\b(?:update|edit|revision) to (?:the|our) (?:assembly|pickup|return|delivery|installation) instructions[?.!]$/i,'documentation')
+  return editableQuestion({...q,label,kind:'textarea'})&&!promptRisk.test(content)&&!personalDecision.test(decisionText)&&
     /\b(what|which|describe|explain|tell us|example|process|why|how|write (?:the |some )?feedback|skills?|projects?|experience|built|solved|approach|share|work|interested)\b/i.test(label)
 }
 function validateResearch(source,job){
@@ -39,7 +40,12 @@ export function prepare({profile,job,questions=[],stories,preferences,research,f
     throw Error('Refresh the selected examples before continuing.')
   const items=profile.items.filter(i=>!allowedIds||allowedIds.includes(i.id))
   if(items.length<2)throw Error('Select at least two approved examples.')
-  profile={...profile,items}
+  // Packed profiles can have a distinct preferred résumé name. Preserve
+  // that line. Only add a missing name to an unambiguous contact-only header.
+  const firstLine=profile.contact.split(/\r?\n/)[0].trim()
+  const contactOnly=/^(?:[^\s|]+@[^\s|]+|[\p{L} .'-]+, [A-Z]{2}(?: \d{5})?\s*\|\s*[^\s|]+@[^\s|]+)(?:\s*\|.*)?$/u.test(firstLine)
+  const contact=contactOnly?profile.name+'\n'+profile.contact:profile.contact
+  profile={...profile,items,contact}
   const hints=libraryHints(profile,stories,preferences)
   const plan=planDraft(profile,role,family,focus)
   plan.learning=chooseLearning(plan,courseChoices)
