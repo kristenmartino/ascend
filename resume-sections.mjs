@@ -51,6 +51,22 @@ export function guidance(section){
   return spec?spec.label+' · '+spec.max+' words maximum. '+spec.guide:''
 }
 const words=s=>s.toLowerCase().match(/[\p{L}\p{N}]+/gu)||[]
+const firstPerson=text=>/\b(?:I|me|my|mine|myself|we|our|ours|ourselves)\b/.test(text.replace(/\b(?:Level|Part|Phase|Exam|Type|Class|Series) I\b/g,''))||/\b(?:my|myself|we|our|ourselves)\b/i.test(text)
+
+// A frequency moved to the front can require a subject for a natural sentence.
+// Accept a single “I” only when the original bullet describes the same work.
+// This checks style only. Both editors still validate the proposed facts.
+function sameRecurringWork(row,body){
+  if(row.section!=='experience'||!bullet.test(row.text))return false
+  const source=row.text.replace(bullet,'').match(/^(.+) (?:per|each|every) (\w+)\.?$/i)
+  const edit=body.match(/^(?:[Ee]ach|[Ee]very) (\w+),? I (.+)$/)
+  if(!source||!edit||source[2].toLowerCase()!==edit[1].toLowerCase()||firstPerson(edit[2]))return false
+  const work=text=>text.toLowerCase().replace(/\.$/,'')
+    .replace(/\b(?:a )?minimum of\b/g,'at least')
+    .replace(/\b(?:a )?maximum of\b/g,'up to')
+  return work(source[1])===work(edit[2])
+}
+
 export function sectionIssue(row,after){
   const spec=sections[row?.section]
   if(!spec)return ''
@@ -59,7 +75,7 @@ export function sectionIssue(row,after){
   let reason=''
   if(!body||/[\r\n]/.test(text)||marker(text)!==marker(row.text)||(/[•▪◦]/.test(body)&&row.section!=='skills'&&row.section!=='education'))reason='Keep the original line and bullet format.'
   else if(body.split(/\s+/).length>spec.max)reason='Limit this revision to '+spec.max+' words.'
-  else if(/\b(?:I|me|my|mine|myself|we|our|ours|ourselves)\b/.test(body.replace(/\b(?:Level|Part|Phase|Exam|Type|Class|Series) I\b/g,''))||/\b(?:my|myself|we|our|ourselves)\b/i.test(body))reason='Use résumé language without first-person pronouns.'
+  else if(firstPerson(body)&&!sameRecurringWork(row,body))reason='Use résumé language without first-person pronouns.'
   else if(row.section==='summary'&&(/;/.test(body)||body.split(/[.!?]\s+(?=[A-Z])/).length>3||/^(?:professional )?summary\s*:/i.test(body)))reason='Use up to three short sentences and save detailed tasks for Experience.'
   else if(row.section==='skills'&&(/(?:\d%|[.!?]\s|^(?:built|managed|led|developed|implemented|reduced|delivered)\b)/i.test(body)||['•','|',','].some(d=>row.text.includes(d)&&!text.includes(d))))reason='Use skill phrases with the existing separator.'
   else if(row.section==='education'&&words(text).join(' ')!==words(row.text).join(' '))reason='Keep all credential details unchanged.'
