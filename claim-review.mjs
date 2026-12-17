@@ -9,7 +9,7 @@ const credential=/\b(?:certifi(?:ed|cates?|cations?)|licensed|degrees?|bachelor[
 const ownership=/\b(?:ran|led|lead|leader|managed|owned|directed|spearheaded|oversaw|headed|founded|solely|independently)\b/gi
 const measure=/\b(?:costs?|revenue|sales|errors?|defects?|savings|profits?|margin|churn|retention|accuracy|latency|delays?|renewals?|waits?|backlogs?|returns?|orders?|requests?|tickets?|time|hours?|days?|weeks?|months?|years?|customers?|users?|accounts?|transactions?|invoices?|people|employees|reports?|projects?)\b/gi
 const academic=/\b(?:coursework|courses?|class(?:es)?|classroom|academic|capstone|university|college|school|student|seminars?|boot ?camps?|simulations?|training exercises?|practice labs?)\b/i
-const simulated=/\b(?:mock|sandbox|simulated|simulation|practice|training (?:lab|environment|exercise)|lab exercise|test environment|hypothetical|fictional|demonstration only)\b/i
+const simulated=/\b(?:mock|sandbox|simulated|simulation|practice|training (?:lab|environment|exercise)|lab exercise|test environment|hypothetical|fictional|demonstration only|(?:tabletop|training|emergency|safety|practice) drills?|tabletop exercises?)\b/i
 const employment=/\b(?:paid|paying|salaried|on the job|at work|professional(?:ly)?|employ(?:ed|ment|er|ee)|client work|production|live (?:work|operations|incidents?|customers?))\b/i
 const automation=/\b(?:automat(?:e[ds]?|ing|ion))\b/i
 const names=/\b(?:[A-Z]{2,}[A-Za-z0-9]*|[A-Z][a-z]+[A-Z]\w*|(?<=\w )[A-Z][a-z]+)\b/g
@@ -31,6 +31,9 @@ function activityAt(text,org){
   // Keep team and third-party subjects intact.
   return (locatedActivity(text,org)??sentence(text)).replace(/^i /,'')
 }
+// Synonyms can prompt an employer check. They never establish support.
+const comparableActivity=action=>action.replace(/\bsupplier(s?)\b/g,'vendor$1')
+  .replace(/\bagreement(s?)\b/g,'contract$1')
 function reassigned(part,draft,job,profile){
   if(!profile?.contact||!job?.resume||
     normalize(job.resume.split('\n')[0])!==normalize(profile.contact.split('\n')[0]))return false
@@ -45,9 +48,11 @@ function reassigned(part,draft,job,profile){
   let elsewhere=false
   for(const item of profile.items??[]){
     const org=jobs.find(j=>j.id===item.job)?.name
-    if(!org||activityAt(item.text,org)!==action)continue
-    if(normalize(org)!==normalize(target))elsewhere=true
-    else if(!item.limits?.length)return false
+    if(!org)continue
+    const recorded=activityAt(item.text,org)
+    if(normalize(org)===normalize(target)){
+      if(recorded===action&&!item.limits?.length)return false
+    }else if(comparableActivity(recorded)===comparableActivity(action))elsewhere=true
   }
   return elsewhere
 }
@@ -146,7 +151,7 @@ function attribution(text,employers){
       const verb=pastAction.exec(phrase)
       if(!verb)continue
       const subject=actorName(phrase.slice(0,verb.index))
-      if(/^(?:i|we|he|she|they)$|\b(?:team|manager|director|supervisor|lead|committee|analyst|colleague|partner|client|vendor|mentor|coordinator|staff|department|engineer|consultant|board|group|assistant|coworker)s?$/.test(subject))actor=subject
+      if(/^(?:i|we|he|she|they)$|\b(?:team|manager|director|supervisor|lead|committee|panel|council|jury|analyst|colleague|partner|client|vendor|mentor|coordinator|staff|department|engineer|consultant|board|group|assistant|coworker)s?$/.test(subject))actor=subject
       const object=phrase.slice(verb.index+verb[0].length).trim().replace(/^(?:the|a|an) /,'')
       actions.push({actor,employer,verb:verb[0],object})
     }
@@ -178,7 +183,7 @@ function checkAttribution(source,draft,profile,issues){
     if(!matches.some(a=>a.employer===edit.employer))
       issues.add('work attributed to a different employer')
     else if(matches.some(a=>a.actor!==edit.actor))
-      issues.add('a change in who performed the work')
+      issues.add('a change in who performed the work (responsibility)')
   }
 }
 
@@ -215,6 +220,8 @@ function metrics(text){
   let result=-1
   const fronted=new RegExp('(^|[.!?;] )('+periods.source+'), ', 'g')
   const grouped=normalize(text).replace(/^[•▪◦*-]\s*/,'').replace(fronted,'$1$2 ')
+    // Keep both endpoints in one clause and distinguish them from exact amounts.
+    .replace(/\bbetween (\d[\d,.]*%?) and (\d[\d,.]*%?)/g,'$1–$2')
   for(const raw of clauses(grouped)){
     const frequency=raw.match(periods)?.map(period).join(' ')
     const clause=raw.replace(periods,' ')
@@ -229,7 +236,10 @@ function metrics(text){
       const subject=prior||measures[0]
       const prefix=clause.slice(0,match.index)
       const bound=prefix.match(/\b(?:up to|at most|no more than|at least|no fewer than|no less than|(?:a )?(?:minimum|maximum) of|nearly|about|around|approximately|over|more than|less than|fewer than|under)\s*$|~\s*$/)?.[0]||''
-      const limit=limitOf(bound)
+      const tail=clause.slice(match.index+match[0].length)
+      const lower=tail.match(/^\s*[-–—]\s*(\d[\d,]*(?:\.\d+)?%?)/)?.[1]
+      const upper=prefix.match(/(\d[\d,]*(?:\.\d+)?%?)\s*[-–—]\s*$/)?.[1]
+      const limit=limitOf(bound)+(lower?' through '+lower:upper?' from '+upper:'')
       const relation=prefix.slice(0,prefix.length-bound.length).trim().match(/\b(?:by|to|from|at)$/)?.[0]
       pairs.push({amount:match[0],subject:subject?.[0],limit,relation,frequency,result})
     }
@@ -323,6 +333,7 @@ export function claimIssue(part,draft,job,profile){
   if(simulated.test(part.text)&&(!simulated.test(draft)||(employment.test(draft)&&!employment.test(part.text))))
     issues.add('a change from training or simulation to real work')
   check('tool',technology)
+  check('tool',/\b(?:with|using|via|through|on)\s+(?:(?:a|an|the|our)\s+)?((?:[a-z-]+\s+){0,3}(?:platform|software|tool|database|dashboard|internal system|proprietary system))\b/gi)
   check('credential',credential)
   check('ownership',ownership,words(roleText(part.text)),roleText(draft))
   check('employer',employer)

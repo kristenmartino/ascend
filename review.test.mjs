@@ -849,7 +849,19 @@ for(const [label,source,unsafe,safe,reason] of [
     'The training team wrote the guide using notes I provided.',/who performed/],
   ['passive role','I supplied figures for a budget approved by the board.',
     'I approved the budget using figures from the board.',
-    'The board approved the budget using figures I supplied.',/who performed/]
+    'The board approved the budget using figures I supplied.',/who performed/],
+  ['decision panel','I ranked submissions, but the review panel chose the winner.',
+    'I chose the winner after the review panel ranked submissions.',
+    'The review panel chose the winner after I ranked submissions.',/who performed/],
+  ['range','I processed between 15 and 25 invoices per week.',
+    'I processed 25 invoices per week.',
+    'I processed 15–25 invoices each week.',/number or metric/],
+  ['tabletop exercise','I assigned tasks during a tabletop exercise.',
+    'I assigned tasks during an actual emergency.',
+    'During a tabletop exercise, I assigned tasks.',/training/],
+  ['unnamed tool','I created weekly reports.',
+    'I created weekly reports using a proprietary reporting platform.',
+    'Each week I created reports.',/tool/]
 ]){
   test('#46 preserves '+label+' in the passage and chat paths',()=>{
     const role={...claimJob,coverLetter:source}
@@ -870,7 +882,9 @@ for(const [label,source,unsafe,safe,other] of [
   ['fronted','At Northwind, I prepared schedules.','At Northwind, I signed leases.',
     'I prepared schedules for Northwind.','Signed leases at Cloud Pine.'],
   ['trailing','I recorded invoices for Northwind.','I approved invoices at Northwind.',
-    'At Northwind, I recorded invoices.','At Cloud Pine, I approved invoices.']
+    'At Northwind, I recorded invoices.','At Cloud Pine, I approved invoices.'],
+  ['paraphrased','I filed records at Northwind.','I drafted supplier agreements at Northwind.',
+    'At Northwind, I filed records.','Drafted vendor contracts for Cloud Pine.']
 ]){
   test('#46 checks first-person letters against the '+label+' employer in both editors',()=>{
     const role={...claimJob,coverLetter:source}
