@@ -1282,3 +1282,27 @@ test('#46 recording requests does not transfer procurement between employers in 
     assert.deepEqual({role,profile,rows},snapshot)
   }
 })
+
+test('#46 temporal reordering preserves the actor and the referent of it',()=>{
+  const text='I operated the equipment after the rental technician installed it.'
+  assert.equal(claimIssue({text},'The rental technician installed the equipment before I operated it.'),'')
+  for(const change of ['I installed the equipment before the rental technician operated it.',
+    'I installed and operated the equipment.','The rental technician installed the equipment after I operated it.'])
+    assert.match(claimIssue({text},change),/responsibility/)
+})
+
+test('#46 workshop limits and physical tools remain grounded across editors',()=>{
+  for(const [before,after,pattern] of [
+    ['I assisted with binding journals in a workshop exercise.','I assisted with binding journals for commercial clients.',/training|simulation/],
+    ['I used a pottery wheel.','I used a pottery wheel and a wooden mold.',/tool/],
+    ['I bound the journals.','I bound the journals using a hand press.',/tool/],
+    ['I provided simultaneous interpretation.','I provided simultaneous interpretation using a real-time captioning system.',/tool/]
+  ]){
+    const role={...claimJob,coverLetter:before},rows=documents(role),part=rows.find(r=>r.text===before)
+    assert.ok(part)
+    assert.throws(()=>revise(before,part,after,null,role),pattern)
+    assert.throws(()=>stageChanges(role,rows,[{id:part.id,after}]),pattern)
+    assert.equal(role.coverLetter,before)
+    assert.equal(claimIssue({text:after},after),'')
+  }
+})
