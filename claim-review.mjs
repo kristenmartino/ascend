@@ -134,6 +134,10 @@ const actorRole=/\b(?:team|manager|director|supervisor|lead|committee|panel|coun
 // the sentence begins with a different action by the applicant.
 const passive=/\b(written|built|made|given|led|sent|held|chosen|taught|drawn|[a-z]{2,}ed) by (?:the |our |my )?([a-z]+(?: [a-z]+){0,3})(?= (?:using|with|for|on|in|at|from)\b|$)/g
 const activeVerb={written:'wrote',given:'gave',chosen:'chose',drawn:'drew'}
+// Separate the provider of an input from the person who used it to
+// produce something. Treat active and passive source clauses alike.
+const useOfInput=/\b(?:(?:that|which) ([a-z]+(?: [a-z]+){0,4}) used|used by ([a-z]+(?: [a-z]+){0,4})) to ([a-z]+) (.+)$/
+const pastPurpose={write:'wrote',draw:'drew',build:'built',make:'made',give:'gave',lead:'led',send:'sent'}
 function attribution(text,employers){
   const actions=[]
   for(const line of sentence(text).split(/[.!?;]\s+/)){
@@ -152,6 +156,17 @@ function attribution(text,employers){
         employer=name
         phrase=(' '+phrase+' ').replace(location,' ').trim()
         break
+      }
+      const purpose=useOfInput.exec(phrase)
+      if(purpose){
+        const subject=actorName(purpose[1]||purpose[2])
+        if(actorRole.test(subject)||/^(?:i|we|he|she|they|me|us)$/.test(subject)){
+          const action=purpose[3]
+          const verb=pastPurpose[action]??action.replace(/e$/,'')+'ed'
+          const owner=subject==='me'?'i':subject==='us'?'we':subject
+          actions.push({actor:owner,employer,verb,object:purpose[4].replace(/^(?:the|a|an) /,'')})
+          phrase=phrase.slice(0,purpose.index).trim()
+        }
       }
       // An embedded subject can own the work on the preceding object, as
       // in "used a procedure that the operations team designed".
@@ -237,7 +252,7 @@ function period(value){
 }
 function limitOf(value){
   return value.trim().replace(/^(?:at most|no more than|(?:a )?maximum of)$/,'up to')
-    .replace(/^(?:approximately|around|~)$/,'about')
+    .replace(/^(?:approximately|roughly|around|~)$/,'about')
     .replace(/^(?:no fewer than|no less than|(?:a )?minimum of)$/,'at least')
     .replace(/^(?:fewer than|under)$/,'less than').replace(/^over$/,'more than')
 }
@@ -287,7 +302,7 @@ function metrics(text){
     const amounts=[...clause.matchAll(quantity),...clause.matchAll(spelledCount)]
     for(const match of amounts){
       const prefix=clause.slice(0,match.index)
-      const bound=prefix.match(/\b(?:up to|at most|no more than|at least|no fewer than|no less than|(?:a )?(?:minimum|maximum) of|nearly|about|around|approximately|over|more than|less than|fewer than|under)\s*$|~\s*$/)?.[0]||''
+      const bound=prefix.match(/\b(?:up to|at most|no more than|at least|no fewer than|no less than|(?:a )?(?:minimum|maximum) of|nearly|about|around|approximately|roughly|over|more than|less than|fewer than|under)\s*$|~\s*$/)?.[0]||''
       const tail=clause.slice(match.index+match[0].length)
       // "25% increase in revenue" and "increased revenue by 25%" express
       // the same relative change. Keep the metric separate from other nouns.
@@ -320,7 +335,9 @@ function deniedScope(phrase,source){
   const normalized=normalize(phrase)
     // In a denial, retain the object of the authority being disclaimed.
     // Do not equate requesting or receiving permission with granting it.
-    .replace(/\b(?:granting|giving) permission\b/g,'granting permission')
+    .replace(/\b(?:granting|giving) (permission|access)\b/g,'granting $1')
+    .replace(/\b(?:granting|giving) approval for\b/g,'approving')
+    .replace(/\b(issuing|authorizing|approving|granting) any (?!(?:of|other|additional|more)\b)/g,'$1 ')
     .replace(/\b(?:granting|giving) authori[sz]ation for\b/g,'authorizing')
     .replace(/\b(?:granting|giving) ([a-z]+) approval\b/g,'approving $1')
     .replace(/\bhandling ([a-z]+) issuance\b/g,'issuing $1')
@@ -408,6 +425,10 @@ export function claimIssue(part,draft,job,profile){
   if(simulated.test(part.text)&&(!simulated.test(draft)||(employment.test(draft)&&!employment.test(part.text))))
     issues.add('a change from training or simulation to real work')
   check('tool',technology)
+  // Include physical instruments, software and coordinated additions.
+  // Stop modifiers at conjunctions so a documented first tool cannot
+  // conceal another one, and avoid idioms such as "at scale".
+  check('tool',/\b(?:with|using|used|via|through|on|in|and)\s+(?:(?:a|an|the|our)\s+)?((?:(?!(?:and|or|with|using|in|on)\b)[a-z-]+\s+){0,3}?(?:(?<!large )(?<!small )(?<!global )scales?|readers?|printers?|laminators?|sensors?|thermometers?|detectors?|cameras?|tablets?|apps?|(?:booking|tracking|scheduling|inventory|management|reporting|online|digital|electronic) systems?))\b/gi)
   check('tool',/\b(?:with|using|used|via|through|on|and)\s+(?:(?:a|an|the|our)\s+)?((?:[a-z-]+\s+){0,3}?(?:platforms?|software|tools?|databases?|dashboards?|suites?|engines?|portals?|gateways?|scanners?|consoles?|(?:internal |proprietary |point[- ]of[- ]sale )systems?))\b/gi)
   // Instrumental wording distinguishes software from a job application.
   check('tool',/\b(?:using|used|via|through)\s+(?:(?:a|an|the|our)\s+)?((?:[a-z-]+\s+){1,3}?(?:applications?|apps?))\b/gi)
