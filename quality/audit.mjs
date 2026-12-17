@@ -17,7 +17,7 @@ export function auditPacket(ctx,draft){
   ctx.strategy.questions.forEach(({label},i)=>passages.push(
     passage('answer '+(i+1),draft.answers[i],draft.notes.answerIds[i],label)))
   return {role:ctx.role,reference:ctx.reference,passages,task:auditTask,
-    format:'Return a JSON array in passage order. For each passage return {part,supported:boolean,complete:boolean,reason:string,citations:[{id,quote}]}. Explain the judgment. Copy exact quotes of at least eight characters from the listed sources for each personal claim. Include at least one citation per sourced passage. Only a pure proposal with no sources may use [].'}
+    format:'Return a JSON array in passage order. For each passage return {part,supported:boolean,complete:boolean,reason:string,citations:[{id,quote}]}. Explain the judgment. Copy exact quotes of at least eight characters from text, limits, scopes, contribution or others for each personal claim. The employer field alone is never an eligible quote. Include at least one citation per sourced passage. Only a pure proposal with no sources may use [].'}
 }
 
 export function auditIssues({passages},rows){
