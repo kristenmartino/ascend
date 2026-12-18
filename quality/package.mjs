@@ -1,6 +1,10 @@
+import {checkPassage} from './factual.mjs'
+import {verifiedResume} from './resume.mjs'
+import {scenario,coverageNote,narrative} from './editorial.mjs'
+import {focusOf,previewPlan} from './selection.mjs'
 import {leadFamily} from './lead.mjs'
 // A preview is never a workspace version. Only the local renderer sees contact data.
-import {checkProfile,chooseLearning,compose,planDraft,subset,validateProse,writingInput} from '../tailor.mjs'
+import {checkProfile,chooseLearning,compose,subset,validateProse,writingInput} from '../tailor.mjs'
 import {descriptionKind} from '../posting.mjs'
 import {editableQuestion,planStrategy} from './strategy.mjs'
 import {libraryHints,styleInstructions} from './library.mjs'
@@ -29,7 +33,7 @@ function validateResearch(source,job){
     throw Error('Check the employer, public HTTPS source, date and research note.')
   return {company,url:link.href,checkedOn,note:note.trim()}
 }
-export function prepare({profile,job,questions=[],stories,preferences,research,family='',focus='',courseChoices={},allowedIds,styleCodes=[],preferredId}){
+export function prepare({profile,job,questions=[],stories,preferences,libraryProfile,research,family='',focus='',courseChoices={},allowedIds,styleCodes=[],preferredId}){
   checkProfile(profile)
   if(descriptionKind(job)!=='full'||job.description.trim().length<180||job.description.length>80000||
     /(?:\.\.\.|…)\s*$/.test(job.description))throw Error('Use a complete posting with duties and requirements before preparing the package.')
@@ -46,9 +50,15 @@ export function prepare({profile,job,questions=[],stories,preferences,research,f
   const firstLine=profile.contact.split(/\r?\n/)[0].trim()
   const contactOnly=/^(?:[^\s|]+@[^\s|]+|[\p{L} .'-]+, [A-Z]{2}(?: \d{5})?\s*\|\s*[^\s|]+@[^\s|]+)(?:\s*\|.*)?$/u.test(firstLine)
   const contact=contactOnly?profile.name+'\n'+profile.contact:profile.contact
+  const hints=libraryHints(profile,stories,preferences,libraryProfile)
+  for(const id of Object.keys(hints.byItem))if(!items.some(i=>i.id===id))delete hints.byItem[id]
   profile={...profile,items,contact}
-  const hints=libraryHints(profile,stories,preferences)
-  const plan=planDraft(profile,role,family,focus)
+  const plan=previewPlan(profile,role,family,focus)
+  // A manually included second example can rank below the automatic
+  // cutoff. Retain it for résumé coverage, never as an answer citation.
+  if(allowedIds&&plan.selected.length===1&&plan.other.length){
+    plan.selected.push(plan.other.shift())
+  }
   plan.learning=chooseLearning(plan,courseChoices)
   const strategy=planStrategy({profile:{...profile,items},job:role,hints,
     questions:questions.map(({label,limit})=>({label:label.trim(),limit}))})
@@ -69,13 +79,25 @@ export function prepare({profile,job,questions=[],stories,preferences,research,f
   })
   return {profile,role,strategy,reference,hints,plan,evidence,style}
 }
-function firstPerson(i,profile){
-  const name=profile.jobs.find(j=>j.id===i.job).name
+function firstPerson(i,ctx,continuation=false){
+  const {profile}=ctx
+  const name=profile.jobs.find(j=>j.id===i.job).name.replace(/, Inc\.$/,'')
   const text=i.text.trim()
   const lead=i.job==='EMP-INDEPENDENT'?'In my independent work':'At '+name
   if(/^(I |We )/.test(text))return lead+', '+text.replace(/^We /,'we ')
   if(!/^[A-Z][a-z]+(?:ed|lt|nt|ew|pt|ot|an|et|te|ve|on|se|de|id|aw|ok)\b|^(?:Led|Ran|Cut|Set|Grew|Drove|Saw|Won|Built|Wrote|Used|Found|Oversaw|Took|Made|Met|Developed)\b/.test(text))return name+' — '+text
-  return lead+', I '+text[0].toLowerCase()+text.slice(1)
+  // Restore the understood subject on subsequent action sentences.
+  // Keep sentences about other people and collective actions intact.
+  const rest=text.slice(1).replace(/\. (Managed|Developed|Helped|Contributed|Coordinated|Investigated|Led|Built|Tested|Documented|Defined|Tracked|Presented|Worked) (?=[a-z])/g,
+    (_,verb)=>'. I '+verb.toLowerCase()+' ')
+  const prefix=continuation?'':lead+', '
+  const original='I '+text[0].toLowerCase()+text.slice(1)
+  const excerpt=narrative(ctx,{id:i.id,firstPerson:original})
+  if(excerpt!==original)return prefix+excerpt
+  const sentence='I '+text[0].toLowerCase()+rest
+  if(rest!==text.slice(1)&&i.contribution==='personal'&&!checkPassage(ctx,sentence,[i.id]).issues.length)
+    return prefix+sentence
+  return prefix+original
 }
 const unique=xs=>[...new Set(xs)]
 const finish=t=>/[.!?]$/.test(t)?t:t+'.'
@@ -88,7 +110,12 @@ function focusLine(ctx,lead){
   return tags[0]?.label
 }
 // Proposed reasoning only. Never assign a problem or outcome to an employer.
-function decision(text){
+function decision(role){
+  const text=role.description
+  const kind=focusOf(role)
+  if(kind==='backlog')return ['When someone reports a bug, I want to know what they expected to happen and how to reproduce the problem.', 'I would take that example into refinement with Engineering and QA, then test the fix alongside a similar workflow that should stay unchanged.']
+  if(kind==='rollout')return ['Before go-live, I would ask the customer to walk me through a routine task and one exception that could interrupt their day.', 'I would use that walkthrough to check the configuration, agree on who owns each open issue and give the customer a date for the next update.']
+  if(kind==='reporting'&&/audience/i.test(text)&&/campaign/i.test(text))return ['If the audience count changes between a campaign report and a CRM transfer, which records explain the difference?', 'I would compare the two lists, separate intended exclusions from unexpected losses and show the campaign owner what needs attention before launch.']
   if(/\b(reconcile|discrepanc\w+|duplicates?|reconciliation)\b/i.test(text))
     return ['When two totals disagree, which records explain the difference, and which decisions should wait?',
       'I would trace a disputed total back to individual records with the people who use it, then replay the check on a second period before recommending a correction.']
@@ -111,7 +138,11 @@ export function renderPackage(ctx,choice=null){
   const leads=unique(strategy.priorities.flatMap(p=>p.ids))
   if(!leads.length)throw Error('No supported link to a priority. Review the missing evidence before drafting.')
   const lead=choice?.lead??strategy.preferredId??leads[0]
-  const support=choice?.support??selected.find(id=>id!==lead)
+  const validation=!choice&&focusOf(role)==='reporting'&&/\bSQL\b/i.test(role.description)&&
+    plan.selected.find(i=>i.id!==lead&&i.job!=='EMP-INDEPENDENT'&&/\bSQL\b/i.test(i.text)&&
+      /\b(?:validat\w+|reconcil\w+)\b/i.test(i.text)&&!i.limits.some(l=>/\bSQL\b/i.test(l)))
+  const support=choice?.support??validation?.id??selected.find(id=>id!==lead)
+  if(validation&&!selected.includes(validation.id))selected.push(validation.id)
   if(!leads.includes(lead)||(support&&(support===lead||!selected.includes(support)))||(choice&&!support))throw Error('Choose two different supported examples for this role.')
   // A narrow match can still produce a one-example letter. Retain employment
   // coverage on the résumé but never imply an unrelated bullet answers a prompt.
@@ -123,14 +154,14 @@ export function renderPackage(ctx,choice=null){
   picked.family=leadFamily(picked.family,picked.selected[0])
   const prose=choice?validateProse({lead,support,approach:choice.approach},writingInput(role,picked)):null
   const doc=compose(profile,role,picked,prose,'Application quality preview')
-  const line=id=>finish(firstPerson(index.get(id),profile))
+  const line=(id,continuation=false)=>finish(firstPerson(index.get(id),ctx,continuation))
   const skill=focusLine(ctx,index.get(lead))
   const reason=skill?'The chance to put '+skill+' to work as '+role.title+' at '+role.company+' drew me to the role.':'I’m interested in the '+role.title+' role at '+role.company+'.'
   const close=prose?.approach??doc.coverLetter.split('\n\n').at(-2)
-  const angle=decision(role.description)
+  const angle=scenario(role)||decision(role)
   const hook=angle?angle[0]:reason
   const next=prose?.approach||angle?.[1]||close
-  const coverLetter=['Dear '+role.company+' hiring team,',hook,line(lead),support&&line(support),next,'Best,\n'+profile.name].filter(Boolean).join('\n\n')
+  const coverLetter=['Dear '+role.company+' hiring team,',hook,line(lead),support&&line(support,index.get(lead).job===index.get(support).job),next,'Best,\n'+profile.name].filter(Boolean).join('\n\n')
   const answers=strategy.questions.map(({label,ids:matches,limit},i)=>{
     const id=choice?.answers?.[i]??matches[0]
     if(!id)return {label,limit,text:'',ids:[],review:'Find a supported example before answering.'}
@@ -138,17 +169,21 @@ export function renderPackage(ctx,choice=null){
     const intro=motivation(label)?reason+' ':''
     let text=intro+line(id),used=[id]
     const second=matches.find(other=>other!==id&&evidence.some(e=>e.id===other))
-    if(partial(label)&&second&&text.length+1+line(second).length<=limit){
+    if(partial(label)&&!/\b(?:a time|a project|an example|one example|an? .{0,65}project)\b/i.test(label)&&second&&text.length+1+line(second).length<=limit){
       text+=' '+line(second);used.push(second)
     }
     if(text.length>limit)return {label,limit,text:'',ids:[],review:'A supported answer exceeds this field. Shorten it manually without losing scope.'}
     const review=partial(label)?'Check every subpart, especially the result. Separate examples may describe different projects.':
       motivation(label)?'Confirm the reason is personal and specific.':'Confirm the example directly answers the question.'
-    return {label,limit,text,ids:used,review}
+    return {label,limit,text,ids:used,review:coverageNote(label,text)||review}
   })
   const checks=[...picked.checks,...strategy.gaps.map(x=>'No direct match · '+x)]
   if(!ctx.reference)checks.push('Add a dated employer source before making company-specific claims.')
   if(!prose)checks.push('Check the proposed opening and next step against the team’s actual priorities.')
-  return {resume:doc.resume,coverLetter,answers,checks,letterIds:[lead,support].filter(Boolean),
-    resumeSources:doc.trace.sources,summaryIds:picked.family.opening?[lead]:doc.trace.summary}
+  // Keep the selected work in its dated role, without repeating the
+  // leading accomplishment as a detached summary.
+  const feature=focusOf(role)&&index.get(lead).job!=='EMP-INDEPENDENT'
+  const resume=feature?verifiedResume(ctx,picked.selected.map(i=>i.id)):doc.resume
+  return {resume,coverLetter,answers,checks,letterIds:[lead,support].filter(Boolean),
+    resumeSources:doc.trace.sources,summaryIds:feature?[]:picked.family.opening?[lead]:doc.trace.summary}
 }

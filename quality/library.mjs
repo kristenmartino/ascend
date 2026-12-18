@@ -87,7 +87,29 @@ function mappedTopics(row, questions) {
   return topics
 }
 
-export function libraryHints(profile, stories, preferences) {
+export function libraryHints(profile, stories, preferences, libraryProfile) {
+  if(libraryProfile!=null){
+    // Verify the original snapshots first. Only topic hints for exact, still
+    // selected evidence can cross dates. Old editorial rules never carry over.
+    const old=libraryProfile
+    requireMatch(date(old.date)&&date(profile.date)&&old.date<profile.date&&
+      old.name===profile.name&&line(old.name)&&Array.isArray(old.jobs)&&Array.isArray(profile.jobs))
+    const prior=libraryHints(old,stories,preferences)
+    const byItem=Object.create(null)
+    const jobs=records(old.jobs)
+    const previous=records(old.items)
+    for(const item of records(profile.items)){
+      const job=profile.jobs.find(j=>j.id===item.job)
+      const before=previous.find(i=>i.id===item.id)
+      if(job&&before&&line(item.text)&&line(item.variant)&&Array.isArray(item.limits)&&
+         JSON.stringify(job)===JSON.stringify(jobs.find(j=>j.id===item.job))&&
+         JSON.stringify(before)===JSON.stringify(item)&&prior.byItem[item.id])
+        byItem[item.id]=prior.byItem[item.id]
+    }
+    requireMatch(Object.keys(byItem).length>0)
+    return {byItem,rules:[],rejected:[],suggestedStyleCodes:[],
+      notice:'Earlier library verified against the matching profile. Only unchanged examples receive topic hints. Older preferences are excluded.'}
+  }
   const byItem = Object.create(null)
   const rules = new Set(), rejected = new Set()
   if (stories != null) {

@@ -1,5 +1,6 @@
+import {previewPlan} from './quality/selection.mjs'
 import {useEffect,useMemo,useRef,useState} from 'react'
-import {browserWrite,checkProfile,chooseLearning,compose,languageOptions,planDraft,subset,writingInput} from './tailor.mjs'
+import {browserWrite,checkProfile,chooseLearning,compose,languageOptions,subset,writingInput} from './tailor.mjs'
 import {forApplication,nextSession} from './quality/session.mjs'
 import {descriptionKind} from './posting.mjs'
 import QualityPanel from './quality/QualityPanel'
@@ -21,7 +22,7 @@ export function Trace({trace}:any){
   </details>
 }
 
-export default function Tailor({job,profile,setProfile,useDraft,applicationEmail,sample=false}:any){
+export default function Tailor({job,profile,setProfile,useDraft,applicationEmail,sample=false,localGenerate}:any){
   const [session,bind]=useState(()=>nextSession(null,profile,applicationEmail))
   const next=nextSession(session,profile,applicationEmail)
   if(next!==session)bind(next)
@@ -65,7 +66,7 @@ export default function Tailor({job,profile,setProfile,useDraft,applicationEmail
   }
   const {plan,message}=useMemo<any>(()=>{
     if(!profile)return {}
-    try{return {plan:planDraft(profile,job,family,focus)}}catch(e){return {message:e.message}}
+    try{return {plan:previewPlan(profile,job,family,focus)}}catch(e){return {message:e.message}}
   },[profile,job,family,focus])
   const ids=plan?[...plan.selected.filter(i=>!omit.includes(i.id)).map(i=>i.id),...extra]:[]
   const learning=chooseLearning(plan,courseChoices)
@@ -163,7 +164,7 @@ export default function Tailor({job,profile,setProfile,useDraft,applicationEmail
         </details>
       </details>}
       <QualityPanel key={JSON.stringify([next.serial,job.id,job.company,job.title,job.description,job.descriptionKind,profile.version,ids,family,focus,courseChoices])}
-        {...{profile:prepared,job,ids,family,focus,sample,status,courseChoices}}/>
+        {...{profile:prepared,job,ids,family,focus,sample,status,courseChoices,localGenerate}}/>
       <p>{mode==='match'?'Matches this job to your approved examples on this device and assembles a draft without generative AI.':status==='available'?'On this device, AI prioritizes résumé examples and skills, selects two examples for your letter and writes a proposed first step for the role. Your past work stays in your own wording.':'This will download the browser’s AI model, which can take several GB. Choose Evidence match to skip the download.'}</p>
       <div className={s.generate}>
         <button className={s.primary} disabled={working||count<2} onClick={generate}>{working?'Generating…':descriptionKind(job)==='summary'?'Generate from summary':result?'Generate again':'Generate application'}</button>

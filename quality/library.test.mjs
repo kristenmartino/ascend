@@ -138,3 +138,20 @@ test('suggestions require active global sources and never follow abandoned wordi
   })
   assert.deepEqual(hints.suggestedStyleCodes, ['ownership','simple-format'])
 })
+
+test('an explicit earlier profile bridges only unchanged evidence and never old style rules',()=>{
+  const job={id:'press',name:'Fiction Press',title:'Designer'}
+  const item={...profile.items[0],job:job.id,variant:'catalog-v1',limits:['Team effort']}
+  const previous={...profile,items:[item],jobs:[job]}
+  const current={...structuredClone(previous),date:'2026-02-01'}
+  assert.throws(()=>libraryHints(current,stories,preferences))
+  const linked=libraryHints(current,stories,preferences,previous)
+  assert.deepEqual(linked.byItem.catalog.storyIds,['s1'])
+  assert.deepEqual(linked.rules,[])
+  assert.deepEqual(linked.rejected,[])
+  for(const patch of [{variant:'r2'},{text:'Changed credit.'},{limits:[]},{job:'elsewhere'}])
+    assert.throws(()=>libraryHints({...current,items:[{...item,...patch}]},stories,preferences,previous))
+  assert.throws(()=>libraryHints({...current,name:'Someone Else'},stories,preferences,previous))
+  assert.throws(()=>libraryHints({...current,jobs:[{...job,name:'Other'}]},stories,preferences,previous))
+  assert.throws(()=>libraryHints(current,stories,{...preferences,kb_id:'other'},previous))
+})

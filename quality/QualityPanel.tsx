@@ -1,3 +1,5 @@
+import {coverageNote} from './editorial.mjs'
+import {localWorkshop} from './local-writer.mjs'
 import {useEffect,useRef,useState} from 'react'
 import {prepare,renderPackage} from './package.mjs'
 import {useModels} from '../routing/ModelContext'
@@ -7,7 +9,7 @@ import {styleOptions} from './library.mjs'
 import {instructions} from './desktop.mjs'
 import s from './Quality.module.css'
 
-export default function QualityPanel({profile,job,ids,family,focus,sample,status,courseChoices}:any){
+export default function QualityPanel({profile,job,ids,family,focus,sample,status,courseChoices,localGenerate}:any){
   const [questions,change]=useState<any[]>([])
   const [library,load]=useState<any>({})
   const [styleCodes,selectStyle]=useState<string[]>([])
@@ -17,6 +19,7 @@ export default function QualityPanel({profile,job,ids,family,focus,sample,status
   const [busy,wait]=useState(false)
   const [stage,progress]=useState('')
   const [alternative,offer]=useState<any>()
+  const offline=!sample&&typeof localGenerate==='function'
   const active=useRef<AbortController|null>(null)
   function cancel(){
     active.current?.abort()
@@ -27,12 +30,13 @@ export default function QualityPanel({profile,job,ids,family,focus,sample,status
   const packageRoute=(persona:string)=>selectModel(models,{task:'package',persona,complex:preview?.ctx?.strategy.questions.length>1}).route
   const writer=packageRoute('writer'),critic=packageRoute('critic')
   async function write(routed=false){
-    if(active.current||!preview)return
+    if(active.current||!preview||routed&&offline)return
     const controller=new AbortController()
     active.current=controller
     fail('');offer(null);progress('Checking device…')
     try{
-      const result=routed?await routedPackage(preview.ctx,models,controller.signal,progress):
+      const result=offline?await localWorkshop(preview.ctx,localGenerate,controller.signal,progress):
+        routed?await routedPackage(preview.ctx,models,controller.signal,progress):
         await onDevice(preview.ctx,(window as any).LanguageModel,controller.signal,progress)
       if(!controller.signal.aborted)offer({...result,routed})
     }catch{
@@ -73,7 +77,7 @@ export default function QualityPanel({profile,job,ids,family,focus,sample,status
     <p>Compare the job’s priorities with your selected examples. This preview stays in this tab. It never updates your materials or answers.</p>
     {!sample&&<details><summary>Career Library and employer research</summary>
       <p>Optional, matching snapshots only. Story topics help rank evidence. Raw preferences stay private. Only the writing options you select and the dated employer note guide the device writer.</p>
-      {['stories','preferences'].map((key,i)=><label key={key}>{i?'Résumé preferences':'Interview stories'}
+      {['stories','preferences','libraryProfile'].map((key,i)=><label key={key}>{['Interview stories','Résumé preferences','Earlier profile matching the story file (optional)'][i]}
         <input type="file" accept=".json" disabled={busy} onChange={e=>read(key,e.target.files?.[0])}/></label>)}
       {Object.keys(research).map((key,i)=><label key={key}>{['Public employer source','Date checked','Relevant employer detail'][i]}
         <input type={['url','date','text'][i]} value={research[key]} maxLength={i===2?500:1000}
@@ -100,6 +104,7 @@ export default function QualityPanel({profile,job,ids,family,focus,sample,status
     {error&&<p role="alert">{error}</p>}
     {ctx&&<section aria-label="Package preview">
       <h4>What the job calls for</h4>
+      {ctx.hints.notice&&<p>{ctx.hints.notice}</p>}
       {ctx.strategy.priorities.map(({text,ids},i)=><div className={s.priority} key={i}>
         <b>{text}</b>
         {!ids.length&&<p>Missing direct evidence</p>}
@@ -119,17 +124,17 @@ export default function QualityPanel({profile,job,ids,family,focus,sample,status
         {draft.answers.map((a,i)=><div className={s.priority} key={i}><b>{a.label}</b>
           <pre>{a.text||'No answer drafted'}</pre><small>{a.text.length} / {a.limit} · {a.ids.join(', ')} {a.review}</small></div>)}
       </>}
-      {status==='available'&&<>
-        <p>Optional on-device review uses the posting, professional questions, employer note, selected examples, employment and education. Review all claims before use.</p>
+      {(offline||status==='available')&&<>
+        <p>{offline?'Local AI uses the job, professional questions and selected evidence on this Mac.':'Optional on-device review uses the posting, professional questions, employer note, selected examples, employment and education.'} Review all claims before use.</p>
         {stage?<button type="button" onClick={cancel}>Cancel · {stage}</button>:
-          <button type="button" onClick={()=>write()}>Draft, critique and revise on device</button>}
-        {!stage&&writer.provider!=='browser'&&critic.provider!=='browser'&&<>
+          <button type="button" onClick={()=>write()}>{offline?'Draft and audit with local AI':'Draft, critique and revise on device'}</button>}
+        {!offline&&!stage&&writer.provider!=='browser'&&critic.provider!=='browser'&&<>
           <p>Automatic selection uses {writer.label} for writing and {critic.label} for critique. The final factual audit runs on this device. Each hosted request requires your permission.</p>
           <button type="button" onClick={()=>write(true)}>Review with automatic model selection</button>
         </>}
       </>}
       {alternative&&<div className={s.priority}>
-        <h4>{alternative.routed?'Routed revision':'On-device revision'} · Human review required</h4>
+        <h4>{alternative.routed?'Routed revision':offline?'Local revision':'On-device revision'} · Human review required</h4>
         {!alternative.draft?<p role="alert">Revision withheld. {alternative.flags.join(' · ')}</p>:<>
           {alternative.restored.length>0&&<p>Restored approved wording to preserve the original scope · {alternative.restored.join(', ')}</p>}
           {alternative.corrected.length>0&&<p>Rechecked after a focused correction · {alternative.corrected.join(', ')}</p>}
@@ -137,6 +142,7 @@ export default function QualityPanel({profile,job,ids,family,focus,sample,status
           {alternative.limitations.length>0&&<p>Check these statements of limited experience · {alternative.limitations.join(', ')}</p>}
           <pre>{alternative.draft.resume}</pre><pre>{alternative.draft.coverLetter}</pre>
           {alternative.draft.answers.map((text,i)=><div key={i}><b>{questions[i].label}</b><pre>{text}</pre>
+            <small>{coverageNote(questions[i].label,text)}</small>
             <small>{text.length} / {questions[i].limit} · {alternative.samples.includes(i+1)?'Writing sample · Verify against employer note':alternative.proposals.includes(i+1)?'Proposed action · Check any stated gaps':alternative.notes.answerIds[i].join(', ')}</small></div>)}
           <details><summary>Critique and open questions</summary>
             <p>Letter sources · {alternative.notes.letterIds.join(', ')}</p>

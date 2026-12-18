@@ -1,3 +1,4 @@
+import {focusOf,relevance} from './selection.mjs'
 // Local retrieval only. A match means "inspect this source", never "qualified".
 // Neither the prompt nor a story cue can introduce a new fact into the profile.
 import {checkProfile} from '../tailor.mjs'
@@ -118,12 +119,38 @@ export function planStrategy({profile,job,questions=[],hints={}}){
     return ids.slice(0,2)
   }
   const priorities=prioritiesFor(job).map(({text})=>({text,ids:choose(text)}))
+  const kind=focusOf(job)
+  // Adjacent experience is shown separately. Preserve the original priority
+  // and every missing tool or threshold, even when a useful example exists.
+  const examples=profile.items.filter(i=>relevance(kind,i)>0)
+    .sort((a,b)=>relevance(kind,b)-relevance(kind,a))
+  if(examples.length){
+    const topic={rollout:'Customer rollout and readiness',reporting:'Report development and business decisions',backlog:'Backlog ownership and acceptance criteria'}[kind]
+    const ids=examples.slice(0,2).map(i=>i.id)
+    priorities.unshift({text:topic+' · related experience only',ids,related:true})
+    first.add(ids[0])
+    if(ids[1])others.add(ids[1])
+  }
   const professional=questions.filter(q=>typeof q?.label==='string' && q.label.trim() &&
     !q.label.match(contact) && !unsafe.test(q.label) && !q.choices?.length &&
     ['text','textarea'].includes(q.kind??'textarea') && editableQuestion(q))
   const answers=professional.map(({label,limit})=>{
     const motivation=/^why (?:do you want to (?:join us|work (?:here|with us|for us))|are you interested in (?:this|our) (?:role|position|company))[?.! ]*$/i.test(label.trim())
     const ids=motivation?[...new Set(priorities.flatMap(p=>p.ids.slice(0,1)))].slice(0,2):choose(label)
+    const query=terms(label)
+    const directQuestion=kind==='reporting'?/\b(?:report|dashboard|analytics solution)\b/i.test(label)&&/\b(?:built|developed|created|designed)\b/i.test(label):
+      kind==='rollout'?/\b(?:onboarding|implementation|rollout|migration)\b/i.test(label)&&/\b(?:project|priorities|readiness|customers)\b/i.test(label):false
+    if(directQuestion&&!/\b(?:certifi\w*|degrees?|years?|licen[cs]ed?|direct reports?)\b|\d+\s*%/i.test(label)&&
+       ![...query].some(w=>technical.has(w)||w==='own'||w==='lead')){
+      const tradeoff=kind==='rollout'&&/competing priorit|balancing|trade.?off/i.test(label)
+      const continuity=tradeoff&&examples.find(e=>/exception|delay/i.test(e.text)&&/continu|service|impact/i.test(e.text))
+      const best=continuity||examples.find(e=>relevance(kind,e)>=7)
+      if(best){
+        const filtered=[best.id,...ids.filter(id=>id!==best.id)].slice(0,2)
+        ids.splice(0,ids.length,...filtered)
+        first.add(best.id)
+      }
+    }
     if(!ids.length)gaps.add(label)
     return {label,limit,ids}
   })
