@@ -19,6 +19,11 @@ const portalHtml='<header>'+email+'</header><h1>My Applications</h1>'+
   '<tr><td>Other</td><td>R456</td><td>Interview</td></tr></table>'+
   '<h2>Tasks</h2><table><tr><th>Requisition ID</th><th>Task</th><th>Due Date</th></tr>'+
   '<tr><td>R123</td><td>Complete assessment</td><td>2026-12-23</td></tr></table>'
+const cignaHtml='<header>The Cigna Group Careers <button>'+email+'</button></header>'+
+  '<h3>My Tasks</h3><p>You have no tasks.</p><h3>My Applications</h3>'+
+  '<table><tr><th>Job Title</th><th>Job Req</th><th>My Application Status</th><th>Date Submitted</th><th>Action</th></tr>'+
+  '<tr><th scope="row">Test Analyst</th><td>R123</td><td>Application Received</td><td>December 10, 2026</td>'+
+  '<td><button aria-label="Related Actions"></button></td></tr></table>'
 const history={owner_id:'fictional-owner',record_key:'h:mock',revision:1,payload:JSON.stringify({
   title:'Operations Analyst',company:'Fictional',applied:'2026-12-02',source:'RocketJob',portal:'Submitted',
   ref:'JA123',url:'https://'+host+'/Careers/job/Test/R123',outcome:'Not assessed'
@@ -30,10 +35,10 @@ const screen=async(page,name)=>{
   }
 }
 
-async function reader(browser) {
+async function reader(browser,html) {
   const p=await browser.newPage()
   await p.setRequestInterception(true)
-  p.on('request',req=>req.url()===specific ? req.respond({status:200,contentType:'text/html',body:portalHtml}) : req.abort())
+  p.on('request',req=>req.url()===specific ? req.respond({status:200,contentType:'text/html',body:html}) : req.abort())
   await p.goto(specific)
   const read=()=>p.evaluate(readVisible,host,site,'R123')
   assert.doesNotMatch((await read()).table,/R456|Closed|PRIVATE/)
@@ -54,7 +59,7 @@ async function reader(browser) {
   const text=await popup.$eval('#output',x=>x.value)
   assert.ok(text,await popup.$eval('#notice',el=>el.textContent))
   assert.doesNotMatch(text,/PRIVATE|JA123|R456|Closed/)
-  assert.equal(JSON.parse(text).tasks.length,1)
+  await popup.close()
   await p.close()
   return text
 }
@@ -68,7 +73,12 @@ test('the packaged reader and submitted archive save only a reviewed private sta
   }
   const browser=await puppeteer.launch({executablePath:process.env.ASCEND_TEST_CHROME,headless:true,pipe:true,args:['--enable-unsafe-extension-debugging'],enableExtensions:[dir]})
   try {
-    const packet=await reader(browser)
+    const cigna=JSON.parse(await reader(browser,cignaHtml))
+    assert.deepEqual(cigna.statuses,['Application Received'])
+    assert.equal(cigna.tasksVerified,true)
+    assert.deepEqual(cigna.tasks,[])
+    const packet=await reader(browser,portalHtml)
+    assert.equal(JSON.parse(packet).tasks.length,1)
     const p=await browser.newPage()
     p.setDefaultTimeout(6000)
     const errors=[],writes=[]

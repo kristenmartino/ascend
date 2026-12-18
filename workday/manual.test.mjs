@@ -261,3 +261,38 @@ test('Cigna mapping rejects misleading posting URLs, conflicting evidence and un
   assert.throws(()=>connectManual(...context(),{...setup,link:login}))
   assert.throws(()=>verifiedLink(home,link.replace('/userHome','/login')))
 })
+
+const cignaTable='Job Title\tJob Req\tMy Application Status\tDate Submitted\tAction\n'+
+  'Test Analyst\t99000001\tApplication Received\tDecember 10, 2026\t'
+const cignaText='The Cigna Group Careers\n'+email+'\nMy Tasks\nYou have no tasks.\nMy Applications\n'+cignaTable
+
+test('Cigna column labels preserve the exact status and require one distinct requisition column',()=>{
+  assert.deepEqual(readRows(cignaTable,branded.reqId).statuses,['Application Received'])
+  assert.deepEqual(readRows(cignaTable,'9900000').statuses,[])
+  for(const heading of ['Job Req ID\tJob Req','Application ID','Job Request'])
+    assert.throws(()=>readRows(cignaTable.replace('Job Req',heading),branded.reqId),/headings/)
+})
+
+test('only an explicit empty task message verifies zero and never overrides a conflicting open task',()=>{
+  const empty='\nYou have no tasks.'
+  assert.deepEqual(readRows(page+empty,'R123'),{statuses:['In Review'],tasks:[],tasksVerified:true})
+  for(const hint of ['You have no tasks due today.','If you have no tasks.','You have no tasks. Check back soon.'])
+    assert.equal(readRows(page+'\n'+hint,'R123').tasksVerified,false)
+  assert.throws(()=>readRows(page+tasks+empty,'R123'),/task list/)
+})
+
+test('unaltered Cigna headings and an empty final Action cell survive private review and reload',()=>{
+  const setup=connectManual(...brandedContext(),brandedSetup)
+  const connected=brandedContext(branded,[{...setup.change,rev:1}])
+  const result=check(...connected,cignaText)
+  const record=manualModel(...brandedContext(branded,[{...result.change,rev:2}])).record
+  assert.equal(record.status,'Application Received')
+  assert.equal(record.tasksVerified,true)
+  assert.deepEqual(record.tasks,[])
+  assert.equal(record.history.length,1)
+  assert.throws(()=>check(...connected,cignaText.replace('The Cigna Group Careers','Other Careers')))
+  assert.throws(()=>check(...connected,cignaText.replace(email,'other@example.test')))
+  assert.throws(()=>check(...connected,cignaText.trimEnd()),/incomplete/)
+  assert.equal(check(...connected,cignaText.replace('99000001','99000002')).preview.needsRefresh,true)
+  assert.equal(check(...connected,cignaText+'\n'+cignaTable).preview.needsRefresh,true)
+})

@@ -29,7 +29,7 @@ export function portal(raw, posting = false) {
 }
 
 const norm = value => value.trim().replace(/\s+/g,' ').toLowerCase()
-const reqHeaders = ['requisition id','requisition','req id','job requisition id','job requisition','job req id','job id','job requisition number','requisition number']
+const reqHeaders = ['requisition id','requisition','req id','job requisition id','job requisition','job req','job req id','job id','job requisition number','requisition number']
 const statusHeaders = ['application status','status','my application status']
 const taskHeaders = ['task','task name','action required','task title','to do','action item']
 const dueHeaders = ['due','due date','due by']
@@ -62,7 +62,7 @@ export function readRows(text, requisition) {
   let columns = null, recognized = false, tasksSeen = false, noTasks = false
   const statuses = [], tasks = new Map()
   for (const line of text.split(/\r?\n/)) {
-    if (/^(?:no (?:pending |outstanding )?tasks(?: to complete)?[.!]?|my tasks \(0\))$/i.test(line.trim())) noTasks = true
+    if (/^(?:you have no tasks[.!]?|no (?:pending |outstanding )?tasks(?: to complete)?[.!]?|my tasks \(0\))$/i.test(line.trim())) noTasks = true
     const cells = line.split(line.includes('\t') ? '\t' : / {2,}/).map(v=>v.trim())
     if (cells.length < 2) {
       if (line.trim()) columns = null
