@@ -6,7 +6,7 @@ import s from './CareerHub.module.css'
 const manual=process.env.NEXT_PUBLIC_ASCEND_WORKDAY_MANUAL==='1'
   ? require('./workday/ManualPanel') : null
 
-const fields={Company:x=>x.company,Role:x=>x.title,Applied:x=>x.applied,Source:x=>x.source,Answers:x=>x.availability}
+const fields={Company:x=>x.company,Role:x=>x.title,Applied:x=>x.applied,'Applied by':x=>x.appliedBy,Source:x=>x.source,Answers:x=>x.availability}
 function Match({row,query}:any){
   if(!query.trim()||!row.response)return null
   const text=row.response.replace(/\s+/g,' '),lower=text.toLowerCase()
@@ -33,13 +33,22 @@ function Submission({row:r,hub,ui,close,open}:any){
     <div className={s.copy}><h3>{r.title}</h3>
       <p>{[r.source,r.location,r.applied?dateLabel(r.applied):'Date unavailable',r.status].filter(Boolean).join(' · ')}</p>
       <small>{r.evidence}{r.version?' · Version '+r.version:''}</small>
+      {r.actorConflict?<p className={s.warn}>Conflicting submission records. Verify who applied.</p>:
+        !r.job?.externalSubmission&&<p>Applied by {r.appliedBy||'Unknown'}{r.recordedBy?' · Self-reported':''}</p>}
       {r.ref&&<p>{r.ref}</p>}
       {r.receipt&&<p>{r.receipt.email} · {new Date(r.receipt.finishedAt).toLocaleString()}</p>}
     </div>
     {model&&<manual.ManualPanel key={JSON.stringify([hub.owner,model.key])} hub={hub} row={r} model={model}/>}
-    <Copy label="Submitted questions and answers" text={r.answers}/>
+    {r.incomplete&&<p className={s.warn}>Incomplete answer record. Check the original application for missing answers.</p>}
+    {r.pairs.length>0&&<section className={s.copy}>
+      <h3>{r.incomplete?'Partial submission record':'Submitted questions and answers'}</h3>
+      {r.pairs.map(({question,answer},index)=><div key={index}>
+        <p><b>{question}</b></p><p>{answer||<em>Left blank</em>}</p>
+      </div>)}
+    </section>}
     <Copy label="Recovered responses" text={r.source==='LinkedIn'?r.recorded.split(' | ').join('\n\n'):r.recorded}/>
-    <Copy label="Answers you recorded" text={r.reported}/>
+    <Copy label="Recorded answers · Shared with workspace" text={r.sharedReport}/>
+    <Copy label="Your private copy" text={r.privateReport}/>
     {!r.hasAnswers&&<p>{r.availability==='Unavailable'?
       'No copy of the screening answers was found. Current saved answers are excluded.':
       'Ascend found no additional screening questions on this form.'}</p>}
@@ -73,15 +82,16 @@ export default function SubmittedArchive({hub,go,open,upload,ui}:any){
     </div>
     <section className={s.panel}>
       <div className={s.bar}>
-        <input type="search" aria-label="Search submitted applications" placeholder="Company, role, question, answer or keyword" value={q} onChange={e=>search(e.target.value)}/>
-        <Filter label="All responses" value={filter} change={limit} options={['With answers','Captured','Recovered','Recorded','No screening questions','Unavailable']}/>
+        <input type="search" aria-label="Search submitted applications" placeholder="Company, role, who applied, question or answer" value={q} onChange={e=>search(e.target.value)}/>
+        <Filter label="All responses" value={filter} change={limit} options={['With answers','Captured','Partial','Recovered','Recorded','No screening questions','Unavailable']}/>
         <Filter label="All sources" value={source} change={pick} options={Array.from(new Set(all.map(x=>x.source))).sort()}/>
       </div>
       <p className={s.archiveHelp}>Open a company to see the submission. Captured answers come from a confirmed form. Recovered records may be partial. Recorded answers were entered manually.</p>
       <Paged key={JSON.stringify([q,filter,source])} rows={matches} headers={Object.keys(fields)} order={order} change={change}
         render={r=><tr key={r.key}>
           <td><button className={s.link} onClick={()=>select(r.key)}>{r.company}</button></td>
-          <td>{r.title}{r.linkConflict&&<small className={s.warn}>Review matching ID</small>}{manual&&<manual.WorkdayLine model={manual.manualModel(hub,r)}/>}<Match row={r} query={q}/></td><td>{dateLabel(r.applied)}</td><td>{r.source}</td>
+          <td>{r.title}{r.linkConflict&&<small className={s.warn}>Review matching ID</small>}{manual&&<manual.WorkdayLine model={manual.manualModel(hub,r)}/>}<Match row={r} query={q}/></td><td>{dateLabel(r.applied)}</td>
+          <td>{r.actorConflict?'Verify submitter':r.appliedBy||'Unknown'}</td><td>{r.source}</td>
           <td>{r.hasAnswers?<span className={s.badge}>{r.availability}</span>:r.availability}</td>
         </tr>}/>
     </section>

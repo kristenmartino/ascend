@@ -3,7 +3,18 @@ import {safeUrl} from './workflow.mjs'
 import {emailIn} from './delivery.mjs'
 
 const fold=value=>String(value??'').normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim()
-const lines=pairs=>(Array.isArray(pairs)?pairs:[]).map(p=>p.question+'\n'+p.answer).join('\n\n')
+const validPair=p=>typeof p?.question==='string'&&typeof p.answer==='string'
+const lines=pairs=>(Array.isArray(pairs)?pairs:[]).filter(validPair).map(p=>p.question+'\n'+p.answer).join('\n\n')
+const name=value=>typeof value==='string'?value.trim():''
+
+// An external recorder can be a different person. Only a confirmed run
+// identifies its sender. A previous manual handoff can belong to a helper.
+function attribution(job,v,external,receipt){
+  if(external)return {appliedBy:v?'':name(external.appliedBy),recordedBy:name(external.recordedBy),actorConflict:!!v}
+  const candidates=[v?.submittedBy,receipt?.by,job?.submittedAt&&job.submittedBy].map(name).filter(Boolean)
+  const actorConflict=new Set(candidates).size>1
+  return {appliedBy:actorConflict?'':candidates[0]||'',recordedBy:receipt?'':name(v?.submittedBy),actorConflict}
+}
 const combine=values=>[...new Set(values.filter(Boolean))].join('\n\n')
 
 // Use the version marked submitted, never the latest draft, profile or answer book.
@@ -20,14 +31,21 @@ export function archiveRows(hub){
     // Both keys can have independent private records, including notes
     // saved before linkage. Keep receipt fields separate from those copies.
     const extras=[...keys.map(k=>hub.get('n:submission:'+k)),h].filter(Boolean)
-    const reported=combine([...keys.map(k=>hub.get('n:reported:'+k)?.text),external?.reportedResponses,v?.reportedResponses])
+    const {appliedBy,recordedBy,actorConflict}=attribution(job,v,external,receipt)
+    const privateReport=combine(keys.map(k=>hub.get('n:reported:'+k)?.text))
+    const sharedReport=combine([external?.reportedResponses,v?.reportedResponses])
+    const reported=combine([privateReport,sharedReport])
     const recorded=combine(extras.map(e=>e.responseText))
-    const answers=lines(receipt&&v.responses)
+    const pairs=receipt&&Array.isArray(v.responses)?v.responses.filter(validPair).map(({question,answer})=>({question,answer})):[]
+    const answers=lines(pairs)
     const contact=lines(receipt&&v.contact)
-    const availability=answers?'Captured':recorded?'Recovered':reported?'Recorded':
-      receipt&&(receipt.answerCount===0||v.responses?.length===0)?'No screening questions':'Unavailable'
+    const count=pairs.length
+    const incomplete=!!receipt&&((receipt.answerCount!=null&&receipt.answerCount!==count)||
+      (v.responses!=null&&(!Array.isArray(v.responses)||v.responses.length!==count)))
+    const availability=answers?(incomplete?'Partial':'Captured'):recorded?'Recovered':reported?'Recorded':
+      receipt&&!incomplete&&(receipt.answerCount===0||v.responses?.length===0)?'No screening questions':'Unavailable'
     const evidence=receipt?'Employer receipt confirmed':external?
-      'External submission · Applied by '+external.appliedBy+' · Recorded by '+external.recordedBy:
+      'External submission · Applied by '+(appliedBy||'Unknown')+' · Recorded by '+(recordedBy||'Unknown'):
       v?'Recorded manually':extras.find(e=>e.evidence)?.evidence||'Application history'
     const company=v?.company||x.company,title=v?.title||x.title,applied=v?.appliedOn||x.applied
     const ref=v?.reqId||job?.reqId||h?.ref||job?.id
@@ -48,10 +66,10 @@ export function archiveRows(hub){
     }
     const response=[answers,recorded,reported].filter(Boolean).join('\n')
     const index=fold([company,title,ref,applied,x.source,x.location,x.label,h?.portal,h?.recordId,h?.ref,job?.id,
-      contact,response,receipt?.email,external?.appliedBy,external?.recordedBy,...docs.map(d=>d[1])].join(' '))
+      contact,response,receipt?.email,appliedBy,recordedBy,...docs.map(d=>d[1])].join(' '))
     rows.push({key:x.key,historyKey:x.history?.key,linkConflict:x.linkConflict,job,company,title,source:x.source,applied,ref,url,location:x.location,
-      status:x.label,version:v?.number,receipt,availability,evidence,answers,recorded,reported,contact,docs,
-      hasAnswers:!!response,response,index})
+      status:x.label,version:v?.number,receipt,pairs,availability,evidence,answers,recorded,reported,contact,docs,
+      appliedBy,recordedBy,actorConflict,incomplete,sharedReport,privateReport,hasAnswers:!!response,response,index})
   }
   return rows.sort((a,b)=>(b.applied||'').localeCompare(a.applied||''))
 }

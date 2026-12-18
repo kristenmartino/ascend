@@ -14,6 +14,10 @@ When signed in, access and refresh tokens live only in the current page. Reloadi
 
 Versions and activity attestations are application-level records in shared JSON. An authorized editor has database permission to edit that JSON. This is a trusted two-person pilot. Larger datasets and document attachments should use separate rows, server-side version checks and private storage before wider collaboration.
 
+## Shared answers
+
+Both members can open Review → Answer Bank. Preview and confirm an answer to save it. After someone else makes a change, refresh inside Ascend to see it. Choose **Copy answer** to reuse the text manually, then check it against the current question. **Restore in this view** enables a reviewed preference for eligible matching fields. Editing or forgetting an answer leaves earlier submissions unchanged.
+
 ## Working with opportunities
 
 ### Add job links
@@ -76,7 +80,7 @@ Only a separate Apply action sends confirmed answers along with the selected doc
 
 ### Submitted archive
 
-Open Applications or Review and choose Submitted archive. Search for a company, role, question, answer or document keyword. Captured answers come from confirmed deliveries. Recovered responses can be partial and include pre-submission reviews. Recorded answers are supplied by a user. Missing answers stay unavailable even when the answer book contains a matching preference.
+Open Applications or Review and choose Submitted archive. Search for a company, role, submitter, question, answer or document keyword. Applied by identifies the submitter when known. For an external application, the person who recorded it may differ from the person who applied. Paste the exact submitted questions and answers into the shared record at that time. A private copy added later stays with the account that added it. Captured answers come from confirmed deliveries. Recovered responses can be partial and include pre-submission reviews. Recorded answers are supplied by a user. Missing answers stay unavailable even when the answer book contains a matching preference.
 
 The optional response text entered when recording an external submission stays with the shared version. Imported history and the archive’s Add a private copy action use the signed-in user’s private career records. Keep sensitive identifiers out of both. The archive can show shared and private information together, with visibility determined by the underlying record.
 
