@@ -62,3 +62,24 @@ test('a bare employer prefix may be removed only for an exact personal sentence 
  assert.deepEqual(finishDraft(ctx,draft,d,{evidence:[other,e]},report),['letter'])
  assert.equal(d.coverLetter,'I owned the backlog. I led refinement.')
 })
+
+test('restore the complete validation answer when only the project-first wording is flagged',()=>{
+ const answer='For the sales implementation at Example, I wrote SQL to validate invoice amounts. I owned the field mappings. Developers implemented the feeds.'
+ const one={flags:['answer'],repairs:[{part:'answer 1'}]}
+ const original={...draft,answers:[answer],coverLetter:other.firstPerson,notes:{letterIds:['report'],answerIds:[['mapping']]}}
+ const d=structuredClone(original)
+ assert.deepEqual(finishDraft(ctx,original,d,request,one),['answer 1'])
+ assert.deepEqual(d,{...original,answers:['I owned the field mappings for the sales implementation. I wrote SQL to validate invoice amounts. Developers implemented the feeds.']})
+ assert.deepEqual(checkPassage({...ctx,...request},d.answers[0],d.notes.answerIds[0]).issues,[])
+ for(const altered of [answer.replace('Example','Another'),answer.replace('sales','other'),
+  answer.replace('Developers','I'),answer.replace('invoice','all invoice'),answer.replace('field','system'),
+  answer.replace('wrote','designed'),answer.replace(' Developers implemented the feeds.',''),answer+' I saved 20%.']){
+  const copy=structuredClone(original)
+  copy.answers[0]=altered
+  assert.deepEqual(finishDraft(ctx,original,copy,request,one),[])
+  assert.equal(copy.answers[0],altered)
+ }
+ for(const c of [{...ctx,strategy:{questions:[{label:'Which employer did you do this for?'}]}},
+  {...ctx,profile:{jobs:[job,{id:'another',name:'Example'}]}}])
+   assert.deepEqual(finishDraft(c,original,structuredClone(original),request,one),[])
+})
