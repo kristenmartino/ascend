@@ -1,4 +1,5 @@
 import {auditTask} from './audit.mjs'
+import {sameOtherApproval} from './phrasing.mjs'
 import {contact} from '../review-ai.mjs'
 
 export const evidenceTask=auditTask+' Review only the draft text in each passage. Restrictions are constraints on what may be said, not statements in the draft. Do not mistake a forbidden claim for one made. Check who did each action, including other actors. Compare proposed actions to the role for relevance, never cite a plan as experience. Complete means the draft addresses each requested part, without requiring unasked details. A question asking what was checked needs the actual objects checked. Mark each evidence key true only if its exact contents support a claim in that passage. Explain any unsupported claim or omission. If uncertain, withhold approval.'
@@ -71,9 +72,10 @@ export async function reviewEvidence(packet,ask){
     for(const {id,text:work,others} of sources){
       const hasOthers=typeof others==='string'&&others.trim()
       const selected=quote=>citations.some(c=>c.id===id&&c.quote===quote)
-      if(hasOthers&&(text.includes(others)||asksApproval&&approval.test(others))&&!selected(others))
+      const restated=hasOthers&&text.split(/(?<=[.!?])\s+|[\r\n;]+/).some(line=>sameOtherApproval(others,line))
+      if(hasOthers&&(text.includes(others)||restated||asksApproval&&approval.test(others))&&!selected(others))
         return {...verdict,citations:[]}
-      const onlyOthers=hasOthers&&text.trim()===others.trim()
+      const onlyOthers=hasOthers&&(text.trim()===others.trim()||sameOtherApproval(others,text))
       if(!selected(onlyOthers?others:work))return {...verdict,citations:[]}
     }
     return {...verdict,citations}
