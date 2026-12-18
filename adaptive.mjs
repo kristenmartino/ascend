@@ -4,7 +4,7 @@ import {candidates,hasDraft} from './daily.mjs'
 import {isSubmitted,today,weekCount} from './workflow.mjs'
 import {lockedRun} from './delivery.mjs'
 
-export const defaults={...taskTimes,buffer:60,answer:100,reach:100,course:125,pmp:100,carry:true,track:'interview'}
+export const defaults={...taskTimes,buffer:60,answer:100,reach:100,course:125,pmp:100,carry:true,volume:'minimum',track:'interview'}
 export const measures=['answer','reach','course','pmp']
 const plus=(date,n)=>spanFor(date,'Day',n)[0]
 const tasks=day=>day?.items?.filter(x=>x.type==='task')||[]
@@ -24,6 +24,7 @@ export function preferences(day,history,date){
     if(Number.isInteger(raw[k])&&raw[k]>=0&&raw[k]<=(k==='buffer'?240:1200))settings[k]=raw[k]
   }
   for(const k of Object.keys(taskTimes))settings[k]=taskMinutes(raw,k)
+  if(['target','capacity'].includes(raw.volume))settings.volume=raw.volume
   if(typeof raw.carry==='boolean')settings.carry=raw.carry
   if(tracks.some(t=>t.key===raw.track))settings.track=raw.track
   return settings
@@ -115,17 +116,33 @@ export function recommend({day,data,date,current,now,history,goals,durations={},
   const daysLeft=Math.max(1,week.filter(d=>d>=date&&!weekend(d)).length)
   const weekly=weekCount(data.jobs,date)
   const sent=data.jobs.filter(j=>isSubmitted(j)&&j.appliedOn===date).length
-  const floor=Math.max(0,Math.ceil((data.goal.min-weekly+sent)/daysLeft)-sent)
-  const target=Math.min(weekend(date)?2:20,floor)
+  // Earlier, still-upcoming reviews reserve planning capacity only. Never count
+  // them as submissions or credit yesterday's unfinished work against today.
+  const pipe=new Map(data.jobs.map(j=>[j.id,j]))
+  const reserved=new Set()
+  for(const row of ahead){
+    if(row.plan_date>=date||!week.includes(row.plan_date))continue
+    for(const t of tasks(row.data)){
+      const job=t.jobId&&pipe.get(t.jobId)
+      if(!job||t.done||t.start==null||area(t)!=='apply'||isSubmitted(job)||
+        job.status==='Closed'||job.historyDuplicate||lockedRun(job))continue
+      reserved.add(t.jobId)
+    }
+  }
+  const plannedEarlier=reserved.size
+  const pace=goal=>Math.max(0,Math.ceil((goal-weekly-plannedEarlier+sent)/daysLeft)-sent)
+  const floor=pace(data.goal.min)
+  const stretch=pace(data.goal.max)
+  const capacity=!weekend(date)&&prefs.volume==='capacity'
+  const target=weekend(date)?Math.min(2,floor):prefs.volume==='minimum'?floor:stretch
   const scheduled=kept.filter(t=>area(t)==='apply'&&(!t.jobId||!data.jobs.some(j=>j.id===t.jobId&&isSubmitted(j)))).length
   const gaps=timeline(base).filter(b=>b.type==='open').map(b=>({start:Math.max(from,b.start),end:b.start+b.minutes})).filter(g=>g.end>g.start)
   const open=gaps.reduce((n,g)=>n+g.end-g.start,0)
   let budget=Math.max(0,open-prefs.buffer)
   const changes=[],deferred=[],omitted=[]
-  const report={base,changes,deferred,omitted,weekly,target,open,hold,date,replaceable:replaceable.length,replaced:replace.size,
+  const report={base,changes,deferred,omitted,weekly,plannedEarlier,target,floor,stretch,capacity,open,hold,date,replaceable:replaceable.length,replaced:replace.size,
     goals:prefs,weekend:weekend(date),kept:kept.length,scheduled,free:open,completed:kept.filter(t=>t.done).length}
   if(hold)return report
-  const pipe=new Map(data.jobs.map(j=>[j.id,j]))
   const nextDay=plus(date,1)
   const placed=new Set()
   const active=new Set(data.dailyBatch?.date===date&&Array.isArray(data.dailyBatch.ids)?data.dailyBatch.ids:[])
@@ -172,7 +189,7 @@ export function recommend({day,data,date,current,now,history,goals,durations={},
     }
   }
   let apps=scheduled
-  const offer=(task,key=identity(task),move=null)=>{
+  const offer=(task,key=identity(task),move=null,limitDeferrals=false)=>{
     if((!move&&(indexes.has(identity(task))||keys.has(key)))||placed.has(key))return false
     placed.add(key)
     const custom=durations[key]
@@ -181,6 +198,7 @@ export function recommend({day,data,date,current,now,history,goals,durations={},
     if(skipped.has(key)){omitted.push(option);indexes.add(identity(task));return false}
     const gap=gaps.find(g=>g.start+task.minutes<=Math.min(g.end,task.deadline??1440))
     if(!gap||budget<task.minutes||base.items.length>=200&&!move){
+      if(limitDeferrals&&deferred.length>=12)return false
       deferred.push({...option,reason:!gap?'No block fits':budget<task.minutes?'Buffer protected':'Day is full'})
       return false
     }
@@ -219,7 +237,11 @@ export function recommend({day,data,date,current,now,history,goals,durations={},
   // Give the first few application reviews the morning slots, then reserve practice time.
   let pos=0
   const fillApps=until=>{
-    while(apps<until&&pos<standard.length&&deferred.length<12)offer(standard[pos++])
+    // A long review might not fit while a later shorter one still does.
+    while(apps<until&&pos<standard.length){
+      const task=standard[pos++]
+      offer(task,identity(task),null,true)
+    }
   }
   fillApps(Math.min(target,scheduled+3))
   const course=courseChoice(history,date,prefs.track)
@@ -238,7 +260,7 @@ export function recommend({day,data,date,current,now,history,goals,durations={},
     const [title,resource]=activities[k]
     offer({title,resource,area:k,minutes,why:'Weekly goal of '+prefs[k]+' min spread over the remaining weekdays.'},'goal:'+k)
   }
-  fillApps(target)
+  fillApps(capacity?Infinity:target)
   if(apps<target&&pos===standard.length&&!omitted.some(t=>t.area==='apply')&&!standard.some(t=>!indexes.has(identity(t)))&&
     !kept.some(t=>/source roles|shortlist|find new roles/i.test(t.title))){
     offer({title:'Shortlist new roles for the application queue',area:'apply',minutes:30,
