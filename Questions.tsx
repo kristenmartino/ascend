@@ -1,7 +1,7 @@
 import {workKeys} from './us-work.mjs'
 import ReviewAI from './ReviewAI'
 import {SaveAnswers} from './SavedAnswers'
-import {commonAnswer,savedAnswer} from './answer-memory.mjs'
+import {commonAnswer,savedAnswer,canRemember} from './answer-memory.mjs'
 import c from './ReviewTools.module.css'
 import {useState} from 'react'
 import {accepts,reusableKey,screenStatus} from './screening.mjs'
@@ -30,7 +30,7 @@ export function Questions({readPosting,row,forms,disabled,inspect}:any){
     const filled={...check,confirmed:true}
     if(screenStatus(filled).proof)forms.update(job,filled)
   }
-  const reuse=questions.some((f,i)=>reusableKey(f,job)&&!check.answers[i]&&accepts(f,forms.bank[reusableKey(f,job)]))
+  const reuse=questions.some((f,i)=>reusableKey(f,job)&&!check.edited?.[i]&&!check.answers[i]&&accepts(f,forms.bank[reusableKey(f,job)]))
   async function copy(){
     const text=questions.map((f,i)=>f.label+'\n'+(check.answers[i]||'Complete on site')).join('\n\n')
     try{await navigator.clipboard.writeText(text);tell('Copied your question list and entered answers.')}catch{tell('Copy the answers from the fields below.')}
@@ -45,14 +45,14 @@ export function Questions({readPosting,row,forms,disabled,inspect}:any){
     {drafts>0&&!check.confirmed&&<div className={q.draftLine}>{drafts} suggested {drafts===1?'answer':'answers'} · Review before confirming</div>}
     {!!questions.length&&<details className={q.questions}>
       <summary>{check.confirmed?'Review confirmed answers':'Review questions'} · {questions.length-missing} of {questions.length} answered</summary>
-      <p>Save answers to bring them back on matching forms. Unsaved responses stay in this view. Confirming is separate from applying.</p>
+      <p>Review saved preferences before reuse. Written examples stay available for reference. Unsaved responses stay in this view. Confirming is separate from applying.</p>
       {reuse&&<button className={s.btn} disabled={disabled} onClick={()=>forms.reuse(job)}>Use matching answers ({reused} saved in this view)</button>}
       {questions.map((f,i)=>{
         const value=check.answers[i]||''
         const common={'aria-label':f.label,value,disabled,onChange:e=>change(i,e.target.value)}
         const canReuse=commonAnswer(f,job)
-        const saved=savedAnswer(job,f,forms.saved)
-        const remember=!!canReuse&&!!reusableKey(f,job)&&accepts(f,value)&&!saved
+        const saved=savedAnswer(job,f,forms.approvedBook)
+        const remember=canRemember(f,job)&&!!canReuse&&!!reusableKey(f,job)&&accepts(f,value)&&!saved
         return <div className={q.entry} key={f.key+'-'+i}>
           <label><span>{i+1}. {f.label}</span>
             {f.personal||f.blocked?<small>{f.personal?'Personal choice or acknowledgement. Complete on the employer site.':f.problem||'Complete this step on the employer site.'}</small>:
@@ -61,7 +61,7 @@ export function Questions({readPosting,row,forms,disabled,inspect}:any){
               <input type="text" {...common} maxLength={Math.min(f.limit||2500,2500)} placeholder={f.kind==='city'?'City, State':''}/>}
           </label>
           {!f.personal&&!f.blocked&&<div className={c.bar}>
-            <span className={c.scope}>{workKeys.has(canReuse)?'Reusable on U.S. applications':canReuse?'Reusable on matching forms':'This role only'}{saved?.value===value?' · Saved':saved?' · Changed':''}</span>
+            <span className={c.scope}>{!canRemember(f,job)?'Not saved':workKeys.has(canReuse)?'U.S. only':canReuse?'Matching question':'This role only'}{saved?.value===value?' · Saved':saved?' · Changed':''}</span>
             {check.origins?.[i]&&!check.restored?.[i]&&<span className={q.source}>Suggested · {check.origins[i]}</span>}
           </div>}
           <ReviewAI key={check.digest} {...{readPosting,job,value,disabled}} q={f} profile={forms.profile} onUse={text=>change(i,text)}/>
