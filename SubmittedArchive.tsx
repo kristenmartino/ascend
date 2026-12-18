@@ -2,6 +2,9 @@ import {useMemo,useState} from 'react'
 import {archiveRows,findSubmissions} from './archive.mjs'
 import {orderRows} from './table-order.mjs'
 import s from './CareerHub.module.css'
+// Keep the reader and reducer out of builds unless manual checks are enabled.
+const manual=process.env.NEXT_PUBLIC_ASCEND_WORKDAY_MANUAL==='1'
+  ? require('./workday/ManualPanel') : null
 
 const fields={Company:x=>x.company,Role:x=>x.title,Applied:x=>x.applied,Source:x=>x.source,Answers:x=>x.availability}
 function Match({row,query}:any){
@@ -18,6 +21,7 @@ function Copy({label,text}:any){
 }
 function Submission({row:r,hub,ui,close,open}:any){
   const {Modal,dateLabel,err}=ui
+  const model=manual?.manualModel(hub,r)
   const [text,set]=useState(''),[error,warn]=useState('')
   async function save(){
     try{
@@ -32,6 +36,7 @@ function Submission({row:r,hub,ui,close,open}:any){
       {r.ref&&<p>{r.ref}</p>}
       {r.receipt&&<p>{r.receipt.email} · {new Date(r.receipt.finishedAt).toLocaleString()}</p>}
     </div>
+    {model&&<manual.ManualPanel key={JSON.stringify([hub.owner,model.key])} hub={hub} row={r} model={model}/>}
     <Copy label="Submitted questions and answers" text={r.answers}/>
     <Copy label="Recovered responses" text={r.source==='LinkedIn'?r.recorded.split(' | ').join('\n\n'):r.recorded}/>
     <Copy label="Answers you recorded" text={r.reported}/>
@@ -76,7 +81,7 @@ export default function SubmittedArchive({hub,go,open,upload,ui}:any){
       <Paged key={JSON.stringify([q,filter,source])} rows={matches} headers={Object.keys(fields)} order={order} change={change}
         render={r=><tr key={r.key}>
           <td><button className={s.link} onClick={()=>select(r.key)}>{r.company}</button></td>
-          <td>{r.title}{r.linkConflict&&<small className={s.warn}>Review matching ID</small>}<Match row={r} query={q}/></td><td>{dateLabel(r.applied)}</td><td>{r.source}</td>
+          <td>{r.title}{r.linkConflict&&<small className={s.warn}>Review matching ID</small>}{manual&&<manual.WorkdayLine model={manual.manualModel(hub,r)}/>}<Match row={r} query={q}/></td><td>{dateLabel(r.applied)}</td><td>{r.source}</td>
           <td>{r.hasAnswers?<span className={s.badge}>{r.availability}</span>:r.availability}</td>
         </tr>}/>
     </section>

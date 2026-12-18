@@ -1,7 +1,50 @@
-# Offline Workday tracking fixtures
+# Manual Workday tracking
 
-Run `node --test workday/*.test.mjs` with Node 24. The reducer and fixture adapter use fictional observations. This directory has no runtime connection to the dashboard, accounts, mailbox, employer sites or persistent storage.
+Phase 1 supports a user-initiated check in **Applications → Submitted archive**. It is off by default. Setting `NEXT_PUBLIC_ASCEND_WORKDAY_MANUAL=1` at build time includes the panel and optional reader download. An unset flag or `0` excludes both. A disabled build does not erase private history. No database migration or production setting change is part of this branch.
 
-Keep each member, employer and filing mailbox separate. A sign-in observation establishes only the matching account. A mixed dashboard can update matching roles only. Do not infer that two mailboxes share a login. Preserve ambiguous observations for human review without acknowledging them. Legacy IDs that were already evicted cannot be recovered.
+## Checking an application
 
-The version 1 snapshots exercise migration in memory. No deployment migrates user data. Durable atomic storage, concurrent updates, retention and a separate activation decision remain open. Navigation hints must stay transient.
+1. Sign in to Ascend and open a submitted role with unambiguous evidence. Choose **Connect Workday**. Check the receipt, original filing email, employer and exact job requisition. An application reference identifies a link and cannot substitute for a requisition.
+2. Paste the original Candidate Home link when available. **Open Candidate Home** opens a separate tab. Sign in and handle any verification yourself. An expired link can be replaced using **Use confirmation link**, or open the generic Candidate Home link and check the active and inactive lists. Opening a portal does not establish a match.
+3. Choose **Check status**. Copy the visible employer name and signed-in address on separate lines, then the My Applications heading and a tab-separated table including requisition and status columns. Include a visible tasks table with requisition, task and optional due date, or a visible “No tasks” line. Omit links and credentials. Alternatively paste the optional reader's result.
+4. **Review status** shows the proposed change. **Save check** changes only this private record. Confirm the actual task list in Workday before acting on an item. Missing or conflicting rows retain the last result and can be saved as needing refresh. An omitted task list preserves earlier items as unverified. **Sign-in expired** marks a previous result for refresh. A previous check never establishes current portal access.
+
+Example using fictional data and tab-separated headings
+
+```text
+Fictional
+applicant@example.test
+My Applications
+Requisition ID	Application Status
+R123	In Review
+Requisition ID	Task	Due Date
+R123	Complete assessment	2026-12-23
+```
+
+## Optional Chrome reader
+
+Download the ZIP inside **Check status**, unpack it, open `chrome://extensions`, enable developer mode and select **Load unpacked** with that folder. On a loaded Candidate Home tab with your signed-in address visible, open the extension, enter the exact requisition and choose **Read visible rows**. Review the result before copying it. Paste it within 15 minutes and clear the clipboard afterward. The copy includes the filing address. Remove the unpacked extension when finished.
+
+The reader uses Chrome's [activeTab permission](https://developer.chrome.com/docs/extensions/develop/concepts/activeTab) and scripting on a user gesture. It has no background process, persistent site grant, storage, form interaction or network client. It reads a visible English table or ARIA grid in the top document. Only supported HTTPS tenant.wdN.myworkdayjobs.com site paths ending in userHome are accepted. It cannot read hidden rows or other tabs. If a portal uses a different layout, use the visible text option when the required information is available. Check unsupported or ambiguous cases directly in Workday.
+
+## Evidence and privacy
+
+Treat both paths as applicant-reviewed snapshots. A pasted result is not authenticated employer evidence. An archived posting pins the tenant and site. Without an archived Workday URL, setup requires the exact tenant slug to match the employer name after normalization and explicit receipt confirmation. Unsupported links stop for review.
+
+The existing owner-scoped career_records store writes one versioned v:workday1: record per archive key. The record includes the filing mailbox, employer, role, date, generic site components, requisition, any opaque application ID, last status and check time, up to 30 observed tasks and up to 100 status changes. A full history stops further additions. The panel discards raw input and full links. It does not write credentials, session data, private query strings, raw pages, submission receipts, stage, shared pipeline or counts. A stale revision requires refresh. No polling, inbox access, receipt sync, account creation, application submission, task completion or scheduling is wired.
+
+The reducer checks the selected application in isolation. Other roles on the account are never considered missing. The fictional fixture adapter, legacy snapshots and [SQLite experiment](STORAGE.md) remain separate from the app. No production migrations run.
+
+## Verification
+
+Use Node 24, Chrome for Testing and an isolated checkout with no production configuration. Set ASCEND_TEST_CHROME to the Chrome for Testing executable.
+
+```sh
+npm ci
+npm test
+node --test workday/*.test.mjs
+NEXT_PUBLIC_SUPABASE_URL=https://ascend-test.invalid NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=fixture NEXT_PUBLIC_ASCEND_WORKDAY_MANUAL=1 npm run build
+node --test workday/manual-browser.mjs
+```
+
+The post-build test uses an isolated temporary browser profile, the unpacked build artifact and intercepted fictional requests. It requires a Chrome for Testing version supporting Puppeteer extension actions. Set ASCEND_WORKDAY_SHOTS to an output directory for desktop and mobile captures. Rerun the build without the manual flag to check the disabled state.

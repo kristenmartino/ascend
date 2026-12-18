@@ -1,0 +1,38 @@
+.panel {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:12px;
+  border-block:1px solid var(--line);
+  padding:16px 0;
+  overflow-wrap:anywhere;
+}
+.panel .heading,.start,.utilities,.tasks li {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px 14px;
+}
+.heading,.tasks li {justify-content:space-between}
+.start p {flex:1 1 230px}
+.panel h3,.tracked,.panel [role=status] {color:var(--pine)}
+.panel p {font-size:13.5px}
+.panel input:read-only:not([type=checkbox]) {background:var(--bg);color:var(--muted)}
+.panel .confirm {display:flex;align-items:flex-start;gap:5px;cursor:pointer}
+.panel .confirm input {flex:none;width:17px;height:17px;margin-top:2px}
+.result {display:grid;gap:4px;border-left:3px solid var(--accent);padding:2px 0 2px 12px}
+.result:has(.status:not(:first-child)) {border-color:var(--amber)}
+.panel .status {font-size:18px;line-height:1.3;letter-spacing:-.02em}
+.panel .tasks {padding:0;margin:3px 0 0;list-style:none;font-size:13.5px}
+.tasks li {padding:7px 0 3px;border-top:1px solid var(--line)}
+.tasks li+li {margin-top:5px}
+.utilities button,.panel a {padding:4px 0}
+.details summary {cursor:pointer;color:var(--accent);font-size:13.5px;font-weight:610;padding:5px 0}
+.instructions {margin:-6px 0 0;padding-left:20px;color:var(--muted);font-size:13.5px}
+.instructions li+li {margin-top:4px}
+.details pre {white-space:pre;overflow-x:auto;tab-size:4;background:var(--soft);padding:9px;border-radius:6px;font-size:12px}
+.details ol {max-height:180px;overflow:auto}
+@media(max-width:600px) {
+  .start p {flex-basis:100%}
+  .utilities button,.panel a,.details summary {padding:8px 0}
+  .panel .status {font-size:17px}
+}

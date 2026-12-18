@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Ascend Workday Reader</title>
+<style>
+body{font:14px/1.45 system-ui;color:#173a39;margin:18px;width:320px}
+h1{font-size:18px}input,button,textarea{display:block;box-sizing:border-box;font:inherit;width:100%;padding:8px;margin-top:6px;border:1px solid #9ab2af;border-radius:5px}
+button{cursor:pointer;background:#155c51;color:white;margin:12px 0}
+textarea{font:12px/1.5 monospace}
+</style>
+<h1>Check one application</h1>
+<p>Show your account email, My Applications and tasks in Candidate Home. Only visible rows are read. Check other tabs or pages separately.</p>
+<label>Exact requisition ID<input id="req" autocomplete="off" maxlength="80"></label>
+<button id="read">Read visible rows</button>
+<p role="status" id="notice"></p>
+<div id="review" hidden>
+<label>Review the account and result<textarea readonly rows="7" id="output"></textarea></label>
+<button id="copy">Copy for Ascend</button>
+<p>Paste into Check status in your submitted archive. This copy includes your email. Clear your clipboard after use.</p>
+</div>
+<script type="module" src="popup.mjs"></script>
+</html>

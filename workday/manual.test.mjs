@@ -1,0 +1,216 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {archiveRows} from '../archive.mjs'
+import {joinCareer} from '../career.mjs'
+import {records} from '../career-store.mjs'
+import {submissionHold,submissionsPaused} from '../submission-pause.mjs'
+import {manualModel,connectManual,checkManual,refreshManual,verifiedLink} from './manual.mjs'
+import {portal,readRows} from './reader/parse.mjs'
+
+const base='https://fictional.wd5.myworkdayjobs.com'
+const home=base+'/Careers/userHome'
+const link=home+'?Job_Application_ID=APP001&sig=private-copy'
+const email='ava@example.test'
+const start='2026-12-18T10:00:00.000Z'
+const later='2026-12-18T10:15:00.000Z'
+const setup={email,requisition:'R123',link,confirmed:true}
+const page='Fictional\n'+email+'\nMy Applications\nRequisition ID\tApplication Status\nR123\tIn Review'
+const tasks='\nRequisition ID\tTask\tDue Date\nR123\tComplete assessment\t12/25/2026'
+const check=(hub,row,text=page,time=start)=>checkManual(hub,row,{text,confirmed:true},time)
+const role={company:'Fictional',title:'Analyst',ref:'APP001',applied:'2026-12-10',source:'RocketJob',
+  portal:'Submitted',url:base+'/en-US/Careers/job/Boston/A_R123',outcome:'Not assessed'}
+const entry={key:'h:attempt1',data:role,rev:1}
+function context(saved=[],rows=[entry],jobs=[],owner='member-a') {
+  const hub={...joinCareer([...rows,...saved],jobs,{},'2026-12-18'),manualWorkday:true,ready:true,owner}
+  return [hub,archiveRows(hub)[0]]
+}
+function connected() {
+  const [hub,row]=context()
+  return {...connectManual(hub,row,setup).change,rev:1}
+}
+const savedCheck=()=>({...check(...context([connected()]),page+tasks).change,rev:2})
+
+test('manual controls are off without an explicit build flag and a signed-in owner',()=>{
+  const [hub,row]=context()
+  for (const blocked of [{ready:false},{manualWorkday:false},{owner:''},{owner:'preview'}]) {
+    assert.equal(manualModel({...hub,...blocked},row),null)
+    assert.throws(()=>connectManual({...hub,...blocked},row,setup))
+  }
+  assert.equal(manualModel(hub,{...row,linkConflict:true}),null)
+  assert.equal(manualModel(hub,{...row,applied:''}),null)
+  assert.throws(()=>connectManual(hub,row,{...setup,confirmed:false}))
+  const [unverified,x]=context([],[{...entry,data:{...role,portal:'Unverified'}}])
+  assert.equal(manualModel(unverified,x),null)
+  assert.equal(submissionHold,true)
+  for(const member of ['one','two'])assert.equal(submissionsPaused({member,automatedSubmissionsPaused:false}),true)
+})
+test('an original confirmed version locks its email and requisition independently from a newer draft',()=>{
+  const job={id:'A1',...role,appliedOn:role.applied,submittedAt:start,status:'Applied',versions:[
+    {submittedAt:start,reqId:'R123',dispatch:{state:'confirmed',email}}, {reqId:'R987'}]}
+  const [hub,row]=context([],[],[job])
+  const model=manualModel(hub,row)
+  assert.equal(model.email,email)
+  assert.equal(model.requisition,'R123')
+  for(const override of [{email:'other@example.test'},{requisition:'R999'}])
+    assert.throws(()=>connectManual(hub,row,{...setup,...override}))
+  assert.ok(connectManual(hub,row,setup).change)
+  assert.equal(manualModel(...context([],[],[{...job,dispatch:{state:'uncertain'}}])),null)
+})
+test('the confirmation link is transient and the private record contains neither URLs nor the application query',()=>{
+  const [hub,row]=context()
+  const {url,change}=connectManual(hub,row,setup)
+  assert.equal(url,link)
+  assert.equal(change.key,'v:workday1:h:attempt1')
+  assert.equal(change.rev,0)
+  assert.doesNotMatch(JSON.stringify(change),/https?:|private-copy|Job_Application_ID|sig=/)
+  assert.equal(manualModel(...context([connected()])).home,home)
+  assert.equal(manualModel(hub,row).requisition,'')
+  assert.equal(verifiedLink(home,link),link)
+  assert.equal(change.data.applicationRef,'APP001')
+  assert.throws(()=>verifiedLink(home,link.replace('APP001','APP002'),change.data.applicationRef))
+  assert.equal(verifiedLink(home,link.replace('private-copy','new'),change.data.applicationRef),link.replace('private-copy','new'))
+  assert.equal(change.data.checkedAt,'')
+  assert.equal(change.data.status,'')
+  assert.throws(()=>connectManual(hub,row,{...setup,requisition:'APP001'}))
+})
+test('a different tenant, site, unverified host, redirected destination or invalid account cannot be opened',()=>{
+  const [hub,row]=context()
+  for (const bad of [link.replace('fictional','other'),link.replace('/Careers/','/Other/'),link.replace('https:','http:'),
+    link.replace('.com/','.com.example/'),link.replace('fictional','a@fictional'),link+'&Job_Application_ID=other',
+    link+'&redirect=https://other.example',link.replace('/userHome','/job/123'),link+'#next',link.replace('wd5','wd6')]){
+    assert.throws(()=>connectManual(hub,row,{...setup,link:bad}))
+    assert.throws(()=>verifiedLink(home,bad))
+  }
+  for (const bad of ['a@b','x@example.test,other@example.test','https://x@y.test'])
+    assert.throws(()=>connectManual(hub,row,{...setup,email:bad}))
+  const missing=context([],[{...entry,data:{...role,url:''}}])
+  assert.ok(connectManual(...missing,setup).change)
+  assert.throws(()=>connectManual(...missing,{...setup,link:link.replace('fictional','other')}))
+})
+test('a second employer with a different portal, same requisition and different status columns is isolated',()=>{
+  const second={key:'h:attempt2',rev:1,data:{...role,company:'North',url:'https://north.wd1.myworkdayjobs.com/External/job/X'}}
+  const records=[entry,second], [hub]=context([connected()],records)
+  const row=archiveRows(hub).find(x=>x.key===second.key)
+  const {change}=connectManual(hub,row,{...setup,link:'https://north.wd1.myworkdayjobs.com/en-US/External/userHome'})
+  const [both]=context([connected(),{...change,rev:1}],records)
+  const other=archiveRows(both).find(x=>x.key===second.key)
+  const result=check(both,other,'North\n'+email+'\nMy Applications\nInactive\nStatus\tJob Requisition ID\nClosed\tR123')
+  assert.equal(result.preview.status,'Closed')
+  assert.throws(()=>check(both,other,page))
+  assert.equal(both.get(connected().key).status,'')
+})
+test('exact match, one history change per label, task deduplication and no update to submitted evidence',()=>{
+  const before=structuredClone(entry)
+  const [hub,row]=context([connected()])
+  const result=check(hub,row,page+tasks+tasks)
+  assert.equal(result.change.rev,1)
+  assert.equal(result.preview.status,'In Review')
+  assert.deepEqual(result.preview.tasks,[{kind:'Assessment',title:'Complete assessment',due:'2026-12-25'}])
+  assert.equal(result.preview.history.length,1)
+  assert.equal(hub.get(result.change.key).status,'')
+  const again=check(...context([savedCheck()]),page+tasks,later)
+  assert.equal(again.preview.history.length,1)
+  assert.equal(again.preview.checkedAt,later)
+  const updated=check(...context([savedCheck()]),page.replace('In Review','Pending employer review')+'\nNo tasks',later)
+  assert.equal(updated.preview.history.length,2)
+  assert.deepEqual(updated.preview.tasks,[])
+  assert.deepEqual(entry,before)
+  assert.equal(archiveRows(hub).length,1)
+  assert.deepEqual(archiveRows(hub)[0],row)
+})
+test('an empty, ambiguous or same-title dashboard preserves the last result and marks it for review',()=>{
+  const [hub,row]=context([savedCheck()])
+  for(const text of [page.replace('R123','R1234'),page+'\nR123\tClosed',page+'\nR123\tIn Review',page.split('\n').slice(0,4).join('\n')]){
+    const result=check(hub,row,text,later)
+    assert.equal(result.preview.status,'In Review')
+    assert.equal(result.preview.checkedAt,start)
+    assert.ok(result.preview.needsRefresh)
+    assert.equal(result.preview.tasks.length,1)
+  }
+  const expired=refreshManual(hub,row)
+  assert.equal(expired.data.needsRefresh,true)
+  assert.equal(expired.data.checkedAt,start)
+  assert.equal(expired.data.status,'In Review')
+  const missingTasks=check(hub,row,page,later).preview
+  assert.equal(missingTasks.tasksVerified,false)
+  assert.equal(missingTasks.tasks.length,1)
+})
+test('mixed identities, raw links, misleading headings and missing confirmation stop before a change',()=>{
+  const [hub,row]=context([connected()])
+  for(const raw of [page.replace(email,'other@example.test'),page+'\nother@example.test',page.replace('Fictional','Other'),
+    page.replace('Requisition ID','Application ID'),page.replace('In Review',link),page+tasks.replace('assessment','password'),
+    page+tasks.replace('12/25/2026','02/31/2026'),page.replace('My Applications','Sign In')]){
+    assert.throws(()=>check(hub,row,raw))
+  }
+  assert.throws(()=>checkManual(hub,row,{text:page,confirmed:false}))
+})
+test('stale, wrong-role, wrong-portal or malformed reader data never becomes a new observation',()=>{
+  const packet={format:'ascend-workday-1',...portal(home),email,requisition:'R123',at:start,
+    statuses:['Interview'],tasksVerified:true,tasks:[{title:'Schedule interview',due:''}]}
+  const [hub,row]=context([connected()])
+  const result=check(hub,row,JSON.stringify(packet))
+  assert.equal(result.preview.tasks[0].kind,'Interview')
+  assert.doesNotMatch(JSON.stringify(result.change),/https?:/)
+  for(const bad of [{host:'unrelated'},{site:'Other'},{email:'other@example.test'},{requisition:'R124'},
+    {statuses:[link]},{tasks:[{title:'Secret '+link,due:''}]},{at:later},{at:'2020-01-01T00:00:00.000Z'}]){
+    assert.throws(()=>check(hub,row,JSON.stringify({...packet,...bad})))
+  }
+  assert.throws(()=>check(...context([savedCheck()]),JSON.stringify(packet),later))
+})
+test('invalid prior records and owner mismatches fail closed without rewriting a private save',()=>{
+  const saved=savedCheck()
+  for (const override of [{owner:'other-member'},{title:'Changed'},{site:'Other'},{host:'bad.test'},
+    {tasks:[{title:link,due:''}]},{history:[]},{checkedAt:'invalid'},{locale:'../../'}]) {
+    const args=context([{...saved,data:{...saved.data,...override}}])
+    assert.ok(manualModel(...args).error)
+    assert.throws(()=>check(...args,page,later))
+  }
+})
+test('owner-scoped insert, stale revision and wrong owner responses use the existing private store',async()=>{
+  const cfg={base:'https://ascend-test.invalid',key:'fixture'},auth={user:{id:'member-a'},access_token:'fixture'}
+  const initial=connected()
+  const result=await records(cfg,auth,[{...initial,rev:0}],async(url,opts)=>{
+    assert.equal(opts.method,'POST')
+    assert.equal(new URL(url).pathname,'/rest/v1/career_records')
+    const [written]=JSON.parse(opts.body)
+    assert.deepEqual(Object.keys(written).sort(),['payload','record_key'])
+    assert.doesNotMatch(opts.body,/PRIVATE|Job_Application_ID|https:/)
+    return {ok:true,json:async()=>[{...written,owner_id:'member-a',revision:1}]}
+  })
+  assert.deepEqual(result,[initial])
+  const update=check(...context(result)).change
+  await assert.rejects(records(cfg,auth,[update],async(url,opts)=>{
+    assert.equal(opts.method,'PATCH')
+    const params=new URL(url).searchParams
+    assert.equal(params.get('owner_id'),'eq.member-a')
+    assert.equal(params.get('revision'),'eq.1')
+    return {ok:true,json:async()=>[]}
+  }),/Another tab/)
+  await assert.rejects(records(cfg,auth,[update],async()=>({ok:true,json:async()=>[
+    {record_key:update.key,owner_id:'member-b',revision:2,payload:JSON.stringify(update.data)}]})),/verify/)
+})
+test('optional helper is click-only with no host grants, background worker or portal actions',()=>{
+  const read=file=>readFileSync(new URL('./reader/'+file,import.meta.url),'utf8')
+  const manifest=JSON.parse(read('manifest.json'))
+  assert.deepEqual(manifest.permissions,['activeTab','scripting'])
+  for(const name of ['host_permissions','background','content_scripts']) assert.equal(manifest[name],undefined)
+  assert.doesNotMatch(read('visible.mjs')+read('parse.mjs')+read('popup.mjs'),/fetch\(|XMLHttpRequest|localStorage|sessionStorage|document\.cookie|\.click\(|\.submit\(/)
+  assert.equal(readRows(page+tasks,'R456').tasks.length,0)
+})
+
+test('an owner change cannot redirect a pending save to the next signed-in account',async()=>{
+  let requests=0
+  await assert.rejects(records({base:'https://ascend-test.invalid',key:'mock'},
+    {access_token:'fixture',user:{id:'member-b'}},[connected()],async()=>{requests++}),/Refresh/)
+  assert.equal(requests,0)
+})
+
+test('a hidden, stale or untrusted task cannot become an outstanding item',()=>{
+  const input=page+'\nJob Requisition ID\tTask Title\tStatus\tDue Date\nR123\tReview offer\tCompleted\t2026-12-19\nR456\tSchedule interview\tOpen\t2026-12-18'
+  assert.deepEqual(readRows(input,'R123').tasks,[])
+  const packet={format:'ascend-workday-1',...portal(home),email,requisition:'R123',at:start,
+    statuses:['Interview'],tasksVerified:true,tasks:Array(2).fill({title:'Schedule interview',due:''})}
+  assert.throws(()=>check(...context([connected()]),JSON.stringify(packet)))
+  assert.throws(()=>verifiedLink(home,link+'&job_application_id=other'))
+})

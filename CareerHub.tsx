@@ -54,7 +54,7 @@ export function useCareer(access,owner,data,day,planAccess){
     }
   }
   const meta=hub.get('v:linkedin'),next=nextRefresh(meta?.date)
-  return {...hub,rows,ready,failure,refresh:()=>reload(v=>v+1),saving,save,patch,meta,next,planAccess}
+  return {...hub,owner,manualWorkday:process.env.NEXT_PUBLIC_ASCEND_WORKDAY_MANUAL==='1',rows,ready,failure,refresh:()=>reload(v=>v+1),saving,save,patch,meta,next,planAccess}
 }
 
 function Modal({title,close,busy,children}:any){
