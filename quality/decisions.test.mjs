@@ -129,3 +129,16 @@ test('a short outcome field preserves the actor, threshold and final audit or wi
  assert.equal((await run(compact.length-1)).draft,null)
  assert.equal((await run(90,'incomplete')).draft,null)
 })
+
+test('the scope of a restriction is never removed to fit an outcome field',async()=>{
+ const scoped=row('sharing','Coordinated billing fixes that prevented invoice sharing across teams. The program reduced invoice errors by at least 12%.')
+ const ctx=prepare({profile:{...profile,items:[...profile.items,scoped]},job:pay,allowedIds:[scoped.id,'noise'],
+   questions:[{label:'Describe a billing problem you coordinated across teams. What was the measurable outcome?',limit:scoped.text.length}]})
+ assert.equal(ctx.strategy.questions[0].ids[0],scoped.id)
+ const r=await localWorkshop(ctx,async({format})=>{
+   if(format.properties.feedback)return {feedback:'Keep the scope.'}
+   if(format.properties.reason)return {factual:'grounded',coverage:'complete',reason:'Review scope.',id:scoped.id,quote:'Coordinated billing fixes'}
+   return {opening:'I would check the invoice against the payment.',closing:format.properties.closing.enum[0]}
+ })
+ assert.equal(r.draft,null)
+})

@@ -76,8 +76,11 @@ export async function localWorkshop(ctx,generate,signal,status=(_message)=>{}){
     if(original.length<=limit)return original
     // Only shorten framing. Do not trim result sentences, actors, figures
     // or their qualifiers. An unfit answer still goes to the length veto.
+    // Only a simple coordination sentence can omit this modifier.
+    // Elsewhere it may limit a result, e.g. blocking sharing across teams.
     const concise=original.replace(/\bin order to\b/g,'to')
-    for(const candidate of [concise,concise.replace(/^I coordinated ([a-z -]+) across teams(?=\.)/,'I coordinated $1')]){
+    const direct=/^I coordinated ((?:billing |software |data )?(?:fixes|reviews|updates|testing)) across teams\.(?= |$)/
+    for(const candidate of [concise,concise.replace(direct,'I coordinated $1.')]){
       if(candidate.length<=limit&&!checkPassage(ctx,candidate,[source.id]).issues.length)return candidate
     }
     return original
