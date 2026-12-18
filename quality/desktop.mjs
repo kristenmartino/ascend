@@ -1,4 +1,4 @@
-import {finishDraft} from './finish.mjs'
+import {discoveryAnswer,finishDraft} from './finish.mjs'
 import {coordinateProof,coverageNote} from './editorial.mjs'
 import {decisionScenario} from './decisions.mjs'
 import {restoreSource} from './restore.mjs'
@@ -164,6 +164,11 @@ export async function workshop(ctx,{write,critique,revise,correct,audit,signal})
   current()
   let result=reviewDraft(snapshot,revision)
   const restored=restoreSource(snapshot,revision,result,request.evidence)
+  const answer=discoveryAnswer(snapshot,first,revision,request.evidence,result)
+  if(answer){
+    revision.answers[0]=answer
+    restored.push('answer 1')
+  }
   if(restored.length){
     result=reviewDraft(snapshot,revision)
     if(result.repairs.some(r=>restored.includes(r.part)))return {...result,draft:null}
