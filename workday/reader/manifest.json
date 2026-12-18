@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Ascend Workday Reader",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "Review one visible Candidate Home requisition. Copy the result to your private Ascend archive.",
   "permissions": ["activeTab", "scripting"],
   "action": {"default_popup": "popup.html", "default_title":"Read a visible Workday application"}

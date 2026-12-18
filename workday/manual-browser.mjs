@@ -35,12 +35,15 @@ const screen=async(page,name)=>{
   }
 }
 
-async function reader(browser,html) {
+async function reader(browser,html,shared=false) {
+  const readerHost=shared?'wd5.myworkdaysite.com':host
+  const readerSite=shared?'recruiting/fictional/External':site
+  const address=shared?'https://'+readerHost+'/en-US/'+readerSite+'/userHome':specific
   const p=await browser.newPage()
   await p.setRequestInterception(true)
-  p.on('request',req=>req.url()===specific ? req.respond({status:200,contentType:'text/html',body:html}) : req.abort())
-  await p.goto(specific)
-  const read=()=>p.evaluate(readVisible,host,site,'R123')
+  p.on('request',req=>req.url()===address ? req.respond({status:200,contentType:'text/html',body:html}) : req.abort())
+  await p.goto(address)
+  const read=()=>p.evaluate(readVisible,readerHost,readerSite,'R123')
   assert.doesNotMatch((await read()).table,/R456|Closed|PRIVATE/)
   await p.evaluate(()=>document.body.setAttribute('aria-busy','true'))
   assert.equal(await read(),null)
@@ -77,6 +80,10 @@ test('the packaged reader and submitted archive save only a reviewed private sta
     assert.deepEqual(cigna.statuses,['Application Received'])
     assert.equal(cigna.tasksVerified,true)
     assert.deepEqual(cigna.tasks,[])
+    const shared=JSON.parse(await reader(browser,portalHtml,true))
+    assert.equal(shared.host,'wd5.myworkdaysite.com')
+    assert.equal(shared.site,'recruiting/fictional/External')
+    assert.deepEqual(shared.statuses,['In Review'])
     const packet=await reader(browser,portalHtml)
     assert.equal(JSON.parse(packet).tasks.length,1)
     const p=await browser.newPage()

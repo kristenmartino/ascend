@@ -1,6 +1,7 @@
 // One private, revision-checked record per archived attempt. No server-side portal
 // access, scheduling, receipt reconciliation, stage changes or submission writes.
 import {applyObservation,createState,defineEmployerConfig,roleKeyOf} from './workday-tracking.mjs'
+import {listingSite,listedPortal} from './sites.mjs'
 import {mailbox,portal,readRows,requireCheck,safeLabel,taskRow,validReq,visibleAccount} from './reader/parse.mjs'
 
 const prefix = 'v:workday1:'
@@ -19,22 +20,31 @@ function cignaRequisition(row) {
   return /^https:\/\/jobs\.thecignagroup\.com\/us\/en\/job\/CIGNUS(\d{8})EXTERNALENUS\/[a-z0-9-]+\/?$/i.exec(row.url)?.[1] || ''
 }
 function confirmation(link) {
-  // Only the issuer's exact application login route is an alternative to userHome.
-  if (typeof link==='string' && /^https:\/\/cigna\.wd5\.myworkdayjobs\.com\/(?:en-US\/)?cignacareers\/login\?Job_Application_ID=[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(link)) {
-    return portal(link.replace('/login?', '/userHome?'))
+  // Login links are transient. Accept only an exact listed route and a single
+  // application ID, never a redirect or a destination supplied by another site.
+  if (typeof link==='string' && /\/login\?Job_Application_ID=[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(link)) {
+    const dest=portal(link.replace('/login?', '/userHome?'))
+    requireCheck(listedPortal(dest) && link===dest.home.replace(/userHome$/, 'login')+new URL(link).search,wrongSite)
+    return dest
   }
   return portal(link)
 }
+function requiresReference(row) {
+  const entry=listingSite(row)
+  return Boolean(cignaRequisition(row) || (entry && !entry.general))
+}
 function posting(row) {
   if (cignaRequisition(row)) return portal(cignaHome)
-  if (!row.url || !/myworkdayjobs\.com/i.test(row.url)) return null
+  const entry=listingSite(row)
+  if (entry) return portal('https://'+entry.site+'/userHome')
+  if (!row.url || !/myworkday(?:jobs|site)\.com/i.test(row.url)) return null
   return portal(row.url,true)
 }
 function verifyEmployer(row,site) {
   const known=posting(row)
   // With no archived Workday URL, only an exact employer slug plus the
   // applicant's explicit confirmation can establish a new portal.
-  requireCheck(known ? sameSite(known,site) : cleanName(row.company)===cleanName(site.host.split('.')[0]),wrongSite)
+  requireCheck(known ? sameSite(known,site) : site.host.endsWith('.myworkdayjobs.com') && cleanName(row.company)===cleanName(site.host.split('.')[0]),wrongSite)
 }
 export function verifiedLink(home,link,applicationRef=null) {
   requireCheck(sameSite(portal(home),confirmation(link)),wrongSite)
@@ -53,7 +63,7 @@ function loadRecord(data,hub,row,expected) {
   requireCheck(data?.version===1 && data.owner===hub.owner && data.company===row.company &&
     data.title===row.title && data.applied===row.applied && (data.applicationRef===null || validReq(data.applicationRef)) && mailbox(data.email) && validReq(data.requisition) &&
     (!expected.email || data.email===expected.email) && (!expected.requisition || data.requisition===expected.requisition),review)
-  if (cignaRequisition(row)) requireCheck(data.applicationRef && data.applicationRef!==data.requisition,review)
+  if (requiresReference(row)) requireCheck(data.applicationRef && data.applicationRef!==data.requisition,review)
   const site=portal('https://'+data.host+'/'+data.locale+data.site+'/userHome')
   requireCheck(sameSite(data,site) && data.locale===site.locale,review)
   verifyEmployer(row,site)
@@ -79,7 +89,7 @@ export function manualModel(hub,row) {
   const submitted=row.job?.versions?.find(v=>v.submittedAt)
   if (['running','uncertain'].includes(row.job?.dispatch?.state) ||
       !(row.receipt?.state==='confirmed' || row.job?.submittedAt ||
-      (history && /^(submitted|applied|application received|in review|under review|interview|offer|not selected|rejected)$/i.test(history.portal)))) return null
+      (history && /^(submitted|applied|application received|application · submitted|submitted; acknowledgment located|in review|under review|interview|offer|not selected|rejected)$/i.test(history.portal)))) return null
   const keys=[row.key,row.historyKey].filter(Boolean).map(k=>prefix+k)
   const saved=keys.filter(k=>hub.indexed.has(k))
   const key=saved[0]||keys[0]
@@ -87,13 +97,15 @@ export function manualModel(hub,row) {
   try {
     const email=fold(row.receipt?.email||'')
     const branded=cignaRequisition(row)
-    const requisition=(submitted?.reqId||row.job?.reqId||branded).trim()
+    const listed=listingSite(row)
+    const requisition=String(submitted?.reqId||row.job?.reqId||branded||(listed && history?.reqId)||'').trim()
+    if (listed && history?.reqId) requireCheck(String(history.reqId)===requisition,review)
     if (branded) requireCheck(requisition===branded && (!history?.reqId || String(history.reqId)===branded),review)
     const site=posting(row)
     if (!site && !saved.length && row.url && !/workday/i.test(row.source+' '+row.url)) return null
     requireCheck(saved.length<=1 && (!email||mailbox(email)) && (!requisition||validReq(requisition)),review)
     const record=saved.length ? loadRecord(hub.get(key),hub,row,{email,requisition}) : null
-    return {key,email,requisition,home:record?.home||(branded?'':site?.home||''),record,error:''}
+    return {key,email,requisition,home:record?.home||(requiresReference(row)?'':site?.home||''),record,error:''}
   } catch {
     return {key,error:review,record:null,home:'',email:'',requisition:''}
   }
@@ -123,7 +135,14 @@ export function connectManual(hub,row,{link,email,requisition,confirmed}) {
   requireCheck(validReq(requisition) && (!model.requisition || model.requisition===requisition) &&
     new URL(link).searchParams.get('Job_Application_ID')!==requisition,'Use the exact job requisition, separate from the application ID.')
   const applicationRef=new URL(link).searchParams.get('Job_Application_ID')
-  requireCheck(!cignaRequisition(row) || applicationRef,'Use the Cigna confirmation link with its application ID.')
+  requireCheck(!requiresReference(row) || applicationRef,'Use the original confirmation link with its application ID.')
+  for (const [key,other] of hub.indexed) {
+    if (!key.startsWith(prefix) || key===model.key) continue
+    const prior=other?.data
+    if (prior?.owner!==hub.owner || prior.email!==email || !sameSite(prior,site)) continue
+    requireCheck(!applicationRef || applicationRef!==prior.applicationRef,
+      'This application link is already connected to another record. Review the original submission.')
+  }
   const record={email,requisition,applicationRef,home:site.home,checkedAt:'',status:'',tasks:[],tasksVerified:false,history:[],needsRefresh:false}
   return {url:link,change:write(hub,row,model.key,record)}
 }

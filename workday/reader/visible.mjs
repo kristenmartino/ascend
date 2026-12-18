@@ -2,7 +2,9 @@
 // visible labels and table cells. No form values, HTML, links or page actions.
 export function readVisible(host,site,requisition) {
   const path=location.pathname.replace(/^\/[a-z]{2}-[A-Z]{2}\//,'/').replace(/\/$/,'')
-  if (location.origin!=='https://'+host || !/^[a-z0-9-]+\.wd\d+\.myworkdayjobs\.com$/.test(host) ||
+  const shared=/^wd\d{1,3}\.myworkdaysite\.com$/.test(host) &&
+    /^recruiting\/[a-z0-9-]+\/[a-z0-9_-]+$/i.test(site)
+  if (location.origin!=='https://'+host || (!shared && !/^[a-z0-9-]+\.wd\d+\.myworkdayjobs\.com$/.test(host)) ||
       path!=='/'+site+'/userHome') return null
   const visible=node=>node.getClientRects().length>0 && !node.closest('[hidden],[aria-hidden="true"]') &&
     node.checkVisibility({opacityProperty:true,visibilityProperty:true})

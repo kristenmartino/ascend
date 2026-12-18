@@ -10,12 +10,16 @@ export function portal(raw, posting = false) {
   requireCheck(typeof raw === 'string' && /^https:\/\//i.test(raw) && raw.length < 4096 && !/[\s\\#]|\/\.{1,2}\/|%2e/i.test(raw), error)
   let u
   try { u = new URL(raw) } catch { throw new Error(error) }
+  const shared = /^wd\d{1,3}\.myworkdaysite\.com$/.test(u.hostname)
   requireCheck(u.protocol === 'https:' && !u.username && !u.password && !u.port &&
-    /^[a-z0-9][a-z0-9-]{0,62}\.wd\d{1,3}\.myworkdayjobs\.com$/.test(u.hostname), error)
+    (shared || /^[a-z0-9][a-z0-9-]{0,62}\.wd\d{1,3}\.myworkdayjobs\.com$/.test(u.hostname)), error)
   const parts = u.pathname.split('/').slice(1)
   const locale = /^[a-z]{2}-[A-Z]{2}$/.test(parts[0]) ? parts.shift() + '/' : ''
-  const site = parts.shift()
-  requireCheck(/^[a-z0-9][a-z0-9_-]{0,99}$/i.test(site || '') && !['job','userhome','login','signin','apply'].includes(site.toLowerCase()), error)
+  const tenant = shared ? parts.splice(0,2) : []
+  if (shared) requireCheck(tenant[0]==='recruiting' && /^[a-z0-9][a-z0-9-]{0,62}$/.test(tenant[1]||''),error)
+  const name = parts.shift()
+  requireCheck(/^[a-z0-9][a-z0-9_-]{0,99}$/i.test(name || '') && !['job','userhome','login','signin','apply'].includes(name.toLowerCase()), error)
+  const site = [...tenant,name].join('/')
   if (!posting) {
     requireCheck(/^userHome\/?$/i.test(parts.join('/')), error)
     const refs = u.searchParams.getAll('Job_Application_ID')
