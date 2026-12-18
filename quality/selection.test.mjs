@@ -81,3 +81,38 @@ test('unresolved reviewer verdicts cannot surface a package, even with exact sou
    assert.match(result.flags.join(' '),/Insufficient evidence/)
  }
 })
+
+test('rollout writing uses the work setting, never converting scale to a completed outcome',()=>{
+ const ctx=plan('Implementation Manager','Help clinics configure appointment reminders.','Describe a migration project and its outcome.')
+ const r=renderPackage(ctx)
+ assert.match(r.coverLetter,/missed appointment reminder/)
+ assert.match(r.coverLetter,/status easier to find/)
+ assert.match(r.answers[0].review,/outcome separately/)
+ assert.doesNotMatch(r.answers[0].text,/completed|went live/)
+ assert.equal(r.resume.split('80 clients').length-1,1)
+ assert.deepEqual(r.summaryIds,[])
+ assert.equal(r.resumeSources.every(x=>r.resume.includes('• '+ctx.profile.items.find(i=>i.id===x.id).text)),true)
+ const other=renderPackage(plan('Implementation Manager','Support merchants with store configuration.','Describe a migration project.'))
+ assert.doesNotMatch(other.coverLetter,/appointment reminder/)
+})
+test('role scenarios need matching context and stay out of approved experience',()=>{
+ const owner=renderPackage(plan('Product Owner','Own the safety backlog for configurable workflows.','Describe backlog work.'))
+ assert.match(owner.coverLetter,/safety report/)
+ assert.doesNotMatch(owner.resume,/safety report/)
+ const reporting=renderPackage(plan('Reporting Analyst','Develop audience reports. Resolve CRM campaign discrepancies.','Describe a report you built and the business problem.'))
+ assert.match(reporting.answers[0].review,/decision/)
+ assert.match(reporting.coverLetter,/intentional exclusions/)
+ assert.doesNotMatch(reporting.resume,/CRM export/)
+})
+
+test('reporting letters connect an available validation example, respecting the selection',()=>{
+ const role=job('Data Analyst','Compare campaign audiences with CRM reports. Use SQL to reconcile files.')
+ const p=structuredClone(profile)
+ p.items.push(row('sqlcheck','Used SQL to validate account records.'))
+ const args={profile:p,job:role}
+ const r=renderPackage(prepare({...args,allowedIds:['visual','sqlcheck']}))
+ assert.deepEqual(r.letterIds,['visual','sqlcheck'])
+ assert.match(r.coverLetter,/I used SQL to validate/)
+ const without=renderPackage(prepare({...args,allowedIds:['visual','move']}))
+ assert.doesNotMatch(without.coverLetter,/SQL to validate/)
+})
