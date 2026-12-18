@@ -64,6 +64,9 @@ export default function Hosted({children,session,actor}:Props){
     if(!response.ok){
       const failure=await response.json().catch(()=>null)
       const ref=failure?.id
+      if(body.action==='dispatch'&&response.status===422&&ref===body.ticket.id&&failure.settled===true&&
+        Number.isSafeInteger(failure.charge)&&failure.charge>0&&failure.charge<=body.ticket.reserve)
+        throw Object.assign(Error('Draft withheld'),{metered:failure.charge,limited:failure.discard==='output-limit'})
       if(body.action==='dispatch'&&ref===body.ticket.id)
         throw Object.assign(Error('Check request'),{reference:ref})
       throw Error()
@@ -116,7 +119,9 @@ export default function Hosted({children,session,actor}:Props){
       notify(route.label+' · '+dollars(result.charge)+' counted against the shared limit.')
       return result.value
     }catch(e:any){
-      if(!signal.aborted&&e.reference)notify('Check request '+e.reference+' before trying again. Uncertain charges stay reserved.')
+      if(!signal.aborted&&e.metered)notify((e.limited?'The response reached its output limit. ':'The response was unusable. ')+
+        'No draft was saved. '+(e.metered/10000000).toFixed(7).replace(/0+$/,'').replace(/\.$/,'')+' USD counted against the shared limit.')
+      else if(!signal.aborted&&e.reference)notify('Check request '+e.reference+' before trying again. Uncertain charges stay reserved.')
       else if(!signal.aborted&&e.message!=='Cancelled')notify(sent?'Draft unavailable. Check usage before trying again. Uncertain charges stay reserved.':'Cannot reserve this request. Check permissions and budget.')
       throw e
     }finally{active.current=false}

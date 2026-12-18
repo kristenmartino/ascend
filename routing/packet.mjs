@@ -118,5 +118,8 @@ export function prepare(packet){
   check(bytes<=32000)
   const [a,b]=rates[route.model]
   const maxInput=bytes+1024
-  return {route,wire,maxTokens,maxInput,reserve:maxInput*a+maxTokens*b}
+  const spec={route,wire,maxTokens,maxInput,reserve:maxInput*a+maxTokens*b}
+  // Derived from the same validated input that is serialized into the quote.
+  if(task==='package'&&persona==='writer')spec.expectedAnswers=x.strategy.questions.length
+  return spec
 }

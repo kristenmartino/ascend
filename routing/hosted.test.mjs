@@ -223,3 +223,89 @@ test('one reserved failure produces only bounded diagnostics and no retry',async
     assert.deepEqual(r,{id:request.ticket.id,error:'Usage uncertain. Held for reconciliation. Do not retry.'})
   }
 })
+
+test('Astra package writer checks the meter separately and never releases discarded content',async t=>{
+  const ctx=workshop({profile:sampleProfile,job:sampleJobs[0],questions:[
+    {label:'Describe a project where you used SQL to check sales reports.',limit:250},
+    {label:'Describe an example of a report you wrote.',limit:250}]})
+  const packet=project({task:'package',persona:'writer'},JSON.stringify(writerPacket(ctx),(k,v)=>k==='url'?undefined:v))
+  const spec=prepare(packet)
+  assert.equal(spec.route.model,'gpt-6.3-astra')
+  const model=spec.route.model,marker='nonpublic-fixture'
+  const msg=text=>({...result.output[0],content:[{type:'output_text',text}]})
+  const draft={resume:'Fixture',coverLetter:'Fictional example.',answers:['Example one.','I would compare the records.'],
+    notes:{letterIds:['x'],answerIds:[['x'],[]],gaps:[]}}
+  const raw={...result,model,service_tier:'default',output:[{type:'reasoning'},msg(JSON.stringify(draft))]}
+  const limited={status:'incomplete',incomplete_details:{reason:'max_output_tokens'},
+    usage:{input_tokens:300,output_tokens:4096,total_tokens:4396,output_tokens_details:{reasoning_tokens:4096}},
+    output:[{type:'reasoning'}]}
+  for(const [label,change,status,reason] of [
+    ['valid',{},200],
+    ['snapshot',{model:model+'-2026-12-01'},200],
+    ['cap without text',limited,422,'output-limit'],
+    ['cap with partial draft',{...limited,output:[{...msg(marker),status:'incomplete'}]},422,'output-limit'],
+    ['malformed',{output:[msg(marker)]},422,'invalid-json'],
+    ...Object.entries({empty:{},resumeOnly:{resume:'fixture'},missingLetter:{...draft,coverLetter:' '},
+      oneAnswer:{...draft,answers:['One']},noNotes:{...draft,notes:null},
+      badSources:{...draft,notes:{...draft.notes,answerIds:[['x']]}},
+      blankAnswer:{...draft,answers:['One',' ']}}).map(([name,obj])=>
+        [name,{output:[msg(JSON.stringify(obj))]},422,'package-shape']),
+    ['list',{output:[msg('[]')]},422,'json-shape'],
+    ['empty text',{output:[msg(' ')]},422,'text-size'],
+    ['invalid model',{model:marker},502,'model'],
+    ['bad snapshot',{model:model+'-2026-02-31'},502,'model'],
+    ['wrong tier',{service_tier:'priority'},502,'tier'],
+    ['unknown stop',{...limited,incomplete_details:{reason:marker}},502,'completion'],
+    ['provider error',{...limited,error:{message:marker}},502,'completion'],
+    ['missing usage',{usage:null},502,'input-count'],
+    ['over input',{usage:{input_tokens:spec.maxInput+1,output_tokens:10,total_tokens:spec.maxInput+11}},502,'input-count'],
+    ['over output',{...limited,usage:{input_tokens:300,output_tokens:4097,total_tokens:4397}},502,'output-count'],
+    ['cap with inconsistent usage',{...limited,usage:{...limited.usage,total_tokens:4096}},502,'token-total'],
+    ['inflated reasoning',{...limited,usage:{...limited.usage,output_tokens_details:{reasoning_tokens:4097}}},502,'token-details'],
+    ['different limit',{...limited,max_output_tokens:8192},502,'output-bound'],
+    ['empty completed',{output:[]},502,'message'],
+    ['refusal',{output:[{...msg(marker),content:[{type:'refusal',refusal:marker}]}]},502,'content-type'],
+    ['extra tool',{...limited,output:[{type:'tool_call'}]},502,'message'],
+    ['multiple',{output:[msg('{}'),msg(marker)]},502,'message-count'],
+    ['lost settlement',{...limited},502]
+  ])await t.test(label,async()=>{
+    const {host,call}=fixture(),events=[],settles=[]
+    const response={...raw,...change}
+    const ledger=host.ledger
+    let sends=0
+    host.report=e=>events.push(e)
+    host.send=async()=>{sends++;return response}
+    host.ledger=async(...a)=>{
+      if(a[2]==='settle'){
+        settles.push(a.slice(3))
+        if(label==='lost settlement')throw Error(marker)
+      }
+      return ledger(...a)
+    }
+    const [,q]=await call({action:'quote',hash:digest(JSON.stringify([spec.route,spec.wire])),model,reserve:spec.reserve})
+    const request={ticket:q.ticket,packet,action:'dispatch',consent:'send-once'}
+    const [code,r]=await call(request)
+    assert.equal(code,status)
+    assert.equal(r.id,q.ticket.id)
+    if(events.length)assert.deepEqual(Object.keys(events[0]).sort(),['elapsedMs','model','reference','stage',...(reason?['reason']:[])].sort())
+    assert.equal(JSON.stringify([events,r]).includes(marker),false)
+    if(status===200)assert.deepEqual(JSON.parse(r.value),draft)
+    else{
+      assert.throws(()=>readUsage(spec,response))
+      assert.equal(events.length,1)
+      assert.equal(events[0].reason,reason)
+      assert.equal(events[0].stage,status===422?'discarded':label==='lost settlement'?'settlement':'validation')
+      assert.ok(!('value' in r))
+    }
+    if(status===502)assert.equal(r.settled,undefined)
+    else{
+      const charge=300*80+response.usage.output_tokens*400
+      assert.deepEqual(settles,[[q.ticket.id,charge,model]])
+      if(status===422)assert.deepEqual(r,{id:q.ticket.id,settled:true,discard:reason,charge})
+    }
+    assert.equal((await call(request))[0],409)
+    assert.equal((await call({action:'status'}))[0],status===502?409:200)
+    assert.equal(settles.length,Number(status!==502||label==='lost settlement'))
+    assert.equal(sends,1)
+  })
+})
