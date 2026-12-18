@@ -102,9 +102,9 @@ test('package writer, independent critic and revision dispatch separately, then 
   let audits=0,positive=true
   const device={availability:async()=>'available',create:async()=>({destroy:noop,prompt:async raw=>{
     audits++
-    const {passages}=JSON.parse(raw)
-    return JSON.stringify(passages.map(({part,sources})=>({part,supported:positive,complete:true,reason:'Checked source.',
-      citations:sources.map(({id,text})=>({id,quote:text}))})))
+    const {passages,reviewId}=JSON.parse(raw)
+    return JSON.stringify(passages.map(({part,records})=>({reviewId,part,supported:positive,complete:true,reason:'Checked source.',
+      references:Object.fromEntries(records.flatMap(r=>Object.keys(r.evidence).map(k=>[k,true])))})))
   }})}
   const {models,sent}=run(({persona},data)=>{
     if(persona==='critic'){assert.equal(data.draft.notes,undefined);return 'Check the audience.'}

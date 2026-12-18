@@ -89,6 +89,10 @@ function conflicts(e,line){
   const prior=tokens(e.text)
   const claim=tokens(line)
   if(prior===claim)return false
+  // A near-verbatim object can mask a change from testing to construction.
+  if(/^(?:i |we )?(?:checked|tested|verified|validated|reviewed|audited|inspected)\b/.test(prior)&&
+    /\b(?:i|we) (?:also |personally )?(?:built|created|developed|implemented|constructed)\b/.test(claim)&&
+    !/\b(?:built|created|developed|implemented|constructed|made|designed|wrote|coded|programmed|produced|authored)\b/.test(prior))return true
   if(expandedAuthority(prior,claim,source.slice(1)))return true
   if(attributionConflict(prior,source.slice(1),claim)||reversedTiming(prior,claim))return true
   if((claim.match(rank)||[]).some(term=>!prior.includes(term)))return true
