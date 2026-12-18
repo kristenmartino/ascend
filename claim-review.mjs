@@ -137,7 +137,7 @@ const actorName=text=>text.trim().replace(/^(?:the|our|my|a|an) /,'')
 const actorRole=/\b(?:team|manager|director|supervisor|lead|committee|panel|council|jury|trustee|curator|editor|auditor|treasurer|officer|dean|principal|chairperson|reviewer|analyst|colleague|partner|client|vendor|mentor|coordinator|staff|department|unit|division|bureau|office|technician|electrician|contractor|engineer|consultant|board|group|assistant|coworker)s?$/
 // Keep nested attribution ("a memo drafted by another group") even when
 // the sentence begins with a different action by the applicant.
-const passive=/\b(written|built|made|given|led|sent|held|chosen|taught|drawn|[a-z]{2,}ed) by (?:the |our |my )?([a-z]+(?: [a-z]+){0,3})(?= (?:using|with|for|on|in|at|from)\b|$)/g
+const passive=/\b(written|built|made|given|led|sent|held|chosen|taught|drawn|set|[a-z]{2,}ed) by (?:the |our |my )?([a-z]+(?: [a-z]+){0,3})(?= (?:using|with|for|on|in|at|from)\b|$)/g
 const activeVerb={written:'wrote',given:'gave',chosen:'chose',drawn:'drew'}
 // Separate the provider of an input from the person who used it to
 // produce something. Treat active and passive source clauses alike.
@@ -191,6 +191,19 @@ function attribution(text,employers){
       }
       // An embedded subject can own the work on the preceding object, as
       // in "used a procedure that the operations team designed".
+      // A relative pronoun can be omitted ("the report the analysts
+      // prepared"). Require a prior action, an object and a separate
+      // determiner before attributing the trailing verb to another actor.
+      const relativeSubject=phrase.match(/\b((?:the|our|my|an?) (?:(?!(?:the|our|my|an?)\b)[a-z-]+ ){0,2}[a-z-]+) ([a-z]+)$/)
+      if(relativeSubject&&pastAction.exec(relativeSubject[2])?.index===0){
+        const head=phrase.slice(0,relativeSubject.index).trim()
+        const main=pastAction.exec(head)
+        if(main&&head.slice(main.index+main[0].length).trim()&&
+          !/\b(?:by|to|with|for|at|from|that|which|of)$/.test(head)&&namedSubject(relativeSubject[1])){
+          actions.push({actor:actorName(relativeSubject[1]),employer,verb:relativeSubject[2],object:''})
+          phrase=head
+        }
+      }
       const embedded=phrase.match(/\b(?:that|which) ((?:[a-z]+ ){0,4}[a-z]+)$/)
       if(embedded){
         const nested=pastAction.exec(embedded[1])
@@ -286,12 +299,14 @@ const proposal=/\b(?:propos(?:ed|al|ing)|suggest(?:ed|ion)|recommend(?:ed|ation)
 const execution=/\b(?:installed|implemented|delivered|executed|launched|deployed|completed|rolled out|shipped|introduced|built|carried out)\b/i
 const observation=/\b(?:recorded|observed|tracked|documented|measured|monitored|reported|noted|witnessed|logged)\b/i
 const causation=/\b(?:caused|drove|achieved|brought about|led to|resulted in|contributed to|responsible for|enabled|produced|directly improved)\b/i
-const simulatedData=/\b(?:synthetic|invented|fabricated|artificially generated|computer[- ]simulated|mock|simulated|dummy|fictitious|test|sample) (?:[a-z-]+ ){0,2}(?:data|datasets?|records?|files?|lists?|addresses?|profiles?|observations?|readings?|times?|measurements?|timestamps?|orders?|accounts?|payments?|transactions?|entries|invoices?|tickets?)\b/i
-const liveData=/\b(?:live|actual|real|production) (?:[a-z-]+ ){0,2}(?:data|datasets?|records?|files?|lists?|addresses?|profiles?|observations?|readings?|times?|measurements?|timestamps?|orders?|accounts?|payments?|transactions?|entries|invoices?|tickets?)\b/i
+// Keep the input categories in sync when comparing sample and real records.
+const dataObject=/(?:[a-z-]+ ){0,2}(?:data|datasets?|records?|files?|lists?|addresses?|profiles?|observations?|readings?|times?|measurements?|timestamps?|orders?|accounts?|payments?|transactions?|entries|invoices?|tickets?|names?|(?:phone|telephone|mobile|contact|account|identification) numbers?|identifiers?|ids?)\b/
+const simulatedData=new RegExp(/\b(?:synthetic|invented|fabricated|artificially generated|computer[- ]simulated|mock|simulated|dummy|fictitious|test|sample) /.source+dataObject.source,'i')
+const liveData=new RegExp(/\b(?:live|actual|real|production) /.source+dataObject.source,'i')
 const jointWork=/\b(?:jointly|together|in (?:partnership|collaboration|tandem|cooperation) with|co[- ]?(?:author(?:s|ed|ing)?|wrote|created|designed|developed|led|produced|presented|founded)|collaborat(?:ed|ively)|(?:with|alongside) (?:a |an |my |our |the )?(?:[a-z]+ ){0,2}(?:colleagues?|coworkers?|teammates?|partners?|peers?|team)|(?:colleague|coworker|teammate|partner|team) and i)\b/i
 const soloWork=/\b(?:alone|solo|solely|(?:sole|only) (?:author|writer|creator|designer|contributor|developer|founder|presenter|composer|producer|artist)|independently|single[- ]handedly|by myself|on my own|without (?:help|assistance))\b/i
 // Limit the collaborator inference to creative activities with a person.
-const creativePartner=/\b(?:composed|wrote|arranged|produced|designed|developed|created|illustrated|recorded)\b[^.!?;]*\b(?:with|alongside) (?:a|an|the|our|my) (?:[a-z-]+ ){0,2}(?:guitarist|pianist|violinist|vocalist|instrumentalist|musician|composer|writer|author|designer|producer|illustrator|singer|artist|photographer|teacher|nutritionist|dietitian|scientist|journalist|specialist|instructor|educator|coach|consultant|engineer|editor)\b/i
+const creativePartner=/\b(?:composed|wrote|arranged|produced|designed|developed|created|illustrated|recorded)\b[^.!?;]*\b(?:with|alongside) (?:a|an|the|our|my) (?:[a-z-]+ ){0,2}(?:guitarist|pianist|violinist|vocalist|instrumentalist|musician|composer|writer|author|designer|producer|illustrator|singer|artist|photographer|teacher|tutor|lecturer|pharmacist|physician|nurse|nutritionist|dietitian|scientist|journalist|specialist|instructor|educator|coach|consultant|engineer|editor)\b/i
 const forecast=/\b(?:projected|estimated|forecast(?:ed|ing|s)?|predicted|anticipated|expected|projections?|estimates?)\b/i
 const realized=/\b(?:realized|realised|achieved|delivered|generated|secured|saved|actual|resulted in)\b/i
 const writtenOnly=/\b(?:(?:only|exclusively|solely) (?:in writing|(?:via|by|through) e-?mail)|(?:in writing|(?:via|by|through) e-?mail|written (?:responses|communication)) (?:only|exclusively|solely)|e-?mail[- ]only)\b/i
@@ -302,7 +317,7 @@ const attained=/\b(?:(?:hold|held|earned|obtained|received|awarded|gained) (?:[\
 // new group is not called customers. Look for a new coordinated recipient
 // directly after the restricted group, not a later action in the sentence.
 function expandedGroup(source,draft){
-  const text=normalize(source)
+  const text=normalize(source).replace(/\b(?:limited|restricted|confined) to\b/g,'only to')
   if(!/\b(?:only|solely|exclusively) (?:to|for|with|among)\b/.test(text)&&
     !/\b(?:briefed|addressed|trained|taught|informed|advised|notified|invited|contacted) (?:only|solely|exclusively)\b/.test(text))return false
   const restricted=text.match(/\b(?:only|solely|exclusively) (?:(?:to|with|among|for) )?(?:(?:our|the|my) )?((?:[a-z-]+ ){0,2}?(?:staff|team|board|committee|panel|faculty|crew|personnel|management|[a-z-]+s))(?= (?:on|about|during|at|for|in|with)\b|[,.!;?]|$)/)
@@ -469,7 +484,7 @@ function sameExclusiveAudience(source,draft){
 function deniedScope(phrase,source){
   const normalized=normalize(phrase)
     // Preserve the denied action and its object across finite and gerund forms.
-    .replace(/^(?:not|didn't|didn’t) (issue|approve|authorize|authorise|grant|sign|select|choose|assign|dispatch|deploy|impose|cast|set|enroll|schedule|discard|decide|clear|release|certify|review|validate|process|inspect|assess|execute|accept|reject) /,
+    .replace(/^(?:not|didn't|didn’t) (issue|approve|authorize|authorise|grant|sign|select|choose|assign|dispatch|deploy|impose|cast|set|enroll|schedule|discard|decide|clear|release|certify|review|validate|process|inspect|assess|execute|accept|reject|interview|sell|repair) /,
       (_,verb)=>'without '+(verb==='set'?'sett':verb.replace(/e$/,''))+'ing ')
     // In a denial, retain the object of the authority being disclaimed.
     // Do not equate requesting or receiving permission with granting it.
@@ -567,11 +582,11 @@ export function claimIssue(part,draft,job,profile){
   // Include physical instruments, software and coordinated additions.
   // Stop modifiers at conjunctions so a documented first tool cannot
   // conceal another one, and avoid idioms such as "at scale".
-  check('tool',/\b(?:with|using|used|via|through|on|in|and|plus|alongside)\s+(?:(?:a|an|the|our)\s+)?((?:(?!(?:and|or|with|using|in|on|plus|alongside)\b)(?:[a-z-]+|[23]d)\s+){0,3}?(?:(?<!large )(?<!small )(?<!global )scales?|readers?|printers?|laminators?|mou?lds?|(?:hand|manual|hydraulic|printing) press(?:es)?|sensors?|thermometers?|detectors?|monitoring stations?|cameras?|tablets?|apps?|(?:booking|tracking|scheduling|inventory|management|reporting|online|digital|electronic|captioning|transcription) systems?))\b/gi)
-  check('tool',/\b(?:with|using|used|via|through|on|and|plus|alongside)\s+(?:(?:a|an|the|our)\s+)?((?:[a-z-]+\s+){0,3}?(?:platforms?|software|tools?|databases?|dashboards?|suites?|engines?|portals?|gateways?|scanners?|consoles?|(?:internal |proprietary |point[- ]of[- ]sale )systems?))\b/gi)
+  check('tool',/\b(?:with|using|used|via|through|on|in|and|plus|alongside)\s+(?:(?:a|an|the|our)\s+)?((?:(?!(?:and|or|with|using|in|on|plus|alongside)\b)(?:[a-z-]+|[23]d)\s+){0,3}?(?:(?<!large )(?<!small )(?<!global )scales?|readers?|printers?|laminators?|mou?lds?|(?:hand|manual|hydraulic|printing) press(?:es)?|sensors?|thermometers?|detectors?|monitoring stations?|cameras?|tablets?|apps?|(?:booking|tracking|scheduling|inventory|management|reporting|online|digital|electronic|captioning|transcription|timing|measurement) systems?))\b/gi)
+  check('tool',/\b(?:with|using|used|via|through|on|and|plus|alongside)\s+(?:(?:a|an|the|our)\s+)?((?:[a-z-]+\s+){0,3}?(?:platforms?|software|tools?|databases?|spreadsheets?|dashboards?|suites?|engines?|portals?|gateways?|scanners?|consoles?|(?:internal |proprietary |point[- ]of[- ]sale )systems?))\b/gi)
   // Check named measurement equipment separately, including an additional
   // instrument following an already supported one.
-  check('tool',/\b(?:with|using|used|via|and|plus|alongside)\s+(?:(?:a|an|the|our)\s+)?((?:(?!(?:and|or|with|using|plus|alongside)\b)[a-z-]+\s+){0,2}?(?:multimeters?|rangefinders?|gauges?|microscopes?|(?:digital|electronic|mechanical|handheld|tally) counters?|call?ipers?|drones?|yardsticks?|(?:circuit|voltage|electrical|continuity|cable|battery) testers?))\b/gi)
+  check('tool',/\b(?:with|using|used|via|and|plus|alongside)\s+(?:(?:a|an|the|our)\s+)?((?:(?!(?:and|or|with|using|plus|alongside)\b)[a-z-]+\s+){0,2}?(?:multimeters?|(?:distance|light|sound|laser|flow|power|moisture) meters?|rangefinders?|gauges?|microscopes?|(?:digital|electronic|mechanical|handheld|tally) counters?|call?ipers?|drones?|yardsticks?|(?:circuit|voltage|electrical|continuity|cable|battery) testers?))\b/gi)
   // A second design tool can follow a physical one. A generic application
   // or a job application on its own is not evidence of software use.
   check('tool',/\b(?:with|and|plus|alongside)\s+(?:(?:a|an|the|our)\s+)?((?:drafting|drawing|mapping|design|modeling|modelling|editing|scheduling|accounting) applications?)\b/gi)
