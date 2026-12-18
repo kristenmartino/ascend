@@ -214,3 +214,50 @@ test('a hidden, stale or untrusted task cannot become an outstanding item',()=>{
   assert.throws(()=>check(...context([connected()]),JSON.stringify(packet)))
   assert.throws(()=>verifiedLink(home,link+'&job_application_id=other'))
 })
+
+const branded={...role,company:'The Cigna Group',source:'Ascend',portal:'Application Received',
+  reqId:'99000001',url:'https://jobs.thecignagroup.com/us/en/job/CIGNUS99000001EXTERNALENUS/Test-Analyst'}
+const cignaHome='https://cigna.wd5.myworkdayjobs.com/cignacareers/userHome'
+const login=cignaHome.replace('/userHome','/login')+'?Job_Application_ID=TEST-APP'
+const brandedSetup={...setup,requisition:'99000001',link:login}
+const brandedContext=(data=branded,saved=[])=>context(saved,[{...entry,data}])
+
+test('a branded Cigna posting pins the requisition and preserves the application-specific login only for opening',()=>{
+  const initial=brandedContext()
+  const model=manualModel(...initial)
+  assert.equal(model?.requisition,'99000001')
+  assert.equal(model.home,'')
+  const {url,change}=connectManual(...initial,brandedSetup)
+  assert.equal(url,login)
+  assert.equal(change.data.applicationRef,'TEST-APP')
+  assert.doesNotMatch(JSON.stringify(change),/https?:|login|Job_Application_ID/)
+  for(const applicationRef of [null,branded.reqId]){
+    const invalid={...change,rev:1,data:{...change.data,applicationRef}}
+    assert.ok(manualModel(...brandedContext(branded,[invalid])).error)
+  }
+  const loaded=brandedContext(branded,[{...change,rev:1}])
+  const {record}=manualModel(...loaded)
+  assert.equal(record.home,cignaHome)
+  assert.equal(verifiedLink(record.home,login,record.applicationRef),login)
+  assert.throws(()=>verifiedLink(record.home,login+'X',record.applicationRef))
+  const checked=check(...loaded,'The Cigna Group\n'+email+'\nMy Applications\nJob Title\tJob Req ID\tApplication Status\nAnalyst\t99000001\tApplication Received\nNo tasks')
+  const refreshed=manualModel(...brandedContext(branded,[{...checked.change,rev:2}]))
+  assert.equal(refreshed.record.status,'Application Received')
+  assert.equal(refreshed.record.tasksVerified,true)
+  assert.equal(refreshed.record.history.length,1)
+})
+test('Cigna mapping rejects misleading posting URLs, conflicting evidence and unrelated login links',()=>{
+  for(const url of [branded.url.replace('.com/','.com.example/'),branded.url.replace('https:','http:'),
+    branded.url.replace('EXTERNALENUS','INTERNALENUS'),branded.url.replace('jobs.','other.')])
+    assert.equal(manualModel(...brandedContext({...branded,url})),null)
+  assert.equal(manualModel(...brandedContext({...branded,company:'Unrelated'})),null)
+  assert.equal(manualModel(...brandedContext({...branded,reqId:'99000002'})).record,null)
+  assert.throws(()=>connectManual(...brandedContext({...branded,reqId:'99000002'}),brandedSetup))
+  for(const bad of [login.replace('wd5','wd1'),login.replace('cignacareers','Other'),login.replace('cigna.','other.'),
+    login.split('?')[0],login+'&redirect=other',login+'&Job_Application_ID=second',login.replace('TEST-APP',''),
+    login.replace('TEST-APP','99000001'),login.replace('login','apply'),cignaHome])
+    assert.throws(()=>connectManual(...brandedContext(),{...brandedSetup,link:bad}))
+  assert.throws(()=>connectManual(...brandedContext(),{...brandedSetup,requisition:'99000002'}))
+  assert.throws(()=>connectManual(...context(),{...setup,link:login}))
+  assert.throws(()=>verifiedLink(home,link.replace('/userHome','/login')))
+})
