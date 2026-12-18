@@ -11,7 +11,22 @@ const wrongSite = 'This link does not match the employer and careers site for th
 const review = 'This private check needs review. Refresh and verify the original application before continuing.'
 const single = 'Check the active and inactive lists and try the original confirmation link. No unique requisition match was found.'
 const cleanName = s => fold(s).replace(/[^a-z0-9]/g,'')
+// The branded posting and Candidate Home use different domains. Pin both
+// and keep the posting's requisition separate from the Workday application ID.
+const cignaHome='https://cigna.wd5.myworkdayjobs.com/cignacareers/userHome'
+function cignaRequisition(row) {
+  if (fold(row.company)!=='the cigna group') return ''
+  return /^https:\/\/jobs\.thecignagroup\.com\/us\/en\/job\/CIGNUS(\d{8})EXTERNALENUS\/[a-z0-9-]+\/?$/i.exec(row.url)?.[1] || ''
+}
+function confirmation(link) {
+  // Only the issuer's exact application login route is an alternative to userHome.
+  if (typeof link==='string' && /^https:\/\/cigna\.wd5\.myworkdayjobs\.com\/(?:en-US\/)?cignacareers\/login\?Job_Application_ID=[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(link)) {
+    return portal(link.replace('/login?', '/userHome?'))
+  }
+  return portal(link)
+}
 function posting(row) {
+  if (cignaRequisition(row)) return portal(cignaHome)
   if (!row.url || !/myworkdayjobs\.com/i.test(row.url)) return null
   return portal(row.url,true)
 }
@@ -22,7 +37,7 @@ function verifyEmployer(row,site) {
   requireCheck(known ? sameSite(known,site) : cleanName(row.company)===cleanName(site.host.split('.')[0]),wrongSite)
 }
 export function verifiedLink(home,link,applicationRef=null) {
-  requireCheck(sameSite(portal(home),portal(link)),wrongSite)
+  requireCheck(sameSite(portal(home),confirmation(link)),wrongSite)
   const ref=new URL(link).searchParams.get('Job_Application_ID')
   requireCheck(!applicationRef || ref===applicationRef,'Use the original application link or open the general Candidate Home page.')
   return link
@@ -38,6 +53,7 @@ function loadRecord(data,hub,row,expected) {
   requireCheck(data?.version===1 && data.owner===hub.owner && data.company===row.company &&
     data.title===row.title && data.applied===row.applied && (data.applicationRef===null || validReq(data.applicationRef)) && mailbox(data.email) && validReq(data.requisition) &&
     (!expected.email || data.email===expected.email) && (!expected.requisition || data.requisition===expected.requisition),review)
+  if (cignaRequisition(row)) requireCheck(data.applicationRef && data.applicationRef!==data.requisition,review)
   const site=portal('https://'+data.host+'/'+data.locale+data.site+'/userHome')
   requireCheck(sameSite(data,site) && data.locale===site.locale,review)
   verifyEmployer(row,site)
@@ -70,12 +86,14 @@ export function manualModel(hub,row) {
   if (key.length>420 || /[@/?#]/.test(key)) return null
   try {
     const email=fold(row.receipt?.email||'')
-    const requisition=(submitted?.reqId||row.job?.reqId||'').trim()
+    const branded=cignaRequisition(row)
+    const requisition=(submitted?.reqId||row.job?.reqId||branded).trim()
+    if (branded) requireCheck(requisition===branded && (!history?.reqId || String(history.reqId)===branded),review)
     const site=posting(row)
     if (!site && !saved.length && row.url && !/workday/i.test(row.source+' '+row.url)) return null
     requireCheck(saved.length<=1 && (!email||mailbox(email)) && (!requisition||validReq(requisition)),review)
     const record=saved.length ? loadRecord(hub.get(key),hub,row,{email,requisition}) : null
-    return {key,email,requisition,home:record?.home||site?.home||'',record,error:''}
+    return {key,email,requisition,home:record?.home||(branded?'':site?.home||''),record,error:''}
   } catch {
     return {key,error:review,record:null,home:'',email:'',requisition:''}
   }
@@ -97,7 +115,7 @@ function write(hub,row,key,record) {
 export function connectManual(hub,row,{link,email,requisition,confirmed}) {
   const model=modelFor(hub,row,false)
   requireCheck(confirmed===true,'Confirm the original submission details.')
-  const site=portal(link)
+  const site=confirmation(link)
   verifyEmployer(row,site)
   email=fold(email)
   requisition=requisition.trim()
@@ -105,6 +123,7 @@ export function connectManual(hub,row,{link,email,requisition,confirmed}) {
   requireCheck(validReq(requisition) && (!model.requisition || model.requisition===requisition) &&
     new URL(link).searchParams.get('Job_Application_ID')!==requisition,'Use the exact job requisition, separate from the application ID.')
   const applicationRef=new URL(link).searchParams.get('Job_Application_ID')
+  requireCheck(!cignaRequisition(row) || applicationRef,'Use the Cigna confirmation link with its application ID.')
   const record={email,requisition,applicationRef,home:site.home,checkedAt:'',status:'',tasks:[],tasksVerified:false,history:[],needsRefresh:false}
   return {url:link,change:write(hub,row,model.key,record)}
 }
