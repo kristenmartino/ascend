@@ -16,7 +16,10 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
   const [open,toggle]=useState(false)
   const [input,write]=useState('')
   const [status,statusTo]=useState('')
-  const [error,report]=useState('')
+  const [error,setError]=useState({message:'',staging:false})
+  function report(message:string,staging=false){
+    setError({message,staging})
+  }
   const pending=useRef<AbortController|null>(null)
   const key=JSON.stringify([job.id,job.url,job.company,job.title])
   const turns=threads[key]||[]
@@ -58,6 +61,7 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
     setThreads(prev=>({...prev,[key]:items}))
   }
   function update(i,patch){
+    if(error.staging)report('')
     save([...turns.slice(0,-1),{...last,changes:last.changes.map((x,j)=>j===i?{...x,...patch}:x)}])
   }
   async function ask(){
@@ -84,7 +88,7 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
     try{
       const patch=stageChanges(job,documents(job),selected,profile)
       if(!stale&&selected.length)onUse(patch)
-    }catch(e){report(e.message)}
+    }catch(e){report(e.message,true)}
   }
   return <div className={c.tool}>
     <button type="button" className={c.ask} aria-expanded={open} onClick={()=>toggle(!open)}>Chat about this application</button>
@@ -143,7 +147,7 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
           <button type="button" className={s.primary} disabled={disabled||!input.trim()||!snapshot} onClick={ask}>Ask about application</button>}
       </div>
       {working&&<small role="status">{status}</small>}
-      {error&&<p role="alert">{error}</p>}
+      {error.message&&<p role="alert">{error.message}</p>}
     </section>}
   </div>
 }
