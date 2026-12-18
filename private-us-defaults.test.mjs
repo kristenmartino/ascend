@@ -69,7 +69,12 @@ async function fixture(id,reverse,revised=false,basePin=null,next=null,contact={
   const introPdf=Buffer.from('%PDF-fictional-'+id+'-revised-intro')
   const introHash=digest(introPdf)
   const intro={pdf:introHash,bytes:introPdf.length,source:digest(JSON.stringify(['ascend.intro.v1',next?.source,introHash,introPdf.length]))}
+  const trainingPdf=Buffer.from('%PDF-fictional-'+id+'-training-demo')
+  const trainingHash=digest(trainingPdf)
+  const training={pdf:trainingHash,bytes:trainingPdf.length,source:digest(JSON.stringify(['ascend.training.v1',intro.source,trainingHash,trainingPdf.length]))}
   const reader=source('signed-materials.mjs')
+    .replace(/const training=\{[^}]+\}/,'const training='+JSON.stringify(training))
+    .replace(/const trainingSpans=.*\n/,'const trainingSpans=[[0,0,10]]\n')
     .replace(/const intro=\{[^}]+\}/,'const intro='+JSON.stringify(intro))
     .replace(/const spans=.*\n/,'const spans=[[0,0,10]]\n')
     .replace(/const pin='[^']+'/, "const pin='"+initial+"'")
@@ -79,7 +84,7 @@ async function fixture(id,reverse,revised=false,basePin=null,next=null,contact={
     .replace('./signed-materials.mjs',moduleURL(reader))
     .replace('./private-us-defaults.mjs',new URL('private-us-defaults.mjs',import.meta.url).href)
   const {privateMaterials}=await import(moduleURL(store))
-  return {file,privateMaterials,pin,intro,introPdf,meta:{source:pin,pdf:resume.sha256,bytes:pdf.length}}
+  return {file,privateMaterials,pin,intro,introPdf,training,trainingPdf,meta:{source:pin,pdf:resume.sha256,bytes:pdf.length}}
 }
 test('encrypted owner consent survives new packet pins without rewriting prior drafts or approvals',async t=>{
   const keys=new Map(),rows=new Map()
@@ -257,6 +262,45 @@ test('encrypted owner consent survives new packet pins without rewriting prior d
   const approvedNew=await run(upgrade,'approve',reviewNew)
   assert.equal(approvedNew.state.approval.digest,digest(JSON.stringify(['ascend.materials-only.v1','first',saved.packet.source,reviewNew.revision+1,reviewNew.answers])))
   assert.deepEqual((await run(upgrade,'read')).state,approvedNew.state)
+  const beforeTraining=new Map(rows)
+  const trainingRequest={file:new Blob([upgrade.trainingPdf]),source:upgrade.intro.source,
+    revision:approvedNew.state.revision,answers:approvedNew.state.answers,confirmReplace:true}
+  const replaceTraining=(opts={})=>run(upgrade,'replaceTraining',{...trainingRequest,...opts})
+  const beforeWrites=writes
+  for(const bad of [{revision:trainingRequest.revision-1},{source:next.pin},{confirmReplace:false},
+      {answers:edits},{file:revisedPDF},{file:new Blob([Buffer.alloc(upgrade.trainingPdf.length)])}]){
+    await assert.rejects(replaceTraining(bad))
+  }
+  assert.equal(writes,beforeWrites)
+  assert.deepEqual((await run(upgrade,'read')).state,approvedNew.state)
+  const trained=await replaceTraining()
+  assert.equal(writes,beforeWrites+1)
+  assert.equal([...rows].filter(([k,v])=>beforeTraining.get(k)!==v).length,1)
+  assert.equal(trained.state.approval,null)
+  assert.equal(trained.state.revision,trainingRequest.revision+1)
+  assert.equal(trained.packet.source,upgrade.training.source)
+  assert.deepEqual(Buffer.from(trained.packet.bytes),upgrade.trainingPdf)
+  assert.deepEqual(trained.packet.draft.contact,approvedNew.packet.draft.contact)
+  assert.deepEqual(trained.state.answers,approvedNew.state.answers)
+  assert.deepEqual(trained.state.beforeMerge,approvedNew.state.beforeMerge)
+  assert.deepEqual((await run(upgrade,'read')).state,trained.state)
+  await assert.rejects(replaceTraining())
+  const approveTraining={...reviewNew,revision:trained.state.revision,source:trained.packet.source}
+  for(const bad of [{opened:false},{source:upgrade.intro.source},{checks:[true,false,true]}])
+    await assert.rejects(run(upgrade,'approve',{...approveTraining,...bad}))
+  const confirmed=await run(upgrade,'approve',approveTraining)
+  assert.equal(confirmed.state.approval.digest,digest(JSON.stringify(['ascend.materials-only.v1','first',trained.packet.source,trained.state.revision+1,trained.state.answers])))
+  assert.deepEqual((await run(upgrade,'read')).state,confirmed.state)
+  assert.deepEqual(Buffer.from((await run(upgrade,'read')).packet.bytes),upgrade.trainingPdf)
+  rows.clear();for(const [k,v] of beforeTraining)rows.set(k,v)
+  const beforeLost=writes
+  lost=true
+  await assert.rejects(replaceTraining())
+  assert.deepEqual((await run(upgrade,'read')).state,trained.state)
+  await assert.rejects(replaceTraining())
+  assert.equal(writes,beforeLost+1)
+  console.log('PASS training PDF, changed answers, stale, refusal, one update, approval reset, fresh checks, lost reply and no retry')
+
   rows.clear();for(const [k,v] of existing)rows.set(k,v)
   lost=true
   const attempts=writes

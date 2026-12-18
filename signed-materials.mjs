@@ -7,6 +7,10 @@ export const replacement={source:'9758d0b28fae7fb56d62737265153b99d1a30a315d23da
 // stay inside the existing encrypted, revision-checked review record.
 export const intro={source:'0c78c74f30dcac68f11e30f76478cf66ea961c460097c822ec64d7c221fa0f1d',pdf:'655a82263f2e563d2890a3d6e0b4dd779ab36f1c8e7fd13faac9a2c20cf732f9',bytes:116970}
 const spans=[[7181,7115,60434],[77540,77140,16553],[94750,94350,18427]]
+// This successor is review-only. Reconstruct from the immutable private base,
+// never from applicant data in a deployment or the prior decision.
+export const training={source:'eb1f56027b6454ea37cae635a4468f3eea1af8f7d83689fe3841ef74290e9e7e',pdf:'d27f7f675a085aeb5f5fb4a6afeec2be10594f3e823409f70db9edfb59a80b14',bytes:118534}
+const trainingSpans=[[14722,14102,7362],[22306,21686,464],[23136,22516,6395],[29753,29133,436],[30532,29912,3128],[33882,33262,329],[34457,33837,2532],[37211,36591,298],[37731,37111,6812],[44770,44150,444],[45562,44942,8609],[54453,53833,456],[54957,54337,269],[64596,63973,2815],[67628,67005,313],[78208,77251,11332],[89758,88801,620],[90426,89469,362],[90848,89891,2251],[93316,92359,291],[94264,93307,386],[94657,93700,517],[95307,94350,4736],[100191,99234,1301],[101494,100534,290],[102196,101236,611],[103802,102842,412],[114289,112485,292]]
 export const hasReplacement=Boolean(replacement.source&&replacement.pdf&&replacement.bytes)
 const check=ok=>{if(!ok)throw new Error('Review file mismatch')}
 function exact(a,b){
@@ -73,7 +77,8 @@ export async function matchesRecipient(email){
 }
 export function assertReplacement(original,next){
   check(hasReplacement&&original.source===pin&&
-    (next.source===replacement.source||next.source===intro.source&&next.draft.resume.sha256===intro.pdf)&&
+    (next.source===replacement.source||next.source===intro.source&&next.draft.resume.sha256===intro.pdf||
+      next.source===training.source&&next.draft.resume.sha256===training.pdf)&&
     original.draft.resume.sha256!==next.draft.resume.sha256)
   const {resume:oldResume,...prior}=original.draft
   const {resume:newResume,...updated}=next.draft
@@ -89,28 +94,41 @@ export async function decision(owner,revision,answers,source=pin){
 }
 
 export async function changedBytes(packet,file){
-  check(packet.source===replacement.source&&file?.size===intro.bytes)
+  return difference(packet,file,intro,spans)
+}
+export async function trainingBytes(packet,file){
+  return difference(packet,file,training,trainingSpans)
+}
+async function difference(packet,file,version,ranges){
+  check(packet.source===replacement.source&&file?.size===version.bytes)
   const bytes=new Uint8Array(await file.arrayBuffer())
-  check(bytes.length===intro.bytes&&await sha(bytes)===intro.pdf)
+  check(bytes.length===version.bytes&&await sha(bytes)===version.pdf)
   const parts=[]
   let cursor=0
-  for(const [start,,length] of spans){
+  for(const [start,,length] of ranges){
     parts.push(bytes.subarray(cursor,start))
     cursor=start+length
   }
   parts.push(bytes.subarray(cursor))
   const diff=new Uint8Array(await new Blob(parts).arrayBuffer())
-  await revisedIntro(packet,diff)
+  await rebuild(packet,diff,version,ranges)
   return diff
 }
 
 export async function revisedIntro(packet,diff){
+  return rebuild(packet,diff,intro,spans)
+}
+export async function revisedTraining(packet,diff){
+  return rebuild(packet,diff,training,trainingSpans)
+}
+async function rebuild(packet,diff,version,ranges){
+  const context=version===training?['ascend.training.v1',intro.source]:['ascend.intro.v1',replacement.source]
   check(packet.source===replacement.source&&packet.draft.resume.sha256===replacement.pdf&&
     await sha(packet.bytes)===replacement.pdf&&
-    await sha(JSON.stringify(['ascend.intro.v1',packet.source,intro.pdf,intro.bytes]))===intro.source)
-  const bytes=new Uint8Array(intro.bytes)
+    await sha(JSON.stringify([...context,version.pdf,version.bytes]))===version.source)
+  const bytes=new Uint8Array(version.bytes)
   let cursor=0,used=0
-  for(const [start,offset,length] of spans){
+  for(const [start,offset,length] of ranges){
     bytes.set(diff.subarray(used,used+start-cursor),cursor)
     used+=start-cursor
     bytes.set(packet.bytes.subarray(offset,offset+length),start)
@@ -118,7 +136,7 @@ export async function revisedIntro(packet,diff){
   }
   check(diff.length===used+bytes.length-cursor)
   bytes.set(diff.subarray(used),cursor)
-  check(await sha(bytes)===intro.pdf)
-  const resume={...packet.draft.resume,bytes:bytes.length,sha256:intro.pdf}
-  return {...packet,draft:{...packet.draft,resume},bytes,source:intro.source}
+  check(await sha(bytes)===version.pdf)
+  const resume={...packet.draft.resume,bytes:bytes.length,sha256:version.pdf}
+  return {...packet,draft:{...packet.draft,resume},bytes,source:version.source}
 }
