@@ -1,3 +1,4 @@
+import {localWorkshop} from './local-writer.mjs'
 import {useEffect,useRef,useState} from 'react'
 import {prepare,renderPackage} from './package.mjs'
 import {onDevice} from './on-device.mjs'
@@ -5,7 +6,7 @@ import {styleOptions} from './library.mjs'
 import {instructions} from './desktop.mjs'
 import s from './Quality.module.css'
 
-export default function QualityPanel({profile,job,ids,family,focus,sample,status,courseChoices}:any){
+export default function QualityPanel({profile,job,ids,family,focus,sample,status,courseChoices,localGenerate}:any){
   const [questions,change]=useState<any[]>([])
   const [library,load]=useState<any>({})
   const [styleCodes,selectStyle]=useState<string[]>([])
@@ -15,6 +16,7 @@ export default function QualityPanel({profile,job,ids,family,focus,sample,status
   const [busy,wait]=useState(false)
   const [stage,progress]=useState('')
   const [alternative,offer]=useState<any>()
+  const offline=!sample&&typeof localGenerate==='function'
   const active=useRef<AbortController|null>(null)
   function cancel(){
     active.current?.abort()
@@ -27,7 +29,7 @@ export default function QualityPanel({profile,job,ids,family,focus,sample,status
     active.current=controller
     fail('');offer(null);progress('Checking device…')
     try{
-      const result=await onDevice(preview.ctx,(window as any).LanguageModel,controller.signal,progress)
+      const result=offline?await localWorkshop(preview.ctx,localGenerate,controller.signal,progress):await onDevice(preview.ctx,(window as any).LanguageModel,controller.signal,progress)
       if(!controller.signal.aborted)offer(result)
     }catch{
       if(!controller.signal.aborted)fail('The device could not produce a checked package. Your original preview is unchanged.')
@@ -67,7 +69,7 @@ export default function QualityPanel({profile,job,ids,family,focus,sample,status
     <p>Compare the job’s priorities with your selected examples. This preview stays in this tab. It never updates your materials or answers.</p>
     {!sample&&<details><summary>Career Library and employer research</summary>
       <p>Optional, matching snapshots only. Story topics help rank evidence. Raw preferences stay private. Only the writing options you select and the dated employer note guide the device writer.</p>
-      {['stories','preferences'].map((key,i)=><label key={key}>{i?'Résumé preferences':'Interview stories'}
+      {['stories','preferences','libraryProfile'].map((key,i)=><label key={key}>{['Interview stories','Résumé preferences','Earlier profile matching the story file (optional)'][i]}
         <input type="file" accept=".json" disabled={busy} onChange={e=>read(key,e.target.files?.[0])}/></label>)}
       {Object.keys(research).map((key,i)=><label key={key}>{['Public employer source','Date checked','Relevant employer detail'][i]}
         <input type={['url','date','text'][i]} value={research[key]} maxLength={i===2?500:1000}
@@ -94,6 +96,7 @@ export default function QualityPanel({profile,job,ids,family,focus,sample,status
     {error&&<p role="alert">{error}</p>}
     {ctx&&<section aria-label="Package preview">
       <h4>What the job calls for</h4>
+      {ctx.hints.notice&&<p>{ctx.hints.notice}</p>}
       {ctx.strategy.priorities.map(({text,ids},i)=><div className={s.priority} key={i}>
         <b>{text}</b>
         {!ids.length&&<p>Missing direct evidence</p>}
@@ -113,10 +116,10 @@ export default function QualityPanel({profile,job,ids,family,focus,sample,status
         {draft.answers.map((a,i)=><div className={s.priority} key={i}><b>{a.label}</b>
           <pre>{a.text||'No answer drafted'}</pre><small>{a.text.length} / {a.limit} · {a.ids.join(', ')} {a.review}</small></div>)}
       </>}
-      {status==='available'&&<>
-        <p>Optional on-device review uses the posting, professional questions, employer note, selected examples, employment and education. Review all claims before use.</p>
+      {(offline||status==='available')&&<>
+        <p>{offline?'Local AI uses the job, professional questions and selected evidence on this Mac.':'Optional on-device review uses the posting, professional questions, employer note, selected examples, employment and education.'} Review all claims before use.</p>
         {stage?<button type="button" onClick={cancel}>Cancel · {stage}</button>:
-          <button type="button" onClick={write}>Draft, critique and revise on device</button>}
+          <button type="button" onClick={write}>{offline?'Draft and audit with local AI':'Draft, critique and revise on device'}</button>}
       </>}
       {alternative&&<div className={s.priority}>
         <h4>On-device revision · Human review required</h4>

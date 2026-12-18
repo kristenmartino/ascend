@@ -1,0 +1,69 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {sampleProfile,sampleJobs} from '../sample-data.mjs'
+import {previewPlan} from './selection.mjs'
+import {prepare,renderPackage} from './package.mjs'
+import {localWorkshop} from './local-writer.mjs'
+const profile=structuredClone(sampleProfile)
+const row=(id,text)=>({...profile.items[0],id,variant:id+'-01',text,limits:[],topics:[]})
+profile.items[0].text='Built a report with synthetic store data.'
+profile.items.push(row('move','Managed migration cutover for 80 clients and coordinated readiness checks.'),
+  row('visual','Built reports for staffing decisions.'),row('owner','Owned and prioritized a backlog for support changes.'))
+profile.roles.push({...profile.roles[0],id:'RF-TPM',name:'Technical Program Manager'})
+const job=(title,desc)=>({...sampleJobs[0],title,description:desc+'\n'+sampleJobs[0].description})
+function plan(title,desc,label){
+ const role=job(title,desc)
+ const choices=previewPlan(profile,role)
+ return prepare({profile,job:role,allowedIds:choices.selected.map(i=>i.id),questions:[{label,limit:600}]})
+}
+test('customer rollout uses a scaled implementation, preserving manual overrides',()=>{
+ const j=job('Implementation Project Manager','Lead customer onboarding and software readiness.')
+ assert.equal(previewPlan(profile,j).family.id,'RF-TPM')
+ assert.equal(previewPlan(profile,j,profile.roles[0].id).family.id,profile.roles[0].id)
+ const r=renderPackage(plan(j.title,j.description,'Describe a software implementation project and what was the outcome?'))
+ assert.deepEqual(r.answers[0].ids,['move'])
+ assert.match(r.coverLetter,/go-live/)
+})
+test('dashboard authorship comes before portfolio similarity, without claiming unverified tools',()=>{
+ const ctx=plan('Reporting Analyst','Develop reports for staffing decisions.','Describe a dashboard or report you built.')
+ assert.equal(ctx.strategy.questions[0].ids[0],'visual')
+ const q=plan('Reporting Analyst','Develop reports for staffing decisions.','Describe a Tableau dashboard you built.')
+ assert.deepEqual(q.strategy.questions[0].ids,[])
+})
+test('backlog takes precedence over incidental reporting',()=>{
+ const r=renderPackage(plan('Product Owner','Prioritize a product backlog. Review reporting.','Describe a backlog.'))
+ assert.match(r.coverLetter,/reproduce/)
+ assert.equal(r.letterIds[0],'owner')
+})
+test('offline writing never bypasses an independent audit, nor sends contacts',async()=>{
+ const ctx=plan('Implementation Manager','Plan onboarding and help customers.','Describe a migration project.')
+ const generator=async({data,format})=>{
+   assert(!data.includes(profile.name))
+   assert(!data.includes('@'))
+   if(format.properties.answer)return {answer:'I managed migration cutover for 80 clients and coordinated readiness checks.'}
+   if(format.properties.feedback)return {feedback:'Check coverage.'}
+   if(format.properties.reason)return {supported:true,complete:false,reason:'Missing detail',citations:[]}
+   return {opening:'I would ask a new user to review a record.',closing:'I would test one exception before launch.'}
+ }
+ const result=await localWorkshop(ctx,generator)
+ assert.equal(result.draft,null)
+ assert.ok(result.flags.some(t=>t.includes('Missing detail')))
+})
+
+test('local adapter checks quotations and keeps unsupported results private',async()=>{
+ const ctx=plan('Implementation Manager','Plan onboarding and help customers.','Describe a migration project.')
+ const source=ctx.evidence.find(x=>x.id==='move')
+ const run=quote=>localWorkshop(ctx,async({format})=>{
+   if(format.properties.answer)return {answer:'I managed migration cutover for 80 clients and coordinated readiness checks.'}
+   if(format.properties.feedback)return {feedback:'Check readiness.'}
+   if(format.properties.reason)return {supported:true,complete:true,reason:'Same scope.',citations:[{id:source.id,quote}]}
+   return {opening:'I would ask a new user to review a record.',closing:'I would test one exception before launch.'}
+ })
+ const bad=await run('Cutover for 900 clients')
+ assert.equal(bad.draft,null)
+ assert.match(bad.flags.join(' '),/final evidence/)
+ const good=await run(source.text)
+ assert.deepEqual(good.flags,[])
+ assert.match(good.draft.resume,/80 clients/)
+ assert.equal(good.auditRows.length,2)
+})

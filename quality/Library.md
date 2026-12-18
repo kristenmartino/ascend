@@ -21,3 +21,7 @@ The adapter requires the version 1.0.0 document type, exact profile name and mat
 Only confirmed stories and supplements with recognized story-bank references and a single exact accomplishment ID in the loaded profile contribute hints. Ambiguous multi-item links, unknown sources, malformed guidance and unverified stories are omitted. Check mapped accomplishments separately before expanding coverage. Editorial sources may describe historical decisions. Their labels alone cannot prove independent provenance. Keep any excluded material and its derivatives outside these inputs.
 
 Run `node --test quality/library.test.mjs` from the repository root for fictional schema, selection, omission and mismatch tests.
+
+## Earlier story files
+
+If the current profile is newer, also select the original profile that matched the story file. The original subject, schema, library, date, status and source checks still apply. The current profile remains authoritative. The preview compares complete item and employment records, including scope limits and source information. Only unchanged entries can receive older topic hints. It ignores earlier editorial rules and does not copy historical claims or narrative text. An ambiguous multi-item story remains ineligible. If the original profile is unavailable, leave the earlier library disconnected.
