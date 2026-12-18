@@ -3,6 +3,15 @@ import {contact} from '../review-ai.mjs'
 
 export const evidenceTask=auditTask+' Review only the draft text in each passage. Restrictions are constraints on what may be said, not statements in the draft. Do not mistake a forbidden claim for one made. Check who did each action, including other actors. Compare proposed actions to the role for relevance, never cite a plan as experience. Complete means the draft addresses each requested part, without requiring unasked details. A question asking what was checked needs the actual objects checked. Mark each evidence key true only if its exact contents support a claim in that passage. Explain any unsupported claim or omission. If uncertain, withhold approval.'
 
+// Distinguish a named approver from purpose ("for approval"), a pending
+// request or an agentless passive. Keep the named actor across verb changes.
+function approver(text){
+  const normal=text.toLowerCase().replace(/\s+/g,' ')
+  const active=/(?:^|[.!?;,] | and | while )(?:(?:the|our|my) )?([a-z][a-z'-]*(?: [a-z][a-z'-]*){0,4}?) (?:approved|authorized|signed off|gave (?:the )?(?:go-ahead|approval))\b/.exec(normal)
+  if(active&&!/\b(?:was|were|been|had|not|never|for|to|if|once|when|whether)\b/.test(active[1]))return active[1]
+  return /\b(?:approved|authorized|signed off|approval) by (?:(?:the|our|my) )?([a-z][a-z'-]*(?: [a-z][a-z'-]*){0,4})(?=[.!?;,]|$)/.exec(normal)?.[1]
+}
+
 // Give the device a closed set of choices. Keep complete source fields intact
 // so a qualifier cannot disappear at an excerpt boundary.
 export async function reviewEvidence(packet,ask){
@@ -50,7 +59,9 @@ export async function reviewEvidence(packet,ask){
     // cannot answer it. Keep an explicit gap visible for human review.
     const asksApproval=/\bwho (?:approved|authorized|signed off)\b/i.test(question)
     const approval=/\b(?:approv(?:e[ds]?|al)|authoriz(?:e[ds]?|ation)|sign(?:ed)? off|sign-off|gave (?:the )?go-ahead)\b/i
-    if(asksApproval&&!approval.test(text))
+    const actor=asksApproval&&approver(text)
+    const named=asksApproval?sources.map(s=>approver(s.others||'')).filter(Boolean):[]
+    if(asksApproval&&(!actor||named.length&&!named.includes(actor)))
       return {...verdict,complete:false,reason:'Check the requested approval attribution.',citations}
     // Require work evidence for each source unless the entire response is
     // the other actor's statement. The workshop then verifies the quotes

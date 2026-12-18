@@ -89,3 +89,17 @@ test('a standalone third-party statement needs that actor and no invented person
     return rows
   }),[])
 })
+
+test('approval purpose, unnamed approval and a substituted actor cannot answer who approved',async()=>{
+  const p=structuredClone(packet)
+  const a=p.passages[0]
+  a.sources[0].text='Checked refund requests for approval.'
+  for(const end of ['Supervisors approved refunds.','The supervisors signed off.','Refunds were approved by supervisors.']){
+    a.text='I checked refund requests for approval. '+end
+    assert.deepEqual(await issues(p),[],end)
+  }
+  for(const end of ['','Refunds were approved.','Managers signed off.','I approved refunds.','Supervisors never approved refunds.']){
+    a.text='I checked refund requests for approval. '+end
+    assert.ok((await issues(p)).length,end)
+  }
+})
