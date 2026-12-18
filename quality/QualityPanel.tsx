@@ -138,6 +138,9 @@ export default function QualityPanel({profile,job,ids,family,focus,sample,status
         {!alternative.draft?<p role="alert">Revision withheld. {alternative.flags.join(' · ')}</p>:<>
           {alternative.restored.length>0&&<p>Restored approved wording to preserve the original scope · {alternative.restored.join(', ')}</p>}
           {alternative.corrected.length>0&&<p>Rechecked after a focused correction · {alternative.corrected.join(', ')}</p>}
+          {alternative.timelineSource&&<p>One selected example fills in the work history between two roles · {alternative.timelineSource}</p>}
+          {alternative.editorialChange&&<p>The letter focuses on the outcome. The method is in {alternative.editorialChange.part}.
+            {alternative.editorialChange.omittedAttribution&&' The answer keeps your contribution and leaves the separate implementation credit in the source notes.'}</p>}
           <p>Source IDs are suggestions. Check attribution, numbers, limits and any proposed actions.</p>
           {alternative.limitations.length>0&&<p>Check these statements of limited experience · {alternative.limitations.join(', ')}</p>}
           <pre>{alternative.draft.resume}</pre><pre>{alternative.draft.coverLetter}</pre>
@@ -149,7 +152,7 @@ export default function QualityPanel({profile,job,ids,family,focus,sample,status
             <h5>Final factual review</h5>
             {alternative.auditRows.map(row=><div key={row.part}><b>{row.part}</b> · {row.reason}
               {row.citations.map((c,i)=><p key={i}>{c.id} · {c.quote}</p>)}</div>)}
-            <p>{alternative.feedback}</p><p>{alternative.notes.gaps.join(' · ')}</p>
+            <h5>Feedback on the first draft</h5><p>{alternative.feedback}</p><p>{alternative.notes.gaps.join(' · ')}</p>
           </details>
         </>}
       </div>}

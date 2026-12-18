@@ -233,3 +233,138 @@ test('package letter leaves method in the answer and keeps necessary qualificati
  assert.match(make(' in a pilot').coverLetter,/map accounts in a pilot/)
  assert.match(make('',12).coverLetter,/map accounts/)
 })
+
+test('critique sees role attribution and the division between drafting and local assembly',async()=>{
+ const {reviewerPacket,instructions}=await import('./desktop.mjs')
+ const ctx=prepare({profile,job:price,allowedIds:['choice','repair']})
+ const first={resume:'• '+trade.text,coverLetter:'A sample.',answers:[],notes:{gaps:['Private rationale']}}
+ const review=reviewerPacket(ctx,first)
+ assert.equal(review.draft.notes,undefined)
+ assert.doesNotMatch(JSON.stringify(review),/Private rationale/)
+ for(const e of review.evidence){
+   assert.ok(review.employment.some(j=>j.id===e.job&&j.name===e.employer))
+ }
+ assert.match(instructions.reviewer,/titles and dates.*locally/i)
+ assert.doesNotMatch(instructions.revise,/use the exact others sentence/i)
+})
+
+const projectFixture=(overrides={})=>{
+ const role=job('Business Intelligence Analyst','Use SQL for revenue reporting. Analyze conversion to guide marketing spend.')
+ const item={...row('monthly','Managed a project that gave Sales and Finance a consistent view of revenue. I wrote SQL and specified reporting.'),
+   contribution:'personal',others:'Platform engineers built the pipelines; reports specified by him, built by others.',...overrides}
+ const question={label:'Describe a project where you used SQL for revenue reporting.',limit:650}
+ const ctx=prepare({profile:{...profile,items:[...profile.items,item]},job:role,allowedIds:['monthly','reports'],questions:[question]})
+ const full=writerPacket(ctx).evidence.find(e=>e.id==='monthly').firstPerson
+ const extra=' Platform engineers built the pipelines. Others built the reports I specified.'
+ const draft={resume:'• '+item.text,coverLetter:'Dear team,\n\n'+full+'\n\nI would check which sales records changed before recommending a change in spending.\n\n[NAME]',
+   answers:[full],notes:{letterIds:[item.id],answerIds:[[item.id]],gaps:[]}}
+ return {ctx,draft,full,extra}
+}
+
+test('the question keeps the method, the letter keeps the outcome and the final audit sees both',async()=>{
+ const {reviewDraft,workshop}=await import('./desktop.mjs')
+ const {ctx,draft,full,extra}=projectFixture()
+ const corrected={...draft,answers:[full+extra]}
+ assert.ok(reviewDraft(ctx,corrected).flags.length)
+ let seen
+ const output=await workshop(ctx,{write:()=>draft,critique:()=> 'Check scope.',revise:({checks})=>{
+   assert.match(checks.join(' '),/repeats a passage/)
+   return corrected
+ },correct:()=>[{part:'answer 1',text:full+'\n\n'+extra.trim()}],audit:({passages})=>{
+   seen=passages
+   return passages.map(({part,sources})=>({part,supported:true,complete:true,reason:'Checked the sources.',
+     citations:sources.map(({id,text})=>({id,quote:text}))}))
+ }})
+ assert.ok(output.draft,JSON.stringify(output.flags))
+ assert.match(output.draft.coverLetter,/gave Sales and Finance a consistent view/)
+ assert.doesNotMatch(output.draft.coverLetter,/wrote SQL/)
+ assert.match(output.draft.answers[0],/wrote SQL and specified reporting/)
+ assert.match(output.draft.answers[0],/consistent view of revenue for Sales and Finance/)
+ assert.equal(seen[1].text,output.draft.answers[0])
+ assert.equal(seen[1].sources[0].others,ctx.evidence.find(e=>e.id==='monthly').others)
+ assert.deepEqual(output.editorialChange,{part:'answer 1',omittedAttribution:true})
+ assert.equal(output.status,'human review required')
+})
+
+test('editing leaves wrong actors, unsupported work and changes to the notes withheld',async()=>{
+ const {workshop}=await import('./desktop.mjs')
+ const {ctx,draft,full,extra}=projectFixture()
+ for(const tail of [
+   extra.replace('Platform engineers','I'),extra.replace('Others built','We built'),
+   extra.replace('pipelines','dashboards'),extra.replace('reports','models'),
+   extra.replace('Platform engineers','Engineers'),extra.replace('specified','built'),
+   extra+' I increased revenue by 12%.',extra+' Sales grew.',extra.replace('Others','My team'),
+   ' I implemented ETL.', ' We built the pipelines and dashboards.'
+ ]){
+   const revision={...draft,answers:[full+extra]}
+   const output=await workshop(ctx,{write:()=>draft,critique:()=> 'Check who implemented it.',
+     revise:()=>revision,correct:()=>[{part:'answer 1',text:full+tail}],
+     audit:()=>assert.fail('unexpected audit for '+tail)})
+   assert.equal(output.draft,null,tail)
+ }
+})
+
+test('an essential attribution, mixed paragraph, scoped method, or question asking for credit is kept',async()=>{
+ const {reviewDraft}=await import('./desktop.mjs')
+ const {coordinateProof}=await import('./editorial.mjs')
+ function unchanged({source={},update=()=>{}}={}){
+  const {ctx,draft,full,extra}=projectFixture(source)
+  draft.answers[0]=full+extra
+  update(ctx,draft)
+  const before=structuredClone(draft)
+  assert.equal(coordinateProof(ctx,draft,writerPacket(ctx),reviewDraft(ctx,draft)),undefined)
+  assert.deepEqual(draft,before)
+ }
+ unchanged({source:{limits:['Always mention the implementation team.']}})
+ unchanged({source:{others:undefined}})
+ unchanged({source:{text:'Managed a project that gave Sales and Finance a consistent view of revenue. I wrote SQL and specified reporting for a pilot.'}})
+ unchanged({update:(ctx,d)=>{d.notes.answerIds[0].push('reports')}})
+ unchanged({update:(ctx,d)=>{d.notes.letterIds=['reports']}})
+ unchanged({update:(ctx,d)=>{d.coverLetter=d.coverLetter.replace('I managed','At work, I managed')}})
+ unchanged({update:ctx=>{ctx.strategy.questions[0].limit=30}})
+ for(const label of ['Who built the reports?','Describe a project where you used SQL for reporting and explain team roles.',
+   'Describe a project where you used SQL to build reports.','Describe a project where you used SQL for reporting and who built the pipelines.']){
+  unchanged({update:ctx=>{ctx.strategy.questions[0].label=label}})
+ }
+})
+
+test('a local audit veto still withholds the edited package',async()=>{
+ const {workshop}=await import('./desktop.mjs')
+ const {ctx,draft}=projectFixture()
+ let audited=false
+ const output=await workshop(ctx,{write:()=>draft,critique:()=> 'Check scope.',revise:()=>draft,audit:({passages})=>{
+   audited=true
+   assert.match(passages[1].text,/The result was/)
+   return passages.map(({part,sources})=>({part,supported:false,complete:true,reason:'Missing a qualification.',
+     citations:sources.map(({id,text})=>({id,quote:text}))}))
+ }})
+ assert.equal(audited,true)
+ assert.equal(output.draft,null)
+ assert.ok(output.flags.some(f=>/Missing a qualification/.test(f)))
+})
+
+test('indirect implementation claims stay held even when a permissive reviewer agrees',async()=>{
+ const {workshop}=await import('./desktop.mjs')
+ const {ctx,draft}=projectFixture()
+ for(const [text,allowed] of [
+   ['The reports were built by me.',false],
+   ['I specified the reports. I built them.',false],
+   ['I specified the reports; we implemented them.',false],
+   ['I documented the pipeline. It was developed by us.',false],
+   ['We created those reports.',false],
+   ['I specified the reports. I wrote SQL. I built them.',false],
+   ['I specified the reports. I also developed them.',false],
+   ['I wrote SQL and specified reporting.',true],
+   ['I specified the reports. Others built them.',true],
+   ['I specified the reports. I built a separate scheduling tool.',true]
+ ]){
+   const other={...ctx.evidence[0],id:'scheduler',text:'I built a separate scheduling tool.',others:'',limits:[]}
+   const example={...draft,answers:[text],notes:{...draft.notes,answerIds:[['monthly',other.id]]}}
+   const result=await workshop({...ctx,evidence:[...ctx.evidence,other]},{
+     write:()=>example,critique:()=> 'Check the implementation.',revise:()=>example,
+     audit:({passages})=>passages.map(({part,sources})=>({part,supported:true,complete:true,
+       reason:'Synthetic control.',citations:sources.map(({id,text})=>({id,quote:text}))}))
+   })
+   assert.equal(!!result.draft,allowed,text+' '+JSON.stringify(result.flags))
+ }
+})

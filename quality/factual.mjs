@@ -199,7 +199,8 @@ export function checkPassage(ctx,text,ids){
     const claim=tokens(line)
     // Additional citations cannot turn someone else's work into a personal
     // achievement. A separate, exact approved sentence can support itself.
-    if(sources.some(e=>implementationConflict(e,claim))&&!proposedDataCheck(line,claim)&&!sources.some(e=>
+    const preceding=index?tokens(lines.slice(0,index).join(' ')):''
+    if(sources.some(e=>implementationConflict(e,claim,preceding))&&!proposedDataCheck(line,claim)&&!sources.some(e=>
       (tokens(e.text)===claim||firstPerson(normalize(e.text))===line||exactOther(e,line))&&
       sourceCheck(e,line,mentioned))){
       issues.push(index+1)

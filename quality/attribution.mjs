@@ -1,3 +1,5 @@
+import {pairedDenial} from './phrasing.mjs'
+
 // Small, conservative vetoes for assignments that a shared vocabulary
 // cannot prove. Work solely within the same cited item and its exclusions.
 const date=String.raw`\d{1,2} (?:january|february|march|april|may|june|july|august|september|october|november|december)(?: \d{4})?`
@@ -51,13 +53,25 @@ export function sameDatedAction(source,claim){
 
 // Specifying reports or mappings doesn't establish who built the deliverable.
 // Keep this veto scoped to the objects excluded in this particular record.
-export function implementationConflict(e,claim){
+export function implementationConflict(e,claim,preceding=''){
   const build=/\b(?:built|developed|implemented|created|constructed|deployed|programmed|coded|building|developing|implementing|creating)\b/
   if(!build.test(claim))return false
+  // If the record explicitly separates the specification from delivery,
+  // swapping in a different deliverable cannot establish who built it.
+  // Exact approved statements remain subject to the caller's source check.
+  if(/\bspecified by (?:her|him|them), built by others\b/i.test(e.others||'')&&
+     /\bbuilt (?:the )?(?:[a-z]+ ){0,3}(?:reports?|dashboards?|models?|etl|pipelines?)\b/.test(claim))return true
   const restrictions=[e.others,...(e.limits||[])].filter(s=>typeof s==='string')
     .flatMap(s=>s.toLowerCase().split(/[.;]/))
     .filter(s=>/\b(?:never|did not|didn't|no credit for|built by others|implemented by others|other (?:engineers|members|teams)|engineers built|developers built)\b/.test(s))
+  // A separate sentence can transfer the same work via "I built them"
+  // or "it was developed by us". Never assign the pronoun to a new
+  // deliverable just because another source was cited.
+  const indirect=/\b(?:i|we)\b.*\b(?:built|developed|implemented|created|constructed|deployed|programmed|coded|building|developing|implementing|creating) (?:it|them|those|these|that|both)\b/.test(claim)||
+    /\b(?:it|they|these|those|both)\b.*\bby (?:me|us|our team)\b/.test(claim)
   const objects=[/\bdashboards?\b/,/\bmodels?\b/,/\betl\b/,/\bpipelines?\b/]
-  return objects.some(noun=>noun.test(claim)&&restrictions.some(r=>noun.test(r)&&
+  // An exact pair of independently sourced denials asserts no report work.
+  if(!pairedDenial(e.limits||[],claim))objects.push(/\breports?\b/)
+  return objects.some(noun=>(noun.test(claim)||indirect&&noun.test(preceding))&&restrictions.some(r=>noun.test(r)&&
     /\b(?:build|built|develop|developed|create|created|implement|implemented)\b/.test(r)))
 }
