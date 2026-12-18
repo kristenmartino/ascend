@@ -309,3 +309,58 @@ test('Astra package writer checks the meter separately and never releases discar
     assert.equal(sends,1)
   })
 })
+
+test('Astra package critic accepts plain text and discards only known metered failures',async t=>{
+  const ctx=workshop({profile:sampleProfile,job:sampleJobs[0],questions:[]})
+  const first={resume:'Example Retail',coverLetter:'Fictional example.',answers:[]}
+  const packet=project({task:'package',persona:'critic'},JSON.stringify(reviewerPacket(ctx,first),(k,v)=>k==='url'?undefined:v))
+  const spec=prepare(packet)
+  const model=spec.route.model
+  assert.equal(model,'gpt-6.3-astra')
+  const text='Keep the analyst role separate from implementation.'
+  const message=text=>({...result.output[0],content:[{type:'output_text',text}]})
+  const valid={...result,model,output:[message(text)]}
+  const limited={...valid,status:'incomplete',incomplete_details:{reason:'max_output_tokens'},
+    usage:{input_tokens:300,output_tokens:4096,total_tokens:4396},output:[{type:'reasoning'}]}
+  for(const [name,raw,status,reason] of [
+    ['complete',valid,200],
+    ['cap',limited,422,'output-limit'],
+    ['partial',{...limited,output:[{...message('private'),status:'incomplete'}]},422,'output-limit'],
+    ['blank',{...valid,output:[message(' ')]},422,'text-size'],
+    ['unknown stop',{...limited,incomplete_details:{reason:'unknown'}},502,'completion'],
+    ['wrong totals',{...limited,usage:{...limited.usage,total_tokens:300}},502,'token-total'],
+    ['ambiguous',{...valid,output:[message(text),message(text)]},502,'message-count'],
+    ['missing usage',{...valid,usage:null},502,'input-count'],
+    ['unconfirmed settlement',limited,502]
+  ])await t.test(name,async()=>{
+    const {host,call}=fixture(),events=[]
+    const ledger=host.ledger
+    let attempts=0,settles=0
+    host.report=e=>events.push(e)
+    host.send=async()=>{attempts++;return raw}
+    host.ledger=async(...args)=>{
+      if(args[2]==='settle'){
+        settles++
+        if(name==='unconfirmed settlement')throw Error('private')
+      }
+      return ledger(...args)
+    }
+    const [,q]=await call({action:'quote',hash:digest(JSON.stringify([spec.route,spec.wire])),model,reserve:spec.reserve})
+    const request={action:'dispatch',ticket:q.ticket,packet,consent:'send-once'}
+    const [code,r]=await call(request)
+    assert.equal(code,status)
+    if(status===200)assert.equal(r.value,text)
+    else{
+      assert.equal(events.length,1)
+      assert.equal(events[0].reason,reason)
+      assert.ok(!('value' in r))
+      assert.ok(!JSON.stringify([events,r]).includes('private'))
+      if(status===422)assert.deepEqual(r,{id:q.ticket.id,settled:true,discard:reason,charge:300*80+raw.usage.output_tokens*400})
+      else assert.equal(r.settled,undefined)
+    }
+    assert.equal((await call(request))[0],409)
+    assert.equal((await call({action:'status'}))[0],status===502?409:200)
+    assert.equal(attempts,1)
+    assert.equal(settles,Number(status!==502||name==='unconfirmed settlement'))
+  })
+})
