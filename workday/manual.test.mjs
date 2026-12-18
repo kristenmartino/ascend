@@ -385,3 +385,38 @@ test('a shared-host confirmation alone cannot claim a portal match or an applica
   assert.equal(check(...ctx,page.replace('Fictional','Chewy').replace('R123','R1234')).preview.needsRefresh,true)
   assert.throws(()=>connectManual(...brandedContext({...item,company:'Unlisted'}),{...setup,link}))
 })
+
+const centeneCompany='Centene / WellCare of Kentucky'
+const centeneLink='https://centene.wd5.myworkdayjobs.com/en-US/Centene_External/userHome'
+const centeneSource='https://jobs.centene.com/us/en/jobs/9900001/test-analyst/?utm_source=fixture'
+const centeneRow={...imported(centeneCompany,centeneSource),portal:'Application · Submitted'}
+const centeneForm={...setup,link:centeneLink,requisition:'9900001'}
+
+test('Centene pins the public posting number and exact external portal for its archive label',()=>{
+  const ctx=brandedContext(centeneRow)
+  assert.equal(manualModel(...ctx)?.requisition,'9900001')
+  for(const link of [centeneLink.replace('wd5','wd1'),centeneLink.replace('External','Internal'),centeneLink.replace('centene.','other.')])
+    assert.throws(()=>connectManual(...ctx,{...centeneForm,link}))
+  for(const override of [{reqId:'9900002'},{company:'Other / WellCare of Kentucky'},{portal:'Draft'},
+    {url:centeneSource.replace('jobs.centene.com','jobs.centene.com.example')},
+    {url:centeneSource.replace('9900001','unknown')},{url:centeneSource.replace('jobs/','other/')}])
+    assert.throws(()=>connectManual(...brandedContext({...centeneRow,...override}),centeneForm),JSON.stringify(override))
+  assert.throws(()=>connectManual(...ctx,{...centeneForm,requisition:'9900002'}))
+  const {change}=connectManual(...ctx,centeneForm)
+  const loaded=brandedContext(centeneRow,[{...change,rev:1}])
+  const copy='Centene\n'+email+'\nMy Tasks\nYou have no tasks.\nMy Applications\nJob Title\tJob Req\tMy Application Status\tDate Submitted\tAction\nAnalyst\t9900001\tNot Selected\tDecember 10, 2026\t'
+  const {preview}=check(...loaded,copy)
+  assert.equal(preview.status,'Not Selected')
+  assert.equal(preview.tasksVerified,true)
+  assert.throws(()=>check(...loaded,copy.replace('Centene','Other')))
+  assert.throws(()=>check(...loaded,copy.replace(email,'different@example.test')))
+})
+test('Centene board records permit a verified general home but cannot reuse a linked requisition in that account',()=>{
+  const board=imported(centeneCompany)
+  const {change}=connectManual(...brandedContext(centeneRow),centeneForm)
+  const second=brandedContext(board,[{...change,key:'v:workday1:h:previous',rev:1}])
+  assert.throws(()=>connectManual(...second,centeneForm),/already connected/)
+  assert.ok(connectManual(...second,{...centeneForm,email:'separate@example.test'}).change)
+  assert.ok(connectManual(...second,{...centeneForm,requisition:'9900002'}).change)
+  assert.throws(()=>connectManual(...second,{...centeneForm,link:home}))
+})

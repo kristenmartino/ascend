@@ -18,6 +18,9 @@ add('Sysco','wd5.myworkdaysite.com/recruiting/sysco/syscocareers')
 add('The Cigna Group','cigna.wd5.myworkdayjobs.com/cignacareers')
 
 const general={general:true}
+const centeneSite='centene.wd5.myworkdayjobs.com/Centene_External'
+for (const name of ['Centene','Centene / WellCare of Kentucky'])
+  add(name,centeneSite,{general:true,careers:'jobs.centene.com'})
 add('Allstate','allstate.wd5.myworkdayjobs.com/allstate_careers',general)
 add('AMN Healthcare','amn.wd1.myworkdayjobs.com/AMN_Careers',general)
 add('Ancestry','ancestry.wd501.myworkdayjobs.com/Careers',general)
@@ -47,6 +50,11 @@ export function listingSite(row) {
   try { url=new URL(row.url) } catch { return null }
   if(url.protocol!=='https:' || url.port || url.username || url.password) return null
   if(!boards.has(url.hostname) && url.hostname!==entry.careers) return null
+  if (entry.site===centeneSite) {
+    if (url.hostname!==entry.careers) return {...entry,portalName:'Centene'}
+    const match=/^https:\/\/jobs\.centene\.com\/us\/en\/jobs\/(\d{7})\/[a-z0-9-]+\/?(?:\?[^#\s]*)?$/i.exec(row.url)
+    return match ? {...entry,portalName:'Centene',requisition:match[1]} : null
+  }
   return entry
 }
 export function listedPortal({host,site}){
