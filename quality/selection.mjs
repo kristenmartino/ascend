@@ -1,5 +1,5 @@
 // Retrieval signals only. A match never establishes a qualification.
-import {planDraft} from '../tailor.mjs'
+import {evidenceGroup,planDraft} from '../tailor.mjs'
 
 export function focusOf(job){
   const title=job.title
@@ -27,14 +27,21 @@ export function previewPlan(profile,job,family='',focus=''){
   const all=[...plan.selected,...plan.other]
   const byJob=new Map()
   for(const item of plan.selected)byJob.set(item.job,(byJob.get(item.job)||0)+1)
-  const selected=[]
+  const selected=[],groups=new Set()
   for(const [jobId,count] of byJob){
     const choices=all.filter(i=>i.job===jobId)
     // Prefer an unambiguous alternative to an externally worded internal project.
     const safe=choices.filter(i=>!(/customer-facing/i.test(i.text)&&!/internal customer/i.test(i.text)&&i.limits.some(l=>/internal.customer/i.test(l))))
     const ranked=(safe.length?safe:choices).sort((a,b)=>relevance(kind,b)-relevance(kind,a)||
       Number(plan.selected.includes(b))-Number(plan.selected.includes(a)))
-    selected.push(...ranked.slice(0,count))
+    let added=0
+    for(const item of ranked){
+      const group=evidenceGroup(item.id)
+      if(groups.has(group))continue
+      groups.add(group)
+      selected.push(item)
+      if(++added===count)break
+    }
   }
   plan.selected=selected.sort((a,b)=>relevance(kind,b)-relevance(kind,a)||b.fit-a.fit)
   plan.other=all.filter(i=>!selected.includes(i))
