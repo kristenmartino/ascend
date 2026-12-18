@@ -105,6 +105,13 @@ export function SavedAnswers({forms,disabled}:any){
   }
   const matches=items.filter(r=>[r.label,r.value,r.company,r.title,answerScope(r)].join(' ').toLowerCase().includes(search.trim().toLowerCase()))
     .sort((a,b)=>String(b.savedAt).localeCompare(String(a.savedAt)))
+  async function copyAnswer(item){
+    warn('');tell('')
+    try{
+      await navigator.clipboard.writeText(item.value)
+      tell('Answer copied. Check the wording for this job before pasting.')
+    }catch{warn('Select the answer text and copy it manually.')}
+  }
   async function remove(id){
     warn('')
     if(JSON.stringify(pending)!==JSON.stringify(forms.saved.get(id)))return warn('This answer changed. Review the current value first.')
@@ -139,6 +146,8 @@ export function SavedAnswers({forms,disabled}:any){
       {matches.map(item=><div key={item.id} className={c.history}>
         <div className={c.bar}>
           <small>{answerScope(item)}{!manual(item)&&(forms.approvedBook.has(item.id)?' · Enabled here':sessionPreference(item)?' · Review to restore':' · Reference only')} · {new Date(item.savedAt).toLocaleDateString()}</small>
+          <button type="button" className={s.link} disabled={locked||!!draft||!!proposal}
+            onClick={()=>copyAnswer(item)}>Copy answer</button>
           {sessionPreference(item)&&!forms.approvedBook.has(item.id)&&<button type="button" className={s.link}
             disabled={locked||!!draft||!!proposal||(item.id.startsWith('common:sponsor')&&sponsorConflict(forms.saved))}
             onClick={()=>{forms.enable([item]);tell('Available on matching unedited fields in this view.')}}>Restore in this view</button>}

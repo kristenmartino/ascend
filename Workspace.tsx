@@ -700,7 +700,7 @@ function Role({threads,setThreads,revision,data,actor,busy,error,save,close,done
       {v.dispatch?.state==='confirmed'&&<p>Receipt confirmed · {new URL(v.dispatch.url).hostname} · {v.dispatch.email} · Résumé{v.dispatch.letter?' and letter':''}</p>}
       {v.submittedAt&&<p>Recorded by {v.submittedBy} · {stamp(v.submittedAt)}</p>}
       {v.submittedAt&&v.responses?.map((p,i)=><div key={i}><b>{p.question}</b><p className={s.pre}>{p.answer}</p></div>)}
-      {v.submittedAt&&v.reportedResponses&&<div><b>Answers you recorded</b><p className={s.pre}>{v.reportedResponses}</p></div>}
+      {v.submittedAt&&v.reportedResponses&&<div><b>Recorded answers · Shared with workspace</b><p className={s.pre}>{v.reportedResponses}</p></div>}
       {v.reqId&& <p>Requisition {v.reqId}</p>}
       <Posting url={v.url}/>
       <Trace trace={v.tailoring}/>
@@ -714,7 +714,7 @@ function Role({threads,setThreads,revision,data,actor,busy,error,save,close,done
       <label>Application date<input type="date" value={date} max={today()} onChange={e=>{chooseDate(e.target.value);confirmSubmit(false)}}/></label>
       <label>Applied by<input value={externalAppliedBy} onChange={e=>{setExternalAppliedBy(e.target.value);setDirty(true);confirmSubmit(false)}} maxLength={200} placeholder="Your name or the person who applied"/></label>
       <label>Questions and answers actually submitted · optional<textarea rows={4} maxLength={30000} value={externalReported} onChange={e=>{setExternalReported(e.target.value);setDirty(true);confirmSubmit(false)}} placeholder="Enter only known submitted answers"/></label>
-      <p>Leave unknown materials and answers blank. Both members can see this record; omit sensitive identifiers.</p>
+      <p>Paste the exact questions and answers so both members can see them in Submitted archive. Leave unknowns blank and omit sensitive identifiers.</p>
       <label className={s.confirm}><input type="checkbox" checked={confirmed} onChange={e=>confirmSubmit(e.target.checked)}/>I confirm the application was already submitted outside Ascend on this date.</label>
     </>}
     {section==='Employer questions'&&questionTab&&<EmployerQuestions job={original} email={reviewEmail(data,original)} disabled={busy} onDirty={markQuestionDirty} onBusy={markQuestionBusy}/>}
@@ -726,7 +726,7 @@ function Role({threads,setThreads,revision,data,actor,busy,error,save,close,done
       <button className={s.link} style={{display:'flex',margin:'16px 0'}} onClick={()=>move('Materials')}>View approved materials <Icon name="arrow"/></button>
       <label>Application date<input type="date" value={date} max={today()} onChange={e=>chooseDate(e.target.value)}/></label>
       <label>Questions and answers you submitted · optional<textarea rows={4} maxLength={30000} placeholder="Paste a copy from the employer’s form" value={reported} onChange={e=>setReported(e.target.value)}/></label>
-      <p>This copy stays with the locked version in the shared workspace. Leave out sensitive identifiers.</p>
+      <p>Paste the exact questions and answers for both members to see in Submitted archive. Omit sensitive identifiers.</p>
       <label className={s.confirm}><input type="checkbox" checked={confirmed} onChange={e=>confirmSubmit(e.target.checked)}/>I submitted this approved version externally.</label>
       <p>Recording locks the submitted version and date. This action sends nothing to the employer.</p>
     </>}

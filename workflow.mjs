@@ -167,7 +167,7 @@ export function saveJob(data,draft,actor,action='save',reportedResponses='',exte
     if(typeof reportedResponses!=='string'||reportedResponses.length>30000||reportedResponses.includes('\0'))throw Error('Check the length and content of the submitted answers.')
     if(job.dispatch)job.dispatch={...job.dispatch,state:'recorded'}
     job.externalSubmission={appliedBy:externalAppliedBy.trim(),recordedBy:actor,recordedAt:at,
-      ...(reportedResponses.trim()?{reportedResponses:reportedResponses.trim()}:{})}
+      ...(reportedResponses.trim()?{reportedResponses}:{})}
     job.submittedAt=at
     job.submittedBy=actor
     job.status='Applied'

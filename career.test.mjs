@@ -235,3 +235,42 @@ test('confirmed fields stay distinct from private copies and linked follow-ups s
   assert.equal(rows[0].reported,'Manual copy')
   for(const category of ['Captured','Recovered','Recorded'])assert.equal(findSubmissions(rows,'',category).length,1)
 })
+
+test('the shared archive attributes the exact submitted version independently of reusable answers and private notes',async()=>{
+  const {archiveRows,findSubmissions}=await import('./archive.mjs')
+  const actor='helper@example.org',reviewer='applicant@example.org',date='2026-04-05'
+  const receipt={state:'confirmed',by:actor,email:'contact@example.org',answerCount:1}
+  const version={submittedAt:date,submittedBy:actor,approvedBy:reviewer,dispatch:receipt,number:2,
+    responses:[{question:'Your experience?',answer:'SQL\nTwo projects'}]}
+  const job={id:'x',company:'Example',title:'Analyst',status:'Applied',appliedOn:date,submittedBy:actor,
+    updatedBy:reviewer,answers:'Later answer',versions:[{number:1},version,{number:3,by:reviewer}]}
+  const view=(row,notes=[])=>archiveRows(joinCareer(notes,[structuredClone(row)],{},date))[0]
+  const a=view(job),b=view(job,[{key:'n:reported:a:x',data:{text:'My private copy'}}])
+  for(const row of [a,b]){
+    assert.equal(row.appliedBy,actor)
+    assert.equal(row.answers,'Your experience?\nSQL\nTwo projects')
+    assert.equal(row.sharedReport,'')
+    assert.equal(findSubmissions([row],actor).length,1)
+    assert.equal(findSubmissions([row],'Later answer').length,0)
+  }
+  assert.equal(a.privateReport,'')
+  assert.equal(b.privateReport,'My private copy')
+  assert.equal(findSubmissions([a],'My private copy').length,0)
+  const conflict=view({...job,versions:[{...version,submittedBy:reviewer}]})
+  assert.equal(conflict.appliedBy,'')
+  assert.equal(conflict.actorConflict,true)
+  const manual=view({...job,versions:[{...version,dispatch:{state:'recorded',by:reviewer},reportedResponses:'Manual copy'}]})
+  assert.equal(manual.appliedBy,actor)
+  assert.equal(manual.sharedReport,'Manual copy')
+  assert.equal(manual.answers,'')
+  const ext=view({...job,versions:[],externalSubmission:{appliedBy:'Applicant',recordedBy:actor,reportedResponses:'Shared'}})
+  assert.equal(ext.appliedBy,'Applicant')
+  assert.equal(ext.recordedBy,actor)
+  assert.equal(ext.sharedReport,'Shared')
+  const missing=view({...job,versions:[],externalSubmission:{recordedBy:actor}})
+  assert.equal(missing.appliedBy,'')
+  assert.equal(missing.availability,'Unavailable')
+  const partial=view({...job,versions:[{...version,responses:[]}]})
+  assert.equal(partial.availability,'Unavailable')
+  assert.equal(partial.incomplete,true)
+})

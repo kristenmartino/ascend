@@ -192,6 +192,8 @@ test('external record counts once without claiming a reviewed version was sent',
   const [archive]=archiveRows(joinCareer([],outside.jobs,outside.weights,day))
   assert.equal(archive.availability,'Recorded')
   assert.equal(archive.reported,'Actually submitted answer')
+  const exact='  Question?\nAnswer.\n  Second line.\n'
+  assert.equal(record(approved,{},'Helper',exact).jobs[0].externalSubmission.reportedResponses,exact)
   assert.equal(archive.docs.length,0)
   assert.equal(archive.version,undefined)
   assert.equal(findSubmissions([archive],'Unsent draft').length,0)
