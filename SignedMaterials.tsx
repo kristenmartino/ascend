@@ -1,7 +1,6 @@
-import SelectedTab from './submission/SelectedTab'
 import PrivateUsDefaults from './PrivateUsDefaults'
 import {useState,useEffect,useRef} from 'react'
-import {intro,ready,hasReplacement,pin,replacement} from './signed-materials.mjs'
+import {training,intro,ready,hasReplacement,pin,replacement} from './signed-materials.mjs'
 import p from './PrivatePacket.module.css'
 import m from './SignedMaterials.module.css'
 
@@ -40,7 +39,9 @@ export default function SignedMaterials({access,issue}){
             parent(next)>=prior.state.revision
           const second=prior.packet.source===replacement.source&&next.packet.source===intro.source&&
             next.state.revision>prior.state.revision&&parent(next)>=parent(prior)
-          if(!hasReplacement||!(first||second))throw Error()
+          const third=prior.packet.source===intro.source&&next.packet.source===training.source&&
+            next.state.revision>prior.state.revision&&parent(next)>=parent(prior)
+          if(!hasReplacement||!(first||second||third))throw Error()
         }else{
           if(next.state.revision<prior.state.revision||parent(next)<parent(prior))throw Error()
           if(next.state.revision===prior.state.revision){
@@ -205,11 +206,24 @@ function Review({access,packet,state,run,dirty,working,problem,minimumVerified=f
       </div>
       <aside className={m.stack}>
         <section className={m.card}>
-          {source===intro.source&&<p role="status">Revised opening · Your contact details and saved answers were kept. Review this PDF before approving.</p>}
-          {source!==intro.source&&state.parentRevision&&<p>Updated résumé and contact email · Based on original private revision {state.parentRevision}. A separate review is required for this version.</p>}
+          {(source===intro.source||source===training.source)&&!working&&!problem&&
+            <p role="status">{source===training.source?'Training and demos':'Revised opening'} · {approved?'This PDF is approved for private review.':'Open this PDF and check the contents before approving.'}</p>}
+          {source===replacement.source&&state.parentRevision&&!working&&!problem&&<p>Updated résumé and contact email · Based on original private revision {state.parentRevision}.{!approved&&' A separate review is required for this version.'}</p>}
           <span className={p.kicker}>Verified attachment</span><h2>Résumé</h2>
           <div>{d.resume.filename}<br/><small>PDF · {Math.ceil(bytes.length/1024)} KB · {d.resume.sha256.slice(0,12)}</small></div>
           {pdf&&<a className={m.pdf} href={pdf} target="_blank" rel="noopener noreferrer" onClick={()=>setOpened(true)}>Open résumé PDF ↗</a>}
+          {source===intro.source&&!working&&!problem&&<details className={m.copy}>
+            <summary>Update résumé · Training and demos</summary>
+            <p>Choose the reviewed PDF with fingerprint {training.pdf.slice(0,12)} to replace this attachment privately. This saves a new revision with the same contact details and answers. You’ll need to review and approve it separately.</p>
+            {dirty.current&&<p>Save your edited draft first.</p>}
+            <label>Choose training and demos PDF<input type="file" accept=".pdf,application/pdf"
+              disabled={working||!!problem||dirty.current} onChange={e=>{
+                const file=e.currentTarget.files?.[0];e.currentTarget.value=''
+                if(!file||working||problem||dirty.current)return
+                if(window.confirm('Replace the private résumé and reset materials approval only if the PDF matches? Nothing will go to the employer.'))
+                  void run('replaceTraining',{file,source,answers:values,revision:state.revision,confirmReplace:true})
+              }}/></label>
+          </details>}
           {source===replacement.source&&!approved&&<details className={m.copy}>
             <summary>Update résumé opening</summary>
             <p>Choose the revised PDF to save it privately. Your answers stay the same. Review checks start over.</p>
@@ -234,7 +248,7 @@ function Review({access,packet,state,run,dirty,working,problem,minimumVerified=f
         <section className={m.card}>
           <h2>Materials approval</h2>
           <p>Only your account can access this review in this Chrome profile. Keep this browser’s site data to retain access.</p>
-          <p>Sending stays paused. The live employer form and your final permission to apply are still required.</p>
+          <p>Approval covers only these materials. Nothing is sent to the employer.</p>
           {state.approval&&(working||problem)?<p role="status">{working?'Checking your saved decision…':'Current decision unavailable. Reopen the saved review.'}</p>:approved?<div className={m.result}>
             <strong>Materials approved · Sending paused</strong>
             <p>Saved {new Date(state.approval.at).toLocaleString()}. No application sent.</p>
@@ -249,8 +263,11 @@ function Review({access,packet,state,run,dirty,working,problem,minimumVerified=f
           {minimumVerified&&!working&&!problem&&!dirty.current&&<small role="status">One-time save size verified.</small>}
           <small role="status">{working?'Verifying saved version…':problem?'Reload before making a decision.':dirty.current?'Unsaved edits. Save before leaving Review.':'Saved privately · Revision '+state.revision}</small>
         </section>
-        {(source===replacement.source||source===intro.source)&&!dirty.current&&!working&&!problem&&
-          <SelectedTab listing={d.posting} destination={d.destination}/>}
+        <section className={m.card}>
+          <h2>What remains before applying</h2>
+          <p>Employer form review is unavailable. You can stop here. No Lever tab or upload is needed now.</p>
+          <p>Once available, you’ll need to check the live questions and location, authorize any résumé transfer, verify the processed file and answers, then give separate final permission. Sending remains paused.</p>
+        </section>
       </aside>
     </div>
   </>
