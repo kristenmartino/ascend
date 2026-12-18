@@ -93,3 +93,17 @@ test('the audit can still veto the repaired answer',async()=>{
   assert.equal(result.draft,null)
   assert.ok(result.flags.length)
 })
+
+test('a second job at the same legal employer does not change the selected discovery source',async()=>{
+  const {ctx,run,discovery}=scenario()
+  ctx.profile.jobs.push({...ctx.profile.jobs[0],title:'Service Director',id:'older'})
+  const result=await run(packet=>{
+    const answer=packet.passages.find(p=>p.part==='answer 1')
+    assert.deepEqual(answer.sources.map(x=>x.id),[discovery.id])
+    assert.ok(!answer.text.includes('Director'))
+    return pass(packet)
+  })
+  assert.deepEqual(result.flags,[])
+  assert.deepEqual(result.notes.answerIds,[[discovery.id]])
+  assert.deepEqual(result.restored,['answer 1','résumé'])
+})

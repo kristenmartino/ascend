@@ -51,7 +51,7 @@ export function discoveryAnswer(ctx,first,draft,evidence,review){
   const e=sources[0]
   if(sources.length!==1||e.contribution!=='personal'||e.others||first.answers[0]!==e.firstPerson)return
   const name=shortName(ctx,e)
-  if(!name||ctx.profile.jobs.some(j=>j.id!==e.job&&j.name?.toLowerCase().startsWith(name.toLowerCase())))return
+  if(!name||ctx.profile.jobs.some(j=>j.name!==e.employer&&j.name?.toLowerCase().startsWith(name.toLowerCase())))return
   const parts=/^Conducted regular discovery conversations with (internal customers in [A-Za-z &,/-]+) to understand their ([a-z -]+), ([^,.;!?\n]+), and (help [^,.;!?\n]+)\.$/.exec(e.text)
   if(!parts||e.firstPerson!=='I conducted '+e.text.slice('Conducted '.length))return
   const [,audience,problem,action,contribution]=parts
