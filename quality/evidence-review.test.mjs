@@ -98,7 +98,10 @@ test('approval purpose, unnamed approval and a substituted actor cannot answer w
     a.text='I checked refund requests for approval. '+end
     assert.deepEqual(await issues(p),[],end)
   }
-  for(const end of ['','Refunds were approved.','Managers signed off.','I approved refunds.','Supervisors never approved refunds.']){
+  for(const end of ['','Refunds were approved.','Managers signed off.','I approved refunds.','Supervisors never approved refunds.',
+    'Pending approval by supervisors.','I requested approval by supervisors.','I was awaiting approval by supervisors.',
+    'Refunds were not approved by supervisors.','Refunds were never approved by supervisors.',
+    'If refunds were approved by supervisors, I would record them.']){
     a.text='I checked refund requests for approval. '+end
     assert.ok((await issues(p)).length,end)
   }

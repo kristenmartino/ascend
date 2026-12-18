@@ -7,9 +7,11 @@ export const evidenceTask=auditTask+' Review only the draft text in each passage
 // request or an agentless passive. Keep the named actor across verb changes.
 function approver(text){
   const normal=text.toLowerCase().replace(/\s+/g,' ')
-  const active=/(?:^|[.!?;,] | and | while )(?:(?:the|our|my) )?([a-z][a-z'-]*(?: [a-z][a-z'-]*){0,4}?) (?:approved|authorized|signed off|gave (?:the )?(?:go-ahead|approval))\b/.exec(normal)
+  const completed=normal.split(/[.!?;]+ */).filter(line=>
+    !/\b(?:never|not|pending|awaiting|if|whether|once|unless|until|would|could|might|should|without|unconfirmed)\b/.test(line)).join('. ')
+  const active=/(?:^|[.!?;,] | and | while )(?:(?:the|our|my) )?([a-z][a-z'-]*(?: [a-z][a-z'-]*){0,4}?) (?:approved|authorized|signed off|gave (?:the )?(?:go-ahead|approval))\b/.exec(completed)
   if(active&&!/\b(?:was|were|been|had|not|never|for|to|if|once|when|whether)\b/.test(active[1]))return active[1]
-  return /\b(?:approved|authorized|signed off|approval) by (?:(?:the|our|my) )?([a-z][a-z'-]*(?: [a-z][a-z'-]*){0,4})(?=[.!?;,]|$)/.exec(normal)?.[1]
+  return /\b(?:was|were|has been|have been|had been) (?:approved|authorized|signed off) by (?:(?:the|our|my) )?([a-z][a-z'-]*(?: [a-z][a-z'-]*){0,4})(?=[.!?;,]|$)/.exec(completed)?.[1]
 }
 
 // Give the device a closed set of choices. Keep complete source fields intact
