@@ -143,3 +143,16 @@ export function referencedGap(tail,sources){
       (e.limits||[]).some(s=>/\bno\b[^.]*\b(?:results|follow-up|measurement|outcomes)\b/i.test(s))
   })
 }
+
+// Only a complete affirmative sentence in the independent other-actor field
+// can support this change in voice. Keep the entire object, including scope.
+export function sameOtherApproval(others,line){
+  if(typeof others!=='string')return false
+  const match=/^(supervisors|managers|reviewers|directors|approvers) approved ([a-z]+(?: [a-z]+){0,3}s)$/.exec(key(others))
+  if(!match)return false
+  const [,actor,object]=match
+  if(/\b(?:and|or|but|if|when|unless|after|before|in|on|for|by|with|without|my|our|i|we)\b/.test(object))return false
+  const claim=key(line)
+  return claim==='our '+key(others)||claim==='the '+key(others)||
+    claim===object+' were approved by '+actor||claim===object+' were approved by the '+actor
+}

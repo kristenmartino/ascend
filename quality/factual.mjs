@@ -2,7 +2,7 @@ import {adoptionUnknown,changesDecision} from './decision-scope.mjs'
 import {equivalent} from './restatement.mjs'
 import {authorityClaim,expandedAuthority} from './authority.mjs'
 import {attributionConflict,sameDatedAction,implementationConflict} from './attribution.mjs'
-import {referencedGap,scopedAbsence,sameReview,sessionAverage,firstPerson,restatedRates,sameBounds,pairedDenial,separateDenial,nounList,withoutCredential,sameExclusion} from './phrasing.mjs'
+import {referencedGap,scopedAbsence,sameReview,sessionAverage,firstPerson,restatedRates,sameBounds,pairedDenial,separateDenial,nounList,withoutCredential,sameExclusion,sameOtherApproval} from './phrasing.mjs'
 import {claimIssue} from '../claim-review.mjs'
 
 // Restrict the exception to an entire, first-person boundary. In particular,
@@ -142,7 +142,7 @@ function exactOther(e,line){
 }
 function sourceCheck(e,line,employers){
   if(employers.some(j=>j.id!==e.job))return false
-  if(exactOther(e,line))return true
+  if(exactOther(e,line)||sameOtherApproval(e.others,line))return true
   if(/^I (?:did not|didn't|never|have not|haven't) [^,;.!?]+[.]?$/i.test(line)&&
     (e.limits||[]).some(s=>tokens(s)===tokens(line)))return true
   const limits=e.limits||[]

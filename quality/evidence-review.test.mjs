@@ -106,3 +106,46 @@ test('approval purpose, unnamed approval and a substituted actor cannot answer w
     assert.ok((await issues(p)).length,end)
   }
 })
+
+test('completed approval keeps the named decision maker and exact object in both checks',async()=>{
+  const s={...source,text:'Checked refund requests for approval.'}
+  const review=async (end,original=s)=>{
+    const p=structuredClone(packet)
+    const a=p.passages[0]
+    a.sources=[original]
+    a.text='I checked refund requests for approval. '+end
+    const local=checkPassage({profile:{jobs:[]},evidence:a.sources},a.text,[original.id]).issues
+    return [...local,...await issues(p)]
+  }
+  for(const end of ['Supervisors approved refunds.','Our supervisors approved refunds.',
+    'Refunds were approved by supervisors.','Refunds were approved by the supervisors.',
+    'Supervisors signed off.','Supervisors authorized refunds.'])
+    assert.deepEqual(await review(end),[],end)
+  for(const end of ['I approved refunds.','Managers approved refunds.','Pending approval by supervisors.',
+    'Refunds were not approved by supervisors.','I requested approval by supervisors.',
+    'Orders were approved by supervisors.','Our supervisors approved orders.',
+    'All refunds were approved by supervisors.','Our supervisors approved refunds and issued payments.',
+    'Refunds were approved by supervisors before launch.','Refunds were approved by supervisors and me.'])
+    assert.ok((await review(end)).length,end)
+  for(const others of ['Supervisors approved sample refunds.','Supervisors never approved refunds.',
+    'Supervisors approved refunds in testing.','Managers approved refunds.','Supervisors approved refunds. Only in the pilot.'])
+    assert.ok((await review('Refunds were approved by supervisors.',{...s,others})).length,others)
+})
+
+test('a completed third-party restatement still needs the other actor evidence',async()=>{
+  const p=structuredClone(packet)
+  const passage=p.passages[0]
+  passage.question='Describe the decision.'
+  passage.text='Refunds were approved by supervisors.'
+  const choose=(work,other)=>issues(p,data=>{
+    const rows=positive(data)
+    rows[0].references={P1E1:work,P1E2:other}
+    return rows
+  })
+  assert.deepEqual(await choose(false,true),[])
+  assert.ok((await choose(true,false)).length)
+  passage.text='I checked a sample of 20 refund tickets in a sandbox. '+passage.text
+  assert.ok((await choose(false,true)).length)
+  assert.ok((await choose(true,false)).length)
+  assert.deepEqual(await choose(true,true),[])
+})
