@@ -174,3 +174,9 @@ test('uncertainty about multiple responsibilities is bounded to complete noun ph
   assert.deepEqual(run('I cannot verify responsibility for hiring or payroll. I approved releases.').issues,[2])
   assert.deepEqual(run('I never had responsibility for writer supervision or publication approval.').issues,[1])
 })
+
+test('a proposed cut is distinct from a past result',()=>{
+  assert.equal(proposedOnly('I would cut the optional introduction to leave time for questions.'),true)
+  for(const past of ['I cut costs by 50%.','I reduced time by four minutes.','The team cut expenses.'])
+    assert.equal(proposedOnly('I would cut the opening. '+past),false)
+})

@@ -1,3 +1,4 @@
+import {restoreSource} from './restore.mjs'
 import {sampleCopy,sampleGuide,sampleRequest} from './sample-copy.mjs'
 import {correctionPacket,applyCorrection} from './correction.mjs'
 import {firstPerson} from './phrasing.mjs'
@@ -122,6 +123,11 @@ export async function workshop(ctx,{write,critique,revise,correct,audit,signal})
     checks:reviewDraft(snapshot,first).flags})))
   current()
   let result=reviewDraft(snapshot,revision)
+  const restored=restoreSource(snapshot,revision,result)
+  if(restored.length){
+    result=reviewDraft(snapshot,revision)
+    if(result.repairs.some(r=>restored.includes(r.part)))return {...result,draft:null}
+  }
   const corrected=[]
   const pending=correct&&correctionPacket(request,revision,result)
   if(pending){
@@ -140,6 +146,6 @@ export async function workshop(ctx,{write,critique,revise,correct,audit,signal})
   result.flags.push(...auditIssues(packet,auditRows))
   if(result.flags.length)return {...result,draft:null}
   const clean=t=>t.replaceAll('[CONTACT]',()=>snapshot.profile.contact).replaceAll('[NAME]',()=>snapshot.profile.name)
-  return {...result,auditRows,corrected,draft:{resume:verifiedResume(snapshot,result.resumeIds),coverLetter:clean(revision.coverLetter),
+  return {...result,auditRows,corrected,restored,draft:{resume:verifiedResume(snapshot,result.resumeIds),coverLetter:clean(revision.coverLetter),
     answers:revision.answers.slice()},notes:structuredClone(revision.notes),feedback}
 }

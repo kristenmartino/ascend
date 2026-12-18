@@ -107,6 +107,7 @@ export default function QualityPanel({profile,job,ids,family,focus,sample,status
       {preview.notice&&<p role="alert">{preview.notice}</p>}
       {draft&&<>
         <h4>Drafts for review</h4>
+        <p>These drafts use the selected evidence. They haven’t received a writing or factual review.</p>
         <details><summary>Résumé</summary><pre>{draft.resume}</pre></details>
         <details><summary>Cover letter</summary><pre>{draft.coverLetter}</pre><small>Sources · {draft.letterIds.join(', ')}</small></details>
         {draft.answers.map((a,i)=><div className={s.priority} key={i}><b>{a.label}</b>
@@ -120,6 +121,7 @@ export default function QualityPanel({profile,job,ids,family,focus,sample,status
       {alternative&&<div className={s.priority}>
         <h4>On-device revision · Human review required</h4>
         {!alternative.draft?<p role="alert">Revision withheld. {alternative.flags.join(' · ')}</p>:<>
+          {alternative.restored.length>0&&<p>Restored approved wording to preserve the original scope · {alternative.restored.join(', ')}</p>}
           {alternative.corrected.length>0&&<p>Rechecked after a focused correction · {alternative.corrected.join(', ')}</p>}
           <p>Source IDs are suggestions. Check attribution, numbers, limits and any proposed actions.</p>
           {alternative.limitations.length>0&&<p>Check these statements of limited experience · {alternative.limitations.join(', ')}</p>}

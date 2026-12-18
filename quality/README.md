@@ -51,3 +51,9 @@ The writer packet includes first-person wording when a selected bullet has a rec
 The checker recognizes a limited set of equivalent bounds, explicit denials, passive approvals and dated handoffs. For an average it checks the count, unit, observation window and exact division. For paired percentages it checks both fractions against the preceding approved counts. Ambiguous calculations and new outcomes still require review. A statement about missing documentation can precede a plan if it makes no claim about the applicant's past. The final auditor still receives the whole passage and can withhold it.
 
 For regression work, test the faithful wording and a minimally changed unsupported version together. Keep the shared checker and its attribution tests in the run. Count withheld packages as missing in the desktop comparison. Measure replay on cases seen during development separately from blinded results on unseen applications.
+
+### What happens to a disputed paraphrase
+
+The preview compares the whole wording with a single cited item and its limits. Supported transformations are narrow. They check who did what, which population or period a number describes, and whether an exclusion is explicit. Wording outside those patterns still goes through normal factual review. Quantities are calculated from the recorded values.
+
+If a paraphrase would imply a precise time or a broader authorization than the evidence establishes, the preview can restore the complete approved wording for a recognized, single-source passage. It marks the change in the preview. It still checks length, attribution, all other claims and the full final audit. An unchanged rejection or a reviewer veto withholds the revision. No reviewed result is saved or submitted here.

@@ -1,3 +1,4 @@
+import {equivalent} from './restatement.mjs'
 import {authorityClaim,expandedAuthority} from './authority.mjs'
 import {attributionConflict,sameDatedAction} from './attribution.mjs'
 import {referencedGap,scopedAbsence,sameReview,sessionAverage,firstPerson,restatedRates,sameBounds,pairedDenial,separateDenial,nounList,withoutCredential,sameExclusion} from './phrasing.mjs'
@@ -59,7 +60,9 @@ export function proposedOnly(text){
   const historical=/\b(?:my|our|we|previously|formerly|prior employer|at work|last year|was|were|worked|previous|historically|has been|have been|had|past role|rose|fell|went|became|resulted|reached|gained|saw|made|took|exceeded)\b/i
   // In a proposed check, “the approved drawing” describes an input.
   // “I approved the drawing” still needs attribution.
-  const actions=lines.map(line=>line.replace(/\b(?:the |an |with |against )approved (?=(?:art|artwork|drawing|file|record|version|copy|design|plan|order)s?\b)/ig,''))
+  // Only the leading modal governs this verb. A later past-tense
+  // claim (“I would check it. I cut costs.”) remains subject to review.
+  const actions=lines.map(line=>line.replace(/^I (?:would|could) cut /i,'I would remove ').replace(/\b(?:the |an |with |against )approved (?=(?:art|artwork|drawing|file|record|version|copy|design|plan|order)s?\b)/ig,''))
   return /^I(?: would|'d) /i.test(lines[0])&&actions.every(line=>
     !pastStatement.test(line)&&!line.match(ownership)&&!historicAction(line)&&
     !line.match(denial)&&!historical.test(line)&&!/^I (?!would\b)/i.test(line))
@@ -95,6 +98,11 @@ function conflicts(e,line){
   const asserted=claim.replace(denial,'').replace(/\bwithout\b[^,;.!?]*/g,'')
   const verbs=new Set((asserted.match(/\b[a-z]+(?:ed|ing)\b/g)||[]).map(stem))
   for(const s of source){
+    // A co-actor's publication or approval does not imply the applicant
+    // had the access or authority explicitly denied by the same record.
+    const denied=/\bi (?:had|have) no ((?:[a-z]+ ){0,3}(?:access|authority|permission|control|responsibility|rights))\b/.exec(s)
+    if(denied&&denied[1]==='publishing access'&&/\bi (?:also |personally )?(?:published|released)\b/.test(asserted))return true
+    if(denied&&/\bi (?:had|have|gained|obtained|received|held)\b/.test(asserted)&&asserted.includes(denied[1]))return true
     for(const [,v,other] of s.matchAll(/\b(?:did not|didn't|never|have not|haven't|without) (?:\w+ly )?(\w+)(?: or (\w+))?/g)){
       for(const action of [v,other].filter(Boolean)){
         if(verbs.has(stem(action))||verbs.has('re'+stem(action)))return true
@@ -158,6 +166,11 @@ export function checkPassage(ctx,text,ids){
     .filter(({quote})=>quote&&/[.!?] |;/.test(quote))
     .map(({e,quote})=>({e,quote,parts:quote.split(/(?<=[.!?]) |; */).filter(Boolean)}))
   const employers=s=>ctx.profile.jobs.filter(j=>j.name&&s.toLowerCase().includes(normalize(j.name).toLowerCase()))
+  function supported(fragment){
+    const mentioned=employers(fragment)
+    return sources.some(e=>!mentioned.some(j=>j.id!==e.job)&&equivalent(e,fragment)&&
+      sourceCheck(e,normalize(e.text),employers(e.text)))
+  }
   for(let index=0;index<lines.length;index++){
     const line=lines[index]
     const whole=quotes.find(({e,quote,parts})=>parts.length>1&&
@@ -175,7 +188,10 @@ export function checkPassage(ctx,text,ids){
       if(authorityClaim(claim)&&!sources.some(e=>!expandedAuthority(tokens(e.text),claim,(e.limits||[]).map(tokens))))issues.push(index+1)
       continue
     }
-    if(!sources.some(e=>sourceCheck(e,line,mentioned)))issues.push(index+1)
+    if(!sources.some(e=>sourceCheck(e,line,mentioned))&&!supported(line))issues.push(index+1)
   }
+  // A joint restatement may depend on a qualification in its second
+  // sentence. Only the entire, uncut passage can establish that relation.
+  if(issues.length&&lines.length>1&&!limitations.length&&supported(text.trim()))return {issues:[],limitations}
   return {issues,limitations}
 }

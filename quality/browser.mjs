@@ -7,7 +7,7 @@ assert.equal(submissionHold,true)
 for(const member of ['one','two'])assert.equal(submissionsPaused({member,automatedSubmissionsPaused:false}),true)
 const browser=await launchBrowser()
 try{
-  for(const width of [1200,390]){
+  for(const width of [1200,860,390]){
     const page=await browser.newPage(),errors=[],origin='https://ascend-test.invalid'
     page.setDefaultTimeout(6000)
     page.on('pageerror',e=>errors.push(e.message))
@@ -27,7 +27,7 @@ try{
     await page.evaluateOnNewDocument(()=>{
       window.trialPrompts=[]
       Object.defineProperty(window,'LanguageModel',{configurable:true,value:{
-        availability:async()=>'available',
+        availability:async()=>window.innerWidth===860?'unavailable':'available',
         create:async()=>({destroy(){},prompt:async json=>{
           const input=JSON.parse(json)
           window.trialPrompts.push(json)
@@ -72,19 +72,25 @@ try{
       [...document.querySelectorAll('small')].some(e=>e.textContent.startsWith('Sources · accuracy')))
     await click('Cover letter')
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true)
-    await click('Draft, critique and revise on device')
-    await page.waitForFunction(()=>document.body.innerText.includes('On-device revision'))
-    assert.match(await page.$eval(preview,e=>e.textContent),/I used SQL to investigate discrepancies/)
-    const requests=await page.evaluate(()=>window.trialPrompts)
-    assert.equal(requests.length,width<500?5:4)
-    if(width<500){
-      assert.match(await page.$eval(preview,e=>e.textContent),/focused correction · letter/)
-      assert.match(requests[3],/40%/)
-      assert.doesNotMatch(requests[4],/40%/)
+    assert.match(text,/haven’t received a writing or factual review/)
+    if(width===860){
+      assert.doesNotMatch(text,/Draft, critique and revise on device|On-device revision/)
+      assert.deepEqual(await page.evaluate(()=>window.trialPrompts),[])
+    }else{
+      await click('Draft, critique and revise on device')
+      await page.waitForFunction(()=>document.body.innerText.includes('On-device revision'))
+      assert.match(await page.$eval(preview,e=>e.textContent),/I used SQL to investigate discrepancies/)
+      const requests=await page.evaluate(()=>window.trialPrompts)
+      assert.equal(requests.length,width<500?5:4)
+      if(width<500){
+        assert.match(await page.$eval(preview,e=>e.textContent),/focused correction · letter/)
+        assert.match(requests[3],/40%/)
+        assert.doesNotMatch(requests[4],/40%/)
+      }
+      assert.equal(JSON.parse(requests[0]).strategy.preferredId,'accuracy')
+      assert.match(JSON.parse(requests[1]).style[0],/Remove filler/)
+      assert.doesNotMatch(requests.join(''),/alex@example|Alex Taylor/i)
     }
-    assert.equal(JSON.parse(requests[0]).strategy.preferredId,'accuracy')
-    assert.match(JSON.parse(requests[1]).style[0],/Remove filler/)
-    assert.doesNotMatch(requests.join(''),/alex@example|Alex Taylor/i)
     await page.type(box,' What is your salary?')
     await page.waitForSelector(preview,{hidden:true})
     await click('Preview package')
