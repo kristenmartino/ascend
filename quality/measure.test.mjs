@@ -74,3 +74,19 @@ test('calendar intervals preserve additive duties and decisions, including leap 
     ['Three','Five'],['unsigned','signed'],['acknowledged receipt','approved it'])
   assert.equal(equivalentMeasure({text:sent},reply),false)
 })
+
+test('file fractions retain the selector, population, reviewed count and follow-up count',async()=>{
+  const {checkPassage}=await import('./factual.mjs')
+  const text='I reviewed 32 invoice entries selected by the controller from a file of 160. I requested documentation for six of the entries I reviewed.'
+  const limits=['The controller chose the sample.','I reviewed no other entries in the file.','I did not determine that any invoice was invalid.']
+  const good="I examined the controller's sample of one fifth of the 160 entries and requested supporting documents for six of them."
+  const issues=draft=>checkPassage({profile:{jobs:[]},evidence:[{id:'a',text,limits}]},draft,['a']).issues
+  assert.deepEqual(issues(good),[])
+  prove(text,limits,good,['fifth','fourth'],['controller','manager'],['160','161'],['six','seven'],
+    ["examined the controller's sample",'selected and examined a sample'],['entries','invoices'])
+  for(const draft of [good.replace('fifth','fourth'),good.replace('controller','manager'),
+    good.replace('six','seven'),good.replace('160','161'),good.replace("examined the controller's sample",'selected and examined a sample')])
+    assert.ok(issues(draft).length,draft)
+  assert.equal(equivalentMeasure({text,limits:limits.slice(1)},good),false)
+  assert.equal(equivalentMeasure({text:text.replace('32','31'),limits},good),false)
+})

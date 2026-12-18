@@ -51,6 +51,22 @@ function dated(source,target,limits){
     target==='I spent '+spell(b-a+1)+' months as a '+place+' '+role+' before moving into a '+spell(d-c+1)+'-month '+roles.get(next)+' role at the '+place+'.'
 }
 
+// A file count is the denominator, not a second measure of the sample.
+// Derive the fraction from the two original counts without rounding.
+const denominators=new Map([[2,'half'],[3,'third'],[4,'quarter'],[5,'fifth'],[6,'sixth'],[8,'eighth'],[10,'tenth']])
+function reviewedSample(source,target,limits){
+  const sample=/^I reviewed ([1-9]\d{0,8}) ([a-z]+) entries selected by the ([a-z]+) from a file of ([1-9]\d{0,8})\. I requested documentation for (\w+) of the entries I reviewed\.$/.exec(source)
+  if(!sample)return false
+  const [,reviewed,kind,actor,total,requests]=sample
+  const fraction=denominators.get(Number(total)/Number(reviewed))
+  if(!fraction||count(requests)<1||count(requests)>Number(reviewed))return false
+  return limits.length===3&&limits.includes('The '+actor+' chose the sample.')&&
+    limits.includes('I reviewed no other entries in the file.')&&
+    limits.includes('I did not determine that any '+kind+' was invalid.')&&
+    target==="I examined the "+actor+"'s sample of one "+fraction+' of the '+total+
+      ' entries and requested supporting documents for '+requests+' of them.'
+}
+
 function measured(source,target,limits){
   let m=/^I ([a-z]+ed) at (most|least) (\d+) ([a-z ]+) per (shift|day|week|month) during a (\w+)-\5 assignment at a ([a-z ]+)\.$/.exec(source)
   if(m){
@@ -93,5 +109,5 @@ export function equivalentMeasure(e,text){
   const limits=Array.isArray(e.limits)?e.limits:[]
   // Never derive an exact figure from an approximate or disputed source.
   if([e.text,...limits].some(s=>typeof s!=='string'||/\b(?:approximate(?:ly)?|rounded|estimated|estimates?|unverified|uncertain|disputed|incomplete|provisional)\b/i.test(s)))return false
-  return dated(e.text,text,limits)||measured(e.text,text,limits)
+  return dated(e.text,text,limits)||measured(e.text,text,limits)||reviewedSample(e.text,text,limits)
 }
