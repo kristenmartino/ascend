@@ -1,3 +1,4 @@
+import {internalAudience} from './finish.mjs'
 import {evidenceGroup} from '../tailor.mjs'
 import {leadFamily} from './lead.mjs'
 
@@ -75,7 +76,7 @@ export function verifiedResume(ctx,ids){
   const entry=(job,intro)=>{
     const rows=selected.filter(i=>i.job===job.id&&!(intro&&i===lead))
     return [job.name,datedTitle(job),
-      ...(intro?[intro]:[]),...rows.map(i=>'• '+i.text)].join('\n')
+      ...(intro?[intro]:[]),...rows.map(i=>'• '+(internalAudience(i)?'Internal customers — ':'')+i.text)].join('\n')
   }
   if(opening)sections.push(entry(featured,opening))
   const skills=skillLines(ctx,selected)
