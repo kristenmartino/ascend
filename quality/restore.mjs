@@ -53,7 +53,24 @@ export function approvedRestatement(e,draft){
 
 // This is part of the single correction pass. Invalid source selections,
 // mixed evidence and structural errors are never repaired here.
-export function restoreSource(ctx,draft,review){
+function originalParagraph(ctx,source,current,approved){
+  // Only remove a redundant employer introduction when the paragraph
+  // otherwise matches a complete prechecked personal passage byte for byte.
+  if(source.contribution!=='personal'||typeof current!=='string')return
+  const short=name=>name?.replace(/, Inc\.$/,'')
+  const name=short(source.employer)
+  if(!name||name===source.employer||!/^[-A-Za-z0-9 &]+$/.test(name))return
+  const employers=ctx.profile.jobs.filter(j=>short(j.name)?.toLowerCase()===name.toLowerCase())
+  // A second role with the same legal employer is not a second company.
+  if(!employers.some(j=>j.id===source.job)||employers.some(j=>j.name!==source.employer))return
+  const line=approved.find(e=>e.id===source.id&&e.text===source.text)?.firstPerson
+  if(!line?.startsWith('I ')||/[\r\n]/.test(line))return
+  const paragraphs=current.split('\n\n'),expected='At '+name+', '+line
+  if(paragraphs.filter(s=>s===expected).length!==1)return
+  return paragraphs.map(s=>s===expected?line:s).join('\n\n')
+}
+
+export function restoreSource(ctx,draft,review,approved=[]){
   const restored=[]
   if(!review.flags.length||review.repairs.length!==review.flags.length)return restored
   for(const part of new Set(review.repairs.map(r=>r.part))){
@@ -63,7 +80,8 @@ export function restoreSource(ctx,draft,review){
     const source=ctx.evidence.find(e=>e.id===ids[0])
     if(!source)continue
     const current=letter?draft.coverLetter:draft.answers[i]
-    const replacement=approvedRestatement(source,current)
+    const replacement=approvedRestatement(source,current)??
+      (letter&&originalParagraph(ctx,source,current,approved))
     if(!replacement||(!letter&&replacement.length>ctx.strategy.questions[i].limit))continue
     const mentionsOther=ctx.profile.jobs.some(j=>j.id!==source.job&&j.name&&
       current.toLowerCase().includes(j.name.toLowerCase()))

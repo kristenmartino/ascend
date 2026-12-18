@@ -40,6 +40,7 @@ export default function Hosted({children,session,actor}:Props){
   const [notice,notify]=useState('')
   const [busy,wait]=useState(false)
   const [pending,show]=useState<any>(null)
+  const [expired,setExpired]=useState(false)
   const controller=useRef<AbortController|null>(null)
   const active=useRef(false)
   const dialog=useRef<HTMLDialogElement>(null)
@@ -50,7 +51,7 @@ export default function Hosted({children,session,actor}:Props){
     if(!pending)return
     const el=dialog.current!
     el.showModal()
-    const timer=setTimeout(()=>pending.finish(false),Math.max(0,pending.ticket.expires-Date.now()))
+    const timer=setTimeout(()=>setExpired(true),Math.max(0,pending.ticket.expires-Date.now()))
     return ()=>{clearTimeout(timer);el.close()}
   },[pending])
   async function request(body:any,signal:AbortSignal){
@@ -76,24 +77,36 @@ export default function Hosted({children,session,actor}:Props){
     try{
       const {route,wire,reserve}=spec
       const hash=await digest(JSON.stringify([route,wire]))
-      const {ticket,available}=await request({action:'quote',hash,reserve,model:route.model},signal)
-      signal.throwIfAborted()
-      if(ticket.actor!==actor||ticket.hash!==hash||ticket.model!==route.model||ticket.reserve!==reserve)throw Error()
-      const consent=await new Promise<boolean>(resolve=>{
-        let done=false
-        function finish(yes:boolean){
-          if(done)return
-          done=true
-          signal.removeEventListener('abort',cancel)
-          show(null)
-          resolve(yes)
-        }
-        function cancel(){finish(false)}
-        signal.addEventListener('abort',cancel,{once:true})
-        show({ticket,available,route,wire,finish})
-      })
-      signal.throwIfAborted()
-      if(!consent){notify('Cancelled. Nothing sent to the provider.');throw Error('Cancelled')}
+      // Keep the in-memory stage while the user is away. Expiry grants no
+      // consent. Only a separate user action can request a new quote.
+      let ticket
+      for(;;){
+        const quote=await request({action:'quote',hash,reserve,model:route.model},signal)
+        signal.throwIfAborted()
+        ticket=quote.ticket
+        if(ticket.actor!==actor||ticket.hash!==hash||ticket.model!==route.model||ticket.reserve!==reserve||
+          !Number.isSafeInteger(ticket.expires)||ticket.expires<=Date.now())throw Error()
+        const choice=await new Promise<'cancel'|'refresh'|'send'>(resolve=>{
+          let done=false
+          function finish(action:'cancel'|'refresh'|'send'){
+            if(done)return
+            // Background tabs can delay timers. Never spend a late click.
+            if(action==='send'&&Date.now()>=ticket.expires){setExpired(true);return}
+            done=true
+            signal.removeEventListener('abort',cancel)
+            show(null)
+            resolve(action)
+          }
+          function cancel(){finish('cancel')}
+          signal.addEventListener('abort',cancel,{once:true})
+          setExpired(false)
+          show({ticket,available:quote.available,route,wire,finish})
+        })
+        signal.throwIfAborted()
+        if(choice==='cancel'){notify('Cancelled. Nothing sent to the provider.');throw Error('Cancelled')}
+        if(choice==='send'&&Date.now()<ticket.expires)break
+        if(choice!=='refresh')throw Error()
+      }
       count()
       sent=true
       notify('Waiting for '+route.label+'…')
@@ -129,15 +142,19 @@ export default function Hosted({children,session,actor}:Props){
       <span role="status">{notice||'On-device AI · Hosted requests require separate approval.'}</span>
     </section>
     {children}
-    <dialog ref={dialog} className={s.modal} aria-labelledby="draft-consent" onCancel={e=>{e.preventDefault();pending?.finish(false)}}>
+    <dialog ref={dialog} className={s.modal} aria-labelledby="draft-consent" onCancel={e=>{e.preventDefault();pending?.finish('cancel')}}>
       {pending&&<>
         <h2 id="draft-consent">Review before sending</h2>
         <p>{pending.route.provider==='google'?'Google':'OpenAI'} · {pending.route.model} · {pending.route.effort} · {pending.route.task} {pending.route.persona}</p>
         <p>One request, up to <b>{dollars(pending.ticket.reserve)}</b>. Shared balance {dollars(pending.available)} of {dollars(cap)}. No automatic refill.</p>
         <p>The provider receives the text below. Review it for private details. Storage is disabled for this request. Provider retention policies may still apply. No application will be submitted.</p>
         <pre dir="ltr" tabIndex={0} aria-label="Exact provider request">{pending.wire}</pre>
-        <footer><button type="button" autoFocus onClick={()=>pending.finish(false)}>Cancel</button>
-        <button type="button" onClick={()=>pending.finish(true)}>Send once</button></footer>
+        {expired&&<p role="status">This quote expired. Your draft is still here. Refresh the quote, then review the request again before sending.</p>}
+        <footer>
+          {expired&&<button type="button" onClick={()=>pending.finish('refresh')}>Refresh quote</button>}
+          <button type="button" autoFocus onClick={()=>pending.finish('cancel')}>Cancel</button>
+          {!expired&&<button type="button" onClick={e=>{if(e.detail<2)pending.finish('send')}}>Send once</button>}
+        </footer>
       </>}
     </dialog>
   </ModelContext.Provider>

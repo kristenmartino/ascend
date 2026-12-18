@@ -1,3 +1,4 @@
+import {decisionScenario} from './decisions.mjs'
 import {restoreSource} from './restore.mjs'
 import {sampleCopy,sampleGuide,sampleRequest} from './sample-copy.mjs'
 import {correctionPacket,applyCorrection} from './correction.mjs'
@@ -20,12 +21,21 @@ function facts(ctx){
 }
 export function writerPacket(ctx){
   const {role,reference,strategy}=ctx
-  return {version,style:ctx.style,steps:[instructions.strategist,instructions.writer],role,reference,strategy,
+  const exercise=decisionScenario(role)
+  const steps=[instructions.strategist,instructions.writer]
+  steps.push('Address the hiring team directly and close with Sincerely and [NAME]. Keep the letter under 150 words when possible. Show one decision and the consequence of a failed check. Avoid repeating a fact within an answer. When describing an exception, name the constraint, your action and the effect on service in separate sentences if supported. Use the exact firstPerson passage as its own paragraph when available. Leave employer headings on the résumé.')
+  if(exercise)steps.push('Consider this hypothetical decision. Use your own words. Never present it as prior work or a known employer problem. '+exercise.join(' '))
+  return {version,style:ctx.style,steps,role,reference,strategy,
     evidence:facts(ctx).map(e=>{
       // Offer a collaborative action only to the writer. It must pass
       // the same independent passage check as every other candidate.
-      const wording=firstPerson(e.text)??(/^Aligned /.test(e.text)?'I aligned '+e.text.slice(8):undefined)
-      return wording&&!checkPassage(ctx,wording,[e.id]).issues.length?{...e,firstPerson:wording}:e
+      const personal=e.contribution==='personal'
+      const metrics=personal&&/^Defined [^;.!?]+\bmetrics\b[^;.!?]*; performed SQL analysis\b/.test(e.text)
+      const wording=firstPerson(e.text)??(/^Aligned /.test(e.text)?'I aligned '+e.text.slice(8):metrics?'I defined '+e.text.slice(8):undefined)
+      if(!wording||checkPassage(ctx,wording,[e.id]).issues.length)return e
+      // Preserve all clauses, including any continuation carrying a qualifier.
+      const prose=personal?wording.replace(/\. Managed (?=[a-z])/,'. I managed ').replace(/; (performed|defined) /,'. I $1 '):wording
+      return {...e,firstPerson:prose!==wording&&!checkPassage(ctx,prose,[e.id]).issues.length?prose:wording}
     }),employment:ctx.profile.jobs.filter(j=>ctx.evidence.some(e=>j.id===e.job))
       .map(({id,name,title,start,end})=>({id,name,title,start,end})),
     education:ctx.profile.education.filter(line=>!ctx.plan.learning?.credentials.some(c=>c.label===line&&!c.selected)),
@@ -125,7 +135,7 @@ export async function workshop(ctx,{write,critique,revise,correct,audit,signal})
     checks:reviewDraft(snapshot,first).flags})))
   current()
   let result=reviewDraft(snapshot,revision)
-  const restored=restoreSource(snapshot,revision,result)
+  const restored=restoreSource(snapshot,revision,result,request.evidence)
   if(restored.length){
     result=reviewDraft(snapshot,revision)
     if(result.repairs.some(r=>restored.includes(r.part)))return {...result,draft:null}

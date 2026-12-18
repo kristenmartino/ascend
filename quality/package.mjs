@@ -1,3 +1,4 @@
+import {decisionScenario} from './decisions.mjs'
 import {checkPassage} from './factual.mjs'
 import {verifiedResume} from './resume.mjs'
 import {scenario,coverageNote,narrative} from './editorial.mjs'
@@ -163,14 +164,26 @@ export function renderPackage(ctx,choice=null){
   picked.family=leadFamily(picked.family,picked.selected[0])
   const prose=choice?validateProse({lead,support,approach:choice.approach},writingInput(role,picked)):null
   const doc=compose(profile,role,picked,prose,'Application quality preview')
-  const line=(id,continuation=false)=>finish(firstPerson(index.get(id),ctx,continuation))
+  const exercise=decisionScenario(role)
+  const line=(id,continuation=false)=>{
+    const item=index.get(id)
+    const original=finish(firstPerson(item,ctx,continuation))
+    if(!exercise||item.contribution!=='personal')return original
+    const prose=original.replace(/; (defined|wrote|performed) /,'. I $1 ')
+    // Keep the employer on the résumé. Do not force an introduction onto
+    // a compound statement when the complete sentence fails attribution.
+    for(const candidate of [prose,prose.replace(/^At [^,]+, (?=I )/,'')]){
+      if(!checkPassage(ctx,candidate,[id]).issues.length)return candidate
+    }
+    return original
+  }
   const skill=focusLine(ctx,index.get(lead))
   const reason=skill?'The chance to put '+skill+' to work as '+role.title+' at '+role.company+' drew me to the role.':'I’m interested in the '+role.title+' role at '+role.company+'.'
   const close=prose?.approach??doc.coverLetter.split('\n\n').at(-2)
   const angle=scenario(role)||decision(role)
   const hook=angle?angle[0]:reason
   const next=prose?.approach||angle?.[1]||close
-  const coverLetter=['Dear '+role.company+' hiring team,',hook,line(lead),support&&line(support,index.get(lead).job===index.get(support).job),next,'Best,\n'+profile.name].filter(Boolean).join('\n\n')
+  const coverLetter=['Dear '+role.company+' hiring team,',hook,line(lead),support&&line(support,index.get(lead).job===index.get(support).job),next,'Sincerely,\n'+profile.name].filter(Boolean).join('\n\n')
   const answers=strategy.questions.map(({label,ids:matches,limit},i)=>{
     const id=choice?.answers?.[i]??matches[0]
     if(!id)return {label,limit,text:'',ids:[],review:'Find a supported example before answering.'}
@@ -184,7 +197,7 @@ export function renderPackage(ctx,choice=null){
     if(text.length>limit)return {label,limit,text:'',ids:[],review:'A supported answer exceeds this field. Shorten it manually without losing scope.'}
     const review=partial(label)?'Check every subpart, especially the result. Separate examples may describe different projects.':
       motivation(label)?'Confirm the reason is personal and specific.':'Confirm the example directly answers the question.'
-    return {label,limit,text,ids:used,review:coverageNote(label,text)||review}
+    return {label,limit,text,ids:used,review:[coverageNote(label,text,coverLetter),review].filter(Boolean).join(' ')}
   })
   const checks=[...picked.checks,...strategy.gaps.map(x=>'No direct match · '+x)]
   if(!ctx.reference)checks.push('Add a dated employer source before making company-specific claims.')

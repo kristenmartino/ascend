@@ -180,3 +180,28 @@ test('a proposed cut is distinct from a past result',()=>{
   for(const past of ['I cut costs by 50%.','I reduced time by four minutes.','The team cut expenses.'])
     assert.equal(proposedOnly('I would cut the opening. '+past),false)
 })
+
+test('shared definitions and conditional documentation keep the actor and the kind of hold',()=>{
+  const source='Jointly defined the overdue metric with shop supervisors. Documented when a parts hold should pause the clock.'
+  const run=draft=>check(source,[],draft).issues
+  const valid='Supervisors and I defined the overdue metric. I documented when parts holds pause the clock.'
+  assert.equal(valid.length,92)
+  assert.deepEqual(run(valid),[])
+  for(const wrong of [
+    valid.replace('Supervisors and I','I'),
+    valid.replace('Supervisors','Engineers'),
+    valid.replace('when parts holds pause','that every parts hold pauses'),
+    valid.replace('parts holds','holds'),
+    valid.replace('documented','decided')
+  ])assert.ok(run(wrong).length,wrong)
+})
+
+test('unknown adoption stays unknown even with a third-party subject',()=>{
+  const source='Interviewed six tool librarians and proposed showing the next reservation before extending a due date.'
+  const base='I interviewed'+source.slice(11)+' '
+  const run=suffix=>check(source,['Adoption and results are unknown.'],base+suffix)
+  assert.deepEqual(run('I cannot verify whether the proposal was adopted.'),{issues:[],limitations:[2]})
+  for(const suffix of ['Librarians adopted the proposal.','The proposal was adopted.','Librarians rejected it.',
+    'Adoption was 0%.','Adoption was 15%.','I cannot verify whether the proposal was adopted, but it cut delays.'])
+    assert.ok(run(suffix).issues.length,suffix)
+})

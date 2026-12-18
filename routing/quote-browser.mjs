@@ -1,0 +1,105 @@
+// Run on a hosted build compiled only with the fictional Supabase URL.
+// Every request is intercepted. There is no real provider, account or payment.
+import assert from 'node:assert/strict'
+import {readFile} from 'node:fs/promises'
+import {launchBrowser} from '../employer-browser.mjs'
+import {workspace,blankJob,saveJob,today} from '../workflow.mjs'
+import {sampleProfile,sampleJobs} from '../sample-data.mjs'
+import {submissionHold,workspacePaused} from '../submission-pause.mjs'
+
+const origin='https://ascend-test.invalid',actor='mock',email='fixture@example.org'
+const data=saveJob(workspace(),{...blankJob(),...sampleJobs[0],postingInfo:{kind:'edited'}},email,'save')
+data.dailyBatch={ids:[data.jobs[0].id],date:today()}
+assert(submissionHold&&workspacePaused(data))
+const browser=await launchBrowser()
+try{
+ const p=await browser.newPage()
+ await p.setViewport({width:1220,height:900})
+ p.setDefaultTimeout(6000)
+ const quotes=[],sends=[],errors=[]
+ await p.setRequestInterception(true)
+ p.on('pageerror',e=>errors.push(e.message))
+ p.on('request',async req=>{
+  const {pathname:path,origin:site}=new URL(req.url())
+  if(req.url().startsWith('data:image/svg+xml;base64,')&&req.resourceType()==='image')return req.abort()
+  const deny=()=>{errors.push(path);return req.abort()}
+  if(site!==origin)return deny()
+  if(req.method()==='GET'&&(path==='/'||path.startsWith('/_next/static/'))){
+   const file=path==='/'?'.next/server/pages/index.html':'.next'+path.slice(6)
+   const contentType=path==='/'?'text/html; charset=utf-8':path.endsWith('.css')?'text/css':'application/javascript'
+   return req.respond({status:200,contentType,body:await readFile(file)})
+  }
+  const json=body=>req.respond({status:200,contentType:'application/json',body:JSON.stringify(body)})
+  if(path==='/auth/v1/token')return json({access_token:'mock',expires_at:2100000000,user:{email,id:actor}})
+  if(path==='/api/draft'&&req.method()==='POST'){
+   const b=JSON.parse(req.postData())
+   const available=300000000
+   if(b.action==='status')return json({available})
+   if(b.action==='quote'){
+    const n=quotes.push(b)
+    return json({ticket:{...b,id:'test'+n,actor,expires:Date.now()+(n===2?850:120000)},available})
+   }
+   if(b.action==='dispatch'){
+    sends.push([b.ticket.id,b.packet.persona,b.consent])
+    const draft={resume:'• '+sampleProfile.items[0].text,coverLetter:'I built Power BI reports.',answers:[],
+      notes:{letterIds:['report'],answerIds:[],gaps:[]}}
+    return json({id:b.ticket.id,charge:1,value:b.packet.persona==='writer'?JSON.stringify(draft):'Keep the internal scope.'})
+   }
+  }
+  if(req.method()!=='GET')return deny()
+  if(path==='/rest/v1/pipeline')return json([{data,revision:0}])
+  if(path==='/api/study')return json({})
+  if(path==='/favicon.ico'||path.startsWith('/rest/v1/'))return json([])
+  return deny()
+ })
+ // Stop before final review. The fixture never supplies an audit verdict.
+ await p.evaluateOnNewDocument(()=>Object.defineProperty(window,'LanguageModel',{value:{availability:async()=>'available'}}))
+ const click=async(name,scope='body')=>{
+  const el=await p.waitForFunction((n,s)=>[...document.querySelectorAll(s+' :is(button,summary)')].find(e=>
+    e.getClientRects().length&&!e.disabled&&e.textContent.trim().startsWith(n)),{},name,scope)
+  // The standard browser fixture dispatches a DOM click on the
+  // selected control. No live browser or account is used here.
+  await el.evaluate(e=>e.click())
+ }
+ await p.goto(origin)
+ await p.type('input[name=email]',email)
+ await p.type('input[name=password]','fixture')
+ await click('Sign in')
+ await click('Daily applications')
+ await click('Enable hosted drafting')
+ await p.waitForSelector('[aria-label="Drafting provider"] button[aria-pressed=true]')
+ await click('Edit Draft','article')
+ await click('Tailor','dialog')
+ const file=await p.waitForSelector('[aria-label="Application tailoring"] input[type=file]')
+ await file.evaluate((el,profile)=>{
+  const input=new DataTransfer()
+  input.items.add(new File([JSON.stringify(profile)],'fixture.json',{type:'application/json'}))
+  el.files=input.files
+  el.dispatchEvent(new Event('change',{bubbles:true}))
+ },sampleProfile)
+ await click('Plan the full application')
+ await click('Preview package')
+ await click('Review with automatic')
+ const modal='dialog[aria-labelledby="draft-consent"][open]'
+ await click('Send once',modal)
+ await p.waitForFunction(s=>document.querySelector(s)?.innerText.includes('package critic'),{},modal)
+ const wire=()=>p.$eval(modal+' pre',e=>e.textContent)
+ const before=await wire()
+ await p.waitForFunction(s=>document.querySelector(s)?.innerText.includes('Refresh quote'),{},modal)
+ assert.equal(quotes.length,2)
+ assert.equal(sends.length,1)
+ assert.equal(await p.$eval(modal,e=>e.innerText.includes('Send once')),false)
+ await click('Refresh quote',modal)
+ await p.waitForFunction(s=>document.querySelector(s)?.innerText.includes('Send once'),{},modal)
+ assert.equal(await wire(),before)
+ assert.deepEqual(quotes[1],quotes[2])
+ assert.equal(sends.length,1)
+ await click('Send once',modal)
+ await p.waitForFunction(s=>document.querySelector(s)?.innerText.includes('package revision'),{},modal)
+ await click('Cancel',modal)
+ await p.waitForSelector(modal,{hidden:true})
+ assert.deepEqual(sends,[['test1','writer','send-once'],['test3','critic','send-once']])
+ assert.equal(quotes.length,4)
+ assert.deepEqual(errors,[])
+ console.log('Writer sent once. Expired critic stopped. Manual refresh preserved the text and required separate approval. Revision cancelled.')
+}finally{await browser.close()}
