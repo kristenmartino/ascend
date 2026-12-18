@@ -57,3 +57,11 @@ For regression work, test the faithful wording and a minimally changed unsupport
 The preview compares the whole wording with a single cited item and its limits. Supported transformations are narrow. They check who did what, which population or period a number describes, and whether an exclusion is explicit. Wording outside those patterns still goes through normal factual review. Quantities are calculated from the recorded values.
 
 If a paraphrase would imply a precise time or a broader authorization than the evidence establishes, the preview can restore the complete approved wording for a recognized, single-source passage. It marks the change in the preview. It still checks length, attribution, all other claims and the full final audit. An unchanged rejection or a reviewer veto withholds the revision. No reviewed result is saved or submitted here.
+
+## Private desktop writing
+
+The standalone desktop host can pass a local generator into Tailor. The hosted workspace never supplies this callback. A private host must intercept every browser request, isolate the page offline and use the Node-only generator in ollama-local.mjs. It accepts only the already installed pinned Llama 3.1 model at the fixed loopback endpoint. The host must explicitly enable this mode. Never place a private profile, local AI service or local generator bridge on the hosted site.
+
+The desktop adapter draws a proposed opening and next step from role excerpts, drafts professional answers against individual selected sources, requests a separate critique and revises the letter. It uses the standard workshop to reassemble résumé text, test scope and citations, and require a fresh final verdict on each passage. An incomplete answer withholds the package. The evidence-match preview remains unchecked. The local model can reject sound wording or miss a problem. Compare against the original evidence before using any text.
+
+For earlier files, see [Earlier story files](Library.md#earlier-story-files). A related example remains distinct from a direct match to a requirement. Review any unmatched duties, required tools and thresholds separately.
