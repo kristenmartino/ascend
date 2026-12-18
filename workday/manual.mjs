@@ -96,8 +96,8 @@ export function manualModel(hub,row) {
   if (key.length>420 || /[@/?#]/.test(key)) return null
   try {
     const email=fold(row.receipt?.email||'')
-    const branded=cignaRequisition(row)
     const listed=listingSite(row)
+    const branded=cignaRequisition(row)||listed?.requisition
     const requisition=String(submitted?.reqId||row.job?.reqId||branded||(listed && history?.reqId)||'').trim()
     if (listed && history?.reqId) requireCheck(String(history.reqId)===requisition,review)
     if (branded) requireCheck(requisition===branded && (!history?.reqId || String(history.reqId)===branded),review)
@@ -140,6 +140,8 @@ export function connectManual(hub,row,{link,email,requisition,confirmed}) {
     if (!key.startsWith(prefix) || key===model.key) continue
     const prior=other?.data
     if (prior?.owner!==hub.owner || prior.email!==email || !sameSite(prior,site)) continue
+    if (!applicationRef || !prior.applicationRef)
+      requireCheck(prior.requisition!==requisition,'This requisition is already connected for this account. Review the original submission.')
     requireCheck(!applicationRef || applicationRef!==prior.applicationRef,
       'This application link is already connected to another record. Review the original submission.')
   }
@@ -166,7 +168,8 @@ function readCheck(raw,row,record,now) {
     return {statuses:packet.statuses,tasks,tasksVerified:packet.tasksVerified,at:packet.at}
   }
   const lines=text.split(/\r?\n/).map(fold)
-  const employer=lines.includes(fold(row.company)) ||
+  const portalName=listingSite(row)?.portalName
+  const employer=lines.includes(fold(row.company)) || (portalName && lines.includes(fold(portalName))) ||
     (cignaRequisition(row) && lines.includes('the cigna group careers'))
   requireCheck(employer && lines.some(l=>/^my applications(?: \(\d+\))?$/.test(l)),
     'Include the employer name on its own line and the My Applications heading.')
