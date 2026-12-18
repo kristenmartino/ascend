@@ -7,16 +7,16 @@ const spelledCount=/\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven
 const technology=/\b(?:r|power ?bi|power query|salesforce(?: cpq)?|tableau|python|sql|excel|looker|dbt|snowflake|aws|azure|gcp|jira|netsuite|databricks|spark|pandas|java(?:script)?|react|stripe|figma|sap|kubernetes|docker|alteryx|github|chatgpt|claude|copilot|oracle|mongodb|rust|scala|airflow|qlik|r studio|bigquery|hadoop|mysql|postgresql|kafka|redis|zendesk|servicenow|asana|hubspot|workday|smartsheet)\b/gi
 const credential=/\b(?:certifi(?:ed|cates?|cations?)|licensed|degrees?|bachelor['’]?s?|master['’]?s?|doctorate|ph\.?d|mba|pmp|pspo|cpa|scrum master|six sigma|accredited)\b/gi
 const ownership=/\b(?:ran|led|lead|leader|managed|owned|directed|spearheaded|oversaw|headed|founded|solely|independently)\b/gi
-const measure=/\b(?:costs?|revenue|sales|errors?|defects?|savings|profits?|margin|churn|retention|accuracy|latency|delays?|renewals?|waits?|backlogs?|returns?|orders?|requests?|tickets?|time|hours?|days?|weeks?|months?|years?|kilograms?|grams?|pounds?|kg|[kmg]bps|customers?|users?|accounts?|transactions?|invoices?|people|employees|reports?|projects?)\b/gi
+const measure=/\b(?:costs?|expenses?|expenditures?|revenue|sales|errors?|defects?|savings|profits?|margin|churn|retention|accuracy|latency|delays?|renewals?|waits?|backlogs?|returns?|orders?|requests?|tickets?|time|hours?|days?|weeks?|months?|years?|kilograms?|grams?|pounds?|kg|[kmg]bps|customers?|users?|accounts?|transactions?|invoices?|people|employees|reports?|projects?)\b/gi
 const academic=/\b(?:coursework|courses?|class(?:es)?|classroom|academic|capstone|university|college|school|student|seminars?|boot ?camps?|simulations?|training exercises?|practice labs?)\b/i
 const simulated=/\b(?:mock|sandbox|simulated|simulation|practice|role[- ]play(?:ing)?|rehears(?:als?|e[ds]?|ing)|training (?:lab|environment|exercise)|lab exercise|test environment|hypothetical|imaginary|fictitious|fictional|demonstration only|(?:tabletop|training|workshop|emergency|safety|evacuation|fire|rescue|practice|disaster|disaster recovery|business continuity|response|recovery|failover|preparedness) (?:drills?|exercises?))\b/i
 // Practicing a profession is different from practicing a presentation.
 const practicedEvent=/\bpracti[cs](?:ed|ing) (?:[a-z-]+ ){0,4}(?:workshop|session|talk|speech|presentation|demo|demonstration|webinar|briefing|pitch|interview|scenario|drill|exercise|lesson)s?\b/i
 const isSimulation=text=>simulated.test(text)||practicedEvent.test(text)
 const internalAudience=/\b(?:(?:internal|in-house|employee-only|staff-only) (?:reviewers?|teams?|staff|stakeholders?|users?|clients?|customers?|audiences?|testers?|colleagues?|employees?|panels?|previews?|presentations?|demos?|demonstrations?|briefings?)|(?:to|for|with) (?:our |the )?(?:staff|employees|colleagues) only|(?:staff|employees|colleagues|coworkers) (?:in|from|of) (?:my|our|the) (?:[a-z-]+ ){0,3}(?:department|team|division|office|company))\b/i
-const restrictedGroup=/\b(?:only|exclusively|solely) (?:to|for|with) (?:our|my) (?:[a-z-]+ ){0,2}[a-z-]+s\b/i
+const restrictedGroup=/\b(?:only|exclusively|solely) (?:to|for|with|among) (?:(?:our|my|the) )?(?:[a-z-]+ ){0,2}(?:[a-z-]+s|committee|staff|team|board|panel)\b/i
 const staffOnly=/\b(?:(?:only|exclusively|solely) (?:(?:to|for|with) )?(?:our |the )?(?:[a-z-]+ ){0,2}(?:staff|employees|colleagues|team)|(?:staff|employees|colleagues) only)\b/i
-const externalAudience=/\b(?:(?:external|outside|visiting|paying|prospective|potential|enterprise|public) (?:[a-z-]+ )?(?:users?|subscribers?|audiences?|reviewers?|stakeholders?|customers?|clients?|buyers?|participants?|retailers?|partners?|vendors?|distributors?|suppliers?|carriers?|donors?|visitors?)|(?<!internal )(?<!in-house )(?:clients?|customers?|buyers?|subscribers?)(?=$|[,.!?;]|\s+(?:at|on|in|and|during|for|from|with)\b)|the (?:general )?public)\b/i
+const externalAudience=/\b(?:(?:external|outside|visiting|paying|prospective|potential|enterprise|public) (?:[a-z-]+ )?(?:users?|subscribers?|audiences?|reviewers?|stakeholders?|customers?|clients?|buyers?|participants?|retailers?|partners?|vendors?|distributors?|suppliers?|carriers?|donors?|visitors?|sponsors?|passengers?|guests?)|(?<!internal )(?<!in-house )(?:clients?|customers?|buyers?|subscribers?|passengers?|guests?|visitors?|patrons?)(?=$|[,.!?;]|\s+(?:at|on|in|and|during|for|from|with)\b)|the (?:general )?public)\b/i
 const employment=/\b(?:paid|paying|salaried|on the job|at work|professional(?:ly)?|employ(?:ed|ment|er|ee)|client work|production|live (?:work|operations|incidents?|customers?))\b/i
 const automation=/\b(?:automat(?:e[ds]?|ing|ion))\b/i
 const names=/\b(?:[A-Z]{2,}[A-Za-z0-9]*|[A-Z][a-z]+[A-Z]\w*|(?<=\w )[A-Z][a-z]+)\b/g
@@ -78,8 +78,8 @@ function supported(part,draft,job,profile){
 
 const contribution=/\b(?:observed|shadowed|help(?:ed|ing)?|assist(?:ed|ing)?|support(?:ed|ing)?|contribut(?:e|ed|ing)|collaborated|participated|partnered|attended|sat in on|(?:took|taking|recorded) (?:notes|minutes))\b/i
 const results=[
-  /\b(?:increase[ds]?|increasing|grew|boost(?:ed|ing)?|rose|raise[ds]?|growth|climbed|surged|went up|doubled|tripled|expanded|jumped|rise in|gain in|improved(?= (?:customer |client |employee |user )?(?:satisfaction|retention|accuracy|revenue|sales|ratings?)\b))\b/i,
-  /\b(?:cut|cutting|reduce[ds]?|reduction|reducing|lowered|decreased|decrease|fell|dropped|shrank|declined|went down|halved|contracted|dipped|drop in|fall in|decline in|fewer(?=\s+(?!than\b)[a-z]))\b/i,
+  /\b(?:increase[ds]?|increasing|lengthen(?:ed|ing)|grew|boost(?:ed|ing)?|rose|raise[ds]?|growth|climbed|surged|went up|doubled|tripled|expanded|jumped|rise in|gain in|improved(?= (?:customer |client |employee |user )?(?:satisfaction|retention|accuracy|revenue|sales|ratings?)\b))\b/i,
+  /\b(?:cut|cutting|reduce[ds]?|reduction|reducing|lowered|shorten(?:ed|ing)|decreased|decrease|fell|dropped|shrank|declined|went down|halved|contracted|dipped|drop in|fall in|decline in|fewer(?=\s+(?!than\b)[a-z]))\b/i,
   /\b(?:(?:generate[ds]?|generating)(?! (?:[23]d |dimensional )?(?:models?|drawings?|animations?|images?|diagrams?|illustrations?)\b)|brought in|secured|won)\b/i,
   /\b(?:save[ds]?|saving|savings)\b/i
 ]
@@ -132,7 +132,7 @@ function ownedActivities(text){
 
 // Preserve which person or employer performed each action. Sentence order is
 // immaterial. A coordinated verb inherits the actor, never a prior sentence.
-const pastAction=/\b(?:[a-z]{2,}ed|built|ran|took|made|wrote|gave|led|oversaw|sent|did|held|chose|taught|kept|won|sold|drew|set|cut)\b/
+const pastAction=/\b(?:[a-z]{2,}ed|built|ran|took|made|wrote|gave|cast|broke|had(?= (?:the )?(?:final say|last word|deciding vote))|led|oversaw|sent|did|held|chose|taught|kept|won|sold|drew|set|cut)\b/
 const actorName=text=>text.trim().replace(/^(?:the|our|my|a|an) /,'')
 const actorRole=/\b(?:team|manager|director|supervisor|lead|committee|panel|council|jury|trustee|curator|editor|auditor|treasurer|officer|dean|principal|chairperson|reviewer|analyst|colleague|partner|client|vendor|mentor|coordinator|staff|department|unit|division|bureau|office|technician|electrician|contractor|engineer|consultant|board|group|assistant|coworker)s?$/
 // Keep nested attribution ("a memo drafted by another group") even when
@@ -143,13 +143,25 @@ const activeVerb={written:'wrote',given:'gave',chosen:'chose',drawn:'drew'}
 // produce something. Treat active and passive source clauses alike.
 const useOfInput=/\b(?:(?:that|which) ([a-z]+(?: [a-z]+){0,4}) used|used by ([a-z]+(?: [a-z]+){0,4})) to ([a-z]+) (.+)$/
 const pastPurpose={write:'wrote',draw:'drew',build:'built',make:'made',give:'gave',lead:'led',send:'sent'}
+// A role introduced by an article or possessive can be the subject even
+// when the profession is outside the role vocabulary.
+function namedSubject(prefix){
+  return /^(?:a|an|the|our|my) (?:[a-z]+ ){0,2}[a-z]+$/.test(prefix)&&
+    !/\b(?:i|we|they|was|were|is|are|have|had|has|been)$/.test(prefix)
+}
 function attribution(text,employers){
   const actions=[]
   for(const line of sentence(text).split(/[.!?;]\s+/)){
     // A single trailing employer can qualify a coordinated list of actions.
     const places=new Set(employers.filter(name=>locatedActivity(line,name)!=null))
     let actor='i',employer=places.size===1?[...places][0]:'',recipient=''
-    for(const clause of clauses(line)){
+    // An opening time clause may have its own subject. A bare main verb
+    // after the comma resumes the résumé author's implicit first person.
+    const mains=line.replace(/^(?:after|before|when|while) [^,]+,\s+/,intro=>{
+      const main=line.slice(intro.length)
+      return pastAction.exec(main)?.index===0?intro+'i ':intro
+    })
+    for(const clause of clauses(mains)){
       let phrase=words(clause).trim().replace(/^(?:and|while|but|then|whereas|when|although|after|before) /,'')
       // In "sent proposals to the committee, which decided", the decision
       // belongs to the recipient, even when the prior subject is implicit.
@@ -157,6 +169,7 @@ function attribution(text,employers){
       // A possessive relative clause still attributes the decision to
       // the recipient, even when the decision appears as a noun.
       if(relative)phrase=phrase.replace(/^whose decision (?:was|is) to /,'who decided to ')
+      phrase=phrase.replace(/\bmade (?:the |a )?(?:final )?decision to /,'decided to ')
       recipient=actorName(phrase.match(/\b(?:for|to|with|by) ((?:[a-z]+ ){0,4}[a-z]+)$/)?.[1]??'')
       for(const name of employers){
         const location=[' at ',' for '].map(prep=>prep+name+' ').find(loc=>(' '+phrase+' ').includes(loc))
@@ -182,8 +195,9 @@ function attribution(text,employers){
       if(embedded){
         const nested=pastAction.exec(embedded[1])
         if(nested){
-          const subject=actorName(embedded[1].slice(0,nested.index))
-          if(actorRole.test(subject)||/^(?:i|we|he|she|they)$/.test(subject)){
+          const prefix=embedded[1].slice(0,nested.index).trim()
+          const subject=actorName(prefix)
+          if(namedSubject(prefix)||actorRole.test(subject)||/^(?:i|we|he|she|they)$/.test(subject)){
             actions.push({actor:subject,employer,verb:nested[0],object:''})
             phrase=phrase.slice(0,embedded.index).trim()
           }
@@ -202,9 +216,7 @@ function attribution(text,employers){
       const subject=actorName(prefix)
       // Keep a distinct actor for an explicit occupational subject, even
       // outside the role vocabulary. "Who" refers to the prior recipient.
-      const namedSubject=/^(?:a|an|the|our|my) (?:[a-z]+ ){0,2}[a-z]+$/.test(prefix)&&
-        !/\b(?:i|we|they|was|were|is|are|have|had|has|been)$/.test(prefix)
-      if(/^(?:i|we|he|she|they)$/.test(subject)||actorRole.test(subject)||namedSubject)actor=subject
+      if(/^(?:i|we|he|she|they)$/.test(subject)||actorRole.test(subject)||namedSubject(prefix))actor=subject
       else if(relative&&(subject==='who'||(subject==='which'&&actorRole.test(relative))))actor=relative
       const object=phrase.slice(verb.index+verb[0].length).trim().replace(/^(?:the|a|an) /,'')
       actions.push({actor,employer,verb:verb[0],object})
@@ -274,18 +286,37 @@ const proposal=/\b(?:propos(?:ed|al|ing)|suggest(?:ed|ion)|recommend(?:ed|ation)
 const execution=/\b(?:installed|implemented|delivered|executed|launched|deployed|completed|rolled out|shipped|introduced|built|carried out)\b/i
 const observation=/\b(?:recorded|observed|tracked|documented|measured|monitored|reported|noted|witnessed|logged)\b/i
 const causation=/\b(?:caused|drove|achieved|brought about|led to|resulted in|contributed to|responsible for|enabled|produced|directly improved)\b/i
-const simulatedData=/\b(?:synthetic|fabricated|mock|simulated|dummy|fictitious|test|sample) (?:[a-z-]+ ){0,2}(?:data|datasets?|records?|files?|lists?|observations?|readings?|orders?|accounts?|payments?|transactions?|entries|invoices?|tickets?)\b/i
-const liveData=/\b(?:live|actual|real|production) (?:[a-z-]+ ){0,2}(?:data|datasets?|records?|files?|lists?|observations?|readings?|orders?|accounts?|payments?|transactions?|entries|invoices?|tickets?)\b/i
-const jointWork=/\b(?:jointly|together|in (?:partnership|collaboration) with|co[- ]?(?:author(?:s|ed|ing)?|wrote|created|designed|developed|led|produced|presented|founded)|collaborat(?:ed|ively)|(?:with|alongside) (?:a |an |my |our |the )?(?:[a-z]+ ){0,2}(?:colleagues?|coworkers?|teammates?|partners?|peers?|team)|(?:colleague|coworker|teammate|partner|team) and i)\b/i
+const simulatedData=/\b(?:synthetic|invented|fabricated|artificially generated|computer[- ]simulated|mock|simulated|dummy|fictitious|test|sample) (?:[a-z-]+ ){0,2}(?:data|datasets?|records?|files?|lists?|addresses?|profiles?|observations?|readings?|times?|measurements?|timestamps?|orders?|accounts?|payments?|transactions?|entries|invoices?|tickets?)\b/i
+const liveData=/\b(?:live|actual|real|production) (?:[a-z-]+ ){0,2}(?:data|datasets?|records?|files?|lists?|addresses?|profiles?|observations?|readings?|times?|measurements?|timestamps?|orders?|accounts?|payments?|transactions?|entries|invoices?|tickets?)\b/i
+const jointWork=/\b(?:jointly|together|in (?:partnership|collaboration|tandem|cooperation) with|co[- ]?(?:author(?:s|ed|ing)?|wrote|created|designed|developed|led|produced|presented|founded)|collaborat(?:ed|ively)|(?:with|alongside) (?:a |an |my |our |the )?(?:[a-z]+ ){0,2}(?:colleagues?|coworkers?|teammates?|partners?|peers?|team)|(?:colleague|coworker|teammate|partner|team) and i)\b/i
 const soloWork=/\b(?:alone|solo|solely|(?:sole|only) (?:author|writer|creator|designer|contributor|developer|founder|presenter|composer|producer|artist)|independently|single[- ]handedly|by myself|on my own|without (?:help|assistance))\b/i
 // Limit the collaborator inference to creative activities with a person.
-const creativePartner=/\b(?:composed|wrote|arranged|produced|designed|created|illustrated|recorded)\b[^.!?;]*\b(?:with|alongside) (?:a|an|the|our|my) (?:[a-z-]+ ){0,2}(?:guitarist|pianist|violinist|vocalist|instrumentalist|musician|composer|writer|author|designer|producer|illustrator|singer|artist|photographer)\b/i
+const creativePartner=/\b(?:composed|wrote|arranged|produced|designed|developed|created|illustrated|recorded)\b[^.!?;]*\b(?:with|alongside) (?:a|an|the|our|my) (?:[a-z-]+ ){0,2}(?:guitarist|pianist|violinist|vocalist|instrumentalist|musician|composer|writer|author|designer|producer|illustrator|singer|artist|photographer|teacher|nutritionist|dietitian|scientist|journalist|specialist|instructor|educator|coach|consultant|engineer|editor)\b/i
 const forecast=/\b(?:projected|estimated|forecast(?:ed|ing|s)?|predicted|anticipated|expected|projections?|estimates?)\b/i
 const realized=/\b(?:realized|realised|achieved|delivered|generated|secured|saved|actual|resulted in)\b/i
 const writtenOnly=/\b(?:(?:only|exclusively|solely) (?:in writing|(?:via|by|through) e-?mail)|(?:in writing|(?:via|by|through) e-?mail|written (?:responses|communication)) (?:only|exclusively|solely)|e-?mail[- ]only)\b/i
 const spoken=/\b(?:(?:by|over|on|via) (?:the )?(?:tele)?phone|phone calls?|in person|verbally|orally|on (?:the )?calls?|video calls?)\b/i
 const examPrep=/\b(?:(?:prepar(?:e[ds]?|ing)|study(?:ing)?|studied|training) for (?:[\w-]+ ){0,5}(?:exam(?:ination)?|certification|credential|licen[cs]e)|exam prep(?:aration)?)\b/i
 const attained=/\b(?:(?:hold|held|earned|obtained|received|awarded|gained) (?:[\w-]+ ){0,5}(?:credential|licen[cs]e|certification|certificate)|certified|licensed|credentialed|passed (?:[\w-]+ ){0,5}exam(?:ination)?)\b/i
+// "Only to the staff" can expand to an unfamiliar audience even when the
+// new group is not called customers. Look for a new coordinated recipient
+// directly after the restricted group, not a later action in the sentence.
+function expandedGroup(source,draft){
+  const text=normalize(source)
+  if(!/\b(?:only|solely|exclusively) (?:to|for|with|among)\b/.test(text)&&
+    !/\b(?:briefed|addressed|trained|taught|informed|advised|notified|invited|contacted) (?:only|solely|exclusively)\b/.test(text))return false
+  const restricted=text.match(/\b(?:only|solely|exclusively) (?:(?:to|with|among|for) )?(?:(?:our|the|my) )?((?:[a-z-]+ ){0,2}?(?:staff|team|board|committee|panel|faculty|crew|personnel|management|[a-z-]+s))(?= (?:on|about|during|at|for|in|with)\b|[,.!;?]|$)/)
+  if(!restricted)return false
+  const group=restricted[1]
+  const original=words(source)
+  for(const clause of normalize(draft).split(/[;.!?]/)){
+    const tail=(' '+clause).split(' '+group+' and ')[1]
+    if(!tail)continue
+    const added=tail.match(/^(?:the |our |my )?((?:(?!(?:[a-z]+ed|on|about|for|with|in|at|during)\b)[a-z-]+ ){0,3}[a-z-]+s)\b/)
+    if(added&&!original.includes(words(added[1])))return true
+  }
+  return false
+}
 function checkScope(source,draft,issues){
   if(writtenOnly.test(source)&&!spoken.test(source)&&spoken.test(draft))
     issues.add('a spoken channel beyond written communication')
@@ -299,6 +330,7 @@ function checkScope(source,draft,issues){
     issues.add('a projected outcome presented as an achieved result')
   if((internalAudience.test(source)||staffOnly.test(source)||restrictedGroup.test(source))&&!externalAudience.test(source)&&externalAudience.test(draft))
     issues.add('a change from an internal audience to external customers or clients')
+  else if(expandedGroup(source,draft))issues.add('an additional audience beyond the stated group')
   if(proposal.test(source)&&(!proposal.test(draft)||(!execution.test(source)&&execution.test(draft))))
     issues.add('a change from a plan to completed work')
   if(observation.test(source)&&!causation.test(source)&&
@@ -361,6 +393,14 @@ function metrics(text){
     .replace(/\bbetween (\d[\d,.]*%?) and (\d[\d,.]*%?)/g,'$1–$2')
     // "From X to Y" marks a transition. Do not equate it with an interval.
     .replace(/(?<!\bfrom )(?<![\d.,])\b(\d[\d,]*(?:\.\d+)?%?) to (\d[\d,]*(?:\.\d+)?%?)/g,'$1–$2')
+  // Two figures can share a unit but refer to different things, such as
+  // labor costs and supply costs. Keep the modifier with its percentage.
+  const repeated=new Set()
+  const observed=new Set()
+  if(grouped.includes('%'))for(const m of grouped.matchAll(measure)){
+    if(observed.has(m[0]))repeated.add(m[0])
+    observed.add(m[0])
+  }
   for(const raw of clauses(grouped)){
     const frequency=raw.match(periods)?.map(period).join(' ')
     const clause=raw.replace(periods,' ')
@@ -390,10 +430,20 @@ function metrics(text){
       const upper=prefix.match(/(\d[\d,]*(?:\.\d+)?%?)\s*[-–—]\s*$/)?.[1]
       const limit=limitOf(bound)+(lower?' through '+lower:upper?' from '+upper:'')
       const relation=relative?'by':prefix.slice(0,prefix.length-bound.length).trim().match(/\b(?:by|to|from|at)$/)?.[0]
+      // Retain the noun phrase even outside the fixed measure vocabulary.
+      // Otherwise two same-direction changes could trade percentages.
+      const bySubject=!subject&&/%$/.test(match[0])?prefix.match(/\b(?:lowered|lowering|reduced|reducing|raised|raising|increased|increasing|decreased|decreasing|improved|improving|cut|boosted|boosting) (?:the )?([a-z-]+(?: [a-z-]+){0,3}) by $/)?.[1]:undefined
       const outcome=relative&&!subject?tail.match(/^\s+\w+ in (?:the )?([a-z]+(?: [a-z]+)?)/)?.[1]:undefined
       // A dimensional label such as 3D cannot support a count of three.
       const amount=/^\d+$/.test(match[0])&&/^d\b/.test(tail)?match[0]+'d':match[0]
-      pairs.push({amount,subject:subject?.[0]??outcome,limit,relation,frequency,result})
+      let label=subject?.[0]??outcome??bySubject
+      if(subject&&repeated.has(label)&&/%$/.test(amount)&&relation==='by'){
+        const modifier=clause.slice(0,subject.index).trim().split(' ').at(-1)
+        if(modifier&&/^[a-z-]+$/.test(modifier)&&!results.some(re=>re.test(modifier))&&
+          !/^(?:the|a|our|my|their|its|improved|improving|maintained|maintaining)$/.test(modifier))
+          label=modifier+' '+label
+      }
+      pairs.push({amount,subject:label,limit,relation,frequency,result})
     }
     // Store the outcome separately so omitting a figure is allowed. Any
     // retained figure still needs its original subject, limit and direction.
@@ -405,13 +455,22 @@ function metrics(text){
   return pairs
 }
 
+// Treat "and no one else" as an exclusive audience only when the action,
+// recipients and remaining passage are unchanged. Changing or adding a recipient
+// must still trigger the original denial check.
+function sameExclusiveAudience(source,draft){
+  const text=sentence(source)
+  const canonical=text.replace(/\b((?:with|to|among|for) (?:[a-z-]+ ){0,4}[a-z-]+) and no one else$/,'only $1')
+  return text!==canonical&&canonical===sentence(draft).replace(/\b(?:exclusively|solely) (?=with |to |among |for )/,'only ')
+}
+
 // Normalize equivalent decision descriptions only inside denials. Keep the
 // polarity and the action bound together, including any remaining modifiers.
 function deniedScope(phrase,source){
   const normalized=normalize(phrase)
     // Preserve the denied action and its object across finite and gerund forms.
-    .replace(/^(?:not|didn't|didn’t) (issue|approve|authorize|authorise|grant|sign|select|choose|assign|decide|clear|release|certify|review|validate|process|inspect|assess|execute|accept|reject) /,
-      (_,verb)=>'without '+verb.replace(/e$/,'')+'ing ')
+    .replace(/^(?:not|didn't|didn’t) (issue|approve|authorize|authorise|grant|sign|select|choose|assign|dispatch|deploy|impose|cast|set|enroll|schedule|discard|decide|clear|release|certify|review|validate|process|inspect|assess|execute|accept|reject) /,
+      (_,verb)=>'without '+(verb==='set'?'sett':verb.replace(/e$/,''))+'ing ')
     // In a denial, retain the object of the authority being disclaimed.
     // Do not equate requesting or receiving permission with granting it.
     .replace(/\b(?:granting|giving) (permission|access)\b/g,'granting $1')
@@ -464,6 +523,7 @@ export function claimIssue(part,draft,job,profile){
   const denial=/\b(?:never|not|without|no(?! (?:more|fewer|less) than (?:[$£€] *)?\d)|cannot|lacked|lack of|[a-z]+n['’]t)\b[^.,;!?]*/g
   const denied=[...normalize(draft).matchAll(denial)].map(([phrase])=>deniedScope(phrase,part.text))
   for(const [phrase] of normalize(part.text).matchAll(denial)){
+    if(/^no one else$/i.test(phrase)&&sameExclusiveAudience(part.text,draft))continue
     const scope=deniedScope(phrase,part.text)
     if(!denied.some(candidate=>candidate.includes(scope)))issues.add('a removed qualification or denial')
   }
@@ -509,6 +569,12 @@ export function claimIssue(part,draft,job,profile){
   // conceal another one, and avoid idioms such as "at scale".
   check('tool',/\b(?:with|using|used|via|through|on|in|and|plus|alongside)\s+(?:(?:a|an|the|our)\s+)?((?:(?!(?:and|or|with|using|in|on|plus|alongside)\b)(?:[a-z-]+|[23]d)\s+){0,3}?(?:(?<!large )(?<!small )(?<!global )scales?|readers?|printers?|laminators?|mou?lds?|(?:hand|manual|hydraulic|printing) press(?:es)?|sensors?|thermometers?|detectors?|monitoring stations?|cameras?|tablets?|apps?|(?:booking|tracking|scheduling|inventory|management|reporting|online|digital|electronic|captioning|transcription) systems?))\b/gi)
   check('tool',/\b(?:with|using|used|via|through|on|and|plus|alongside)\s+(?:(?:a|an|the|our)\s+)?((?:[a-z-]+\s+){0,3}?(?:platforms?|software|tools?|databases?|dashboards?|suites?|engines?|portals?|gateways?|scanners?|consoles?|(?:internal |proprietary |point[- ]of[- ]sale )systems?))\b/gi)
+  // Check named measurement equipment separately, including an additional
+  // instrument following an already supported one.
+  check('tool',/\b(?:with|using|used|via|and|plus|alongside)\s+(?:(?:a|an|the|our)\s+)?((?:(?!(?:and|or|with|using|plus|alongside)\b)[a-z-]+\s+){0,2}?(?:multimeters?|rangefinders?|gauges?|microscopes?|(?:digital|electronic|mechanical|handheld|tally) counters?|call?ipers?|drones?|yardsticks?|(?:circuit|voltage|electrical|continuity|cable|battery) testers?))\b/gi)
+  // A second design tool can follow a physical one. A generic application
+  // or a job application on its own is not evidence of software use.
+  check('tool',/\b(?:with|and|plus|alongside)\s+(?:(?:a|an|the|our)\s+)?((?:drafting|drawing|mapping|design|modeling|modelling|editing|scheduling|accounting) applications?)\b/gi)
   // Instrumental wording distinguishes software from a job application.
   check('tool',/\b(?:using|used|via|through)\s+(?:(?:a|an|the|our)\s+)?((?:[a-z-]+\s+){1,3}?(?:applications?|apps?))\b/gi)
   check('credential',credential)
