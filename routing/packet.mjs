@@ -9,9 +9,13 @@ import {correctionTask} from '../quality/correction.mjs'
 // Integer ten-millionths of a US dollar per text token. No tools, audio,
 // background tasks or priority service. Price all input as uncached.
 export const rates={'gpt-6.2-sol':[20,100],'gpt-6.3-astra':[80,400],'gemini-4-hydrogen':[15,75]}
-// Allow five 6s identity and ledger calls around generation, inside the 130s function.
-export const providerWait=model=>model==='gpt-6.3-astra'?90000:35000
-export const clientWait=body=>body.action==='dispatch'&&body.ticket?.model==='gpt-6.3-astra'?125000:57000
+// Only the two Astra stages with independently metered output-limit handling
+// get extended time. Leave room for identity, ledger and response handling.
+const extended=(model,packet)=>model==='gpt-6.3-astra'&&packet?.task==='package'&&['writer','critic'].includes(packet.persona)
+export const providerWait=(model,route)=>extended(model,route)?180000:model==='gpt-6.3-astra'?90000:35000
+export const clientWait=body=>body.action==='dispatch'&&body.ticket?.model==='gpt-6.3-astra'
+  ?extended(body.ticket.model,body.packet)?220000:125000
+  :57000
 export const cap=300_000_000
 export const dollars=n=>'$'+(Math.ceil(n/1000)/10000).toFixed(4)
 function check(ok){if(!ok)throw Error('This request is outside hosted drafting. Use the on-device editor.')}
@@ -106,7 +110,7 @@ export function prepare(packet){
   if(task!=='package')check(!/\b(?:citizen(ship)?|sponsorship|visa|work authorization|date of birth|disability|gender|marital status|ethnicity|desired salary|salary expectations|religion|veteran status)\b/i.test(x.request))
   const {route,system}=task==='application'?application(x):task==='package'?packetStage(persona,x):line(task,x)
   check(route.provider!=='browser'&&task===route.task&&persona===route.persona)
-  const maxTokens=route.model==='gpt-6.2-sol'&&task!=='package'?2048:4096
+  let maxTokens=route.model==='gpt-6.2-sol'&&task!=='package'?2048:4096
   const body=requestFor(route,system,JSON.stringify(x),maxTokens,!['critic','correction'].includes(persona))
   // Explicit developer and user messages keep JSON mode and instructions together.
   if(route.provider==='openai'){
@@ -114,10 +118,20 @@ export function prepare(packet){
     body.input=[{role:'developer',content:system},{role:'user',content:body.input}]
     body.service_tier='default'
   }
-  const wire=JSON.stringify(body),bytes=new TextEncoder().encode(wire).length
+  let wire=JSON.stringify(body)
+  const bytes=new TextEncoder().encode(wire).length
   check(bytes<=32000)
   const [a,b]=rates[route.model]
   const maxInput=bytes+1024
+  if(extended(route.model,route)){
+    // Reasoning and text share one output limit. Keep the byte reservation
+    // exact even on long inputs. Both the old and new limits are four digits.
+    maxTokens=Math.min(7680,Math.floor((4_300_000-maxInput*a)/b))
+    check(maxTokens>=4096)
+    body.max_output_tokens=maxTokens
+    wire=JSON.stringify(body)
+    check(new TextEncoder().encode(wire).length===bytes)
+  }
   const spec={route,wire,maxTokens,maxInput,reserve:maxInput*a+maxTokens*b}
   // Derived from the same validated input that is serialized into the quote.
   if(task==='package'&&persona==='writer')spec.expectedAnswers=x.strategy.questions.length
