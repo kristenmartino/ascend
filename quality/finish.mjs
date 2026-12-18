@@ -51,6 +51,31 @@ function intro(ctx,draft,sources){
   return 'letter'
 }
 
+function validationParts(ctx,e){
+  const name=shortName(ctx,e)
+  const parts=/^Owned (the [^.;!?\n]+) for (the [\w -]+ implementation); wrote SQL to (validate [^.;!?\n]+)\.$/.exec(e.text)
+  if(!name||!parts||!/^[-A-Za-z ]+ (?:implemented|built|developed) [^.;!?]+\.$/.test(e.others)||/\b(?:I|me|my|our|we|us)\b/i.test(e.others)||/\b(?:where did|where was|company|employer|organization)\b/i.test(ctx.strategy.questions[0].label))return false
+  const [,owned,project,action]=parts
+  return {name,owned,project,action,complete:'I owned '+owned+' for '+project+'. I wrote SQL to '+action+'. '+e.others}
+}
+
+// A project-first answer can move the employer and implementation onto the
+// SQL clause. Restore only an exact permutation including the team credit.
+function restoreValidation(ctx,draft,evidence){
+  const ids=draft.notes.answerIds?.[0]
+  if(ctx.strategy.questions.length!==1||draft.answers.length!==1||ids?.length!==1)return false
+  const matches=evidence.filter(e=>e.id===ids[0])
+  const e=matches[0]
+  if(matches.length!==1||e.contribution!=='personal'||!e.others)return false
+  const match=validationParts(ctx,e)
+  if(!match)return false
+  const {name,project,action,owned,complete}=match
+  const expected='For '+project+' at '+name+', I wrote SQL to '+action+'. I owned '+owned+'. '+e.others
+  if(draft.answers[0]!==expected)return false
+  draft.answers[0]=complete
+  return true
+}
+
 // A complete validation example has moved from its source into both
 // pieces. Require an exact reversible clause order and the complete credit.
 // Leave the letter's independent source intact, including its qualifiers.
@@ -60,10 +85,9 @@ function separateValidation(ctx,draft,sources){
   if(ids?.length!==1)return false
   const e=sources.find(x=>x.id===ids[0]),other=sources.find(x=>x.id!==ids[0])
   if(!e||!other?.firstPerson||other.firstPerson.includes('\n')||e.contribution!=='personal'||other.contribution!=='personal'||!e.others)return false
-  const name=shortName(ctx,e)
-  const parts=/^Owned (the [^.;!?\n]+) for (the [\w -]+ implementation); wrote SQL to (validate [^.;!?\n]+)\.$/.exec(e.text)
-  if(!name||!parts||!/^[-A-Za-z ]+ (?:implemented|built|developed) [^.;!?]+\.$/.test(e.others)||/\b(?:I|me|my|our|we|us)\b/i.test(e.others)||/\b(?:where did|where was|company|employer|organization)\b/i.test(ctx.strategy.questions[0].label))return false
-  const [,owned,project,action]=parts
+  const match=validationParts(ctx,e)
+  if(!match)return false
+  const {name,owned,project,action,complete}=match
   const line='At '+name+', I wrote SQL to '+action+' for '+project+'.'
   const answer='I owned '+owned+'. '+e.others
   if(draft.answers[0]!==line+' '+answer)return false
@@ -72,7 +96,7 @@ function separateValidation(ctx,draft,sources){
   if(blocks.filter(p=>p===repeated).length!==1||draft.coverLetter.split(line).length!==2)return false
   blocks[blocks.indexOf(repeated)]=other.firstPerson
   draft.coverLetter=blocks.join('\n\n')
-  draft.answers[0]='I owned '+owned+' for '+project+'. I wrote SQL to '+action+'. '+e.others
+  draft.answers[0]=complete
   draft.notes.letterIds=[other.id]
   return true
 }
@@ -85,6 +109,8 @@ export function finishDraft(ctx,first,draft,request,review){
   if(sources.length!==ids.length)return []
   if(review.flags.length===2&&review.repairs.length===2&&review.repairs.some(r=>r.part==='letter')&&
     review.repairs.some(r=>r.part==='answer 1')&&separateValidation(ctx,draft,sources))return ['letter','answer 1']
+  if(review.flags.length===1&&review.repairs.length===1&&review.repairs[0].part==='answer 1'&&
+    restoreValidation(ctx,draft,request.evidence))return ['answer 1']
   const restored=[]
   if(review.flags.some(f=>f.startsWith('Check résumé text and employer')))restored.push(restoreBullet(ctx,first,draft))
   if(review.repairs.some(r=>r.part==='letter'))restored.push(intro(ctx,draft,sources))
