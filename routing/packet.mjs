@@ -45,6 +45,10 @@ export function project(route,input){
   if(route.task==='application'){
     x.current=x.current.filter(r=>r.editable)
     x.evidence={posting:x.evidence.posting}
+  }else if(route.task==='package'&&route.persona==='revision'&&x?.task===workshop.revise){
+    // packetStage already sends these exact instructions in the developer
+    // message. Remove only the duplicate before pricing, approval and hashing.
+    delete x.task
   }else if(route.task!=='package'){
     x.conversation=[]
     if(x.evidenceSource!=='Résumé'){x.evidence=[];x.evidenceSource=''}
