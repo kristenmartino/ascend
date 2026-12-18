@@ -368,3 +368,26 @@ test('indirect implementation claims stay held even when a permissive reviewer a
    assert.equal(!!result.draft,allowed,text+' '+JSON.stringify(result.flags))
  }
 })
+
+test('a team question can credit the exact deliverable to others without quoting internal notes',async()=>{
+ const {workshop}=await import('./desktop.mjs')
+ const {ctx,draft}=projectFixture()
+ ctx.strategy.questions[0]={label:'Who built the reports?',limit:650}
+ for(const [text,allowed] of [
+   ['The reports were built by others.',true],
+   ['I specified the reports. The reports were built by others.',true],
+   ['The reports were built by me.',false],
+   ['The reports were built by us.',false],
+   ['The reports were built by others and me.',false],
+   ['The reports were built by others. I built them.',false],
+   ['The dashboards were built by others.',false],
+   ['The reports were built by platform engineers.',false]
+ ]){
+   const sample={...draft,answers:[text]}
+   const out=await workshop(ctx,{write:()=>sample,critique:()=> 'Check the builder.',revise:()=>sample,
+     audit:({passages})=>passages.map(({part,sources})=>({part,supported:true,complete:true,
+       reason:'Synthetic control.',citations:sources.map(({id,text})=>({id,quote:text}))}))})
+   assert.equal(!!out.draft,allowed,text+' '+JSON.stringify(out.flags))
+   if(allowed)assert.equal(out.draft.answers[0],text)
+ }
+})

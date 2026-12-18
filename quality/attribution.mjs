@@ -59,8 +59,15 @@ export function implementationConflict(e,claim,preceding=''){
   // If the record explicitly separates the specification from delivery,
   // swapping in a different deliverable cannot establish who built it.
   // Exact approved statements remain subject to the caller's source check.
-  if(/\bspecified by (?:her|him|them), built by others\b/i.test(e.others||'')&&
-     /\bbuilt (?:the )?(?:[a-z]+ ){0,3}(?:reports?|dashboards?|models?|etl|pipelines?)\b/.test(claim))return true
+  if(/\bspecified by (?:her|him|them), built by others\b/i.test(e.others||'')){
+    if(/\bbuilt (?:the )?(?:[a-z]+ ){0,3}(?:reports?|dashboards?|models?|etl|pipelines?)\b/.test(claim))return true
+    // Passive credit must preserve both the deliverable and the builder.
+    // Only match a complete source clause and a standalone restatement.
+    if(/\b(?:reports?|dashboards?|models?|etl|pipelines?) (?:was|were) built\b/.test(claim)){
+      const credit=/(?:^|; )reports specified by (?:her|him|them), built by others\.$/i
+      return claim!=='the reports were built by others'||!credit.test(e.others)
+    }
+  }
   const restrictions=[e.others,...(e.limits||[])].filter(s=>typeof s==='string')
     .flatMap(s=>s.toLowerCase().split(/[.;]/))
     .filter(s=>/\b(?:never|did not|didn't|no credit for|built by others|implemented by others|other (?:engineers|members|teams)|engineers built|developers built)\b/.test(s))
