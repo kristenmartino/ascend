@@ -10,7 +10,7 @@ const copy=object({opening:{type:'string',pattern:'^I would (ask|check|compare|t
 function writingBrief(role){
   const example=scenario(role)
   return example?{...brief(role),exercise:example.join(' '),
-    aim:'Use this hypothetical customer decision to make the letter specific. Name the person, the test and the next action. Do not propose a mock call, interview, role play or self-evaluation.'}:brief(role)
+    aim:'Use this hypothetical customer decision to make the letter specific. Describe a role, a concrete test and who acts on the result. Use job functions only, never a personal name. Do not propose a mock call, interview, role play or self-evaluation.'}:brief(role)
 }
 function brief(role){
   const topic={
@@ -59,6 +59,9 @@ export async function localWorkshop(ctx,generate,signal,status=(_message)=>{}){
   function assemble(prose){
     const {opening,closing}=prose
     if(![opening,closing].every(t=>typeof t==='string'&&t.length>12&&t.length<600&&/^I would /i.test(t)))throw Error('Invalid writing response.')
+    // Never invent a named contact in a proposed conversation.
+    if([opening,closing].some(t=>/\b(?:ask|tell|contact|call|meet|speak to|talk to|work with|walk) [A-Z][a-z]+\b/.test(t)))
+      throw Error('Use a role rather than a personal name.')
     const {role,lead,bullets,answers}=basis
     return {resume:bullets.map(e=>'• '+e.text).join('\n'),
       coverLetter:['Dear '+role.company+' hiring team,',opening,narrative(ctx,lead),closing,'Sincerely,\n[NAME]'].join('\n\n'),

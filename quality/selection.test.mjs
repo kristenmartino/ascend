@@ -116,3 +116,10 @@ test('reporting letters connect an available validation example, respecting the 
  const without=renderPackage(prepare({...args,allowedIds:['visual','move']}))
  assert.doesNotMatch(without.coverLetter,/SQL to validate/)
 })
+
+test('local proposals cannot directly address a fabricated contact',async()=>{
+ const ctx=plan('Implementation Manager','Help clinics configure reminders.','Describe a migration project.')
+ await assert.rejects(localWorkshop(ctx,async({format})=>format.properties.answer?
+   {answer:'I managed migration cutover for 80 clients and coordinated readiness checks.'}:
+   {opening:'I would ask Rowan to show me a reminder.',closing:'I would test one exception.'}),/personal name/)
+})
