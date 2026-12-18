@@ -69,6 +69,19 @@ export async function localWorkshop(ctx,generate,signal,status=(_message)=>{}){
     const text=source.firstPerson.replace(/; (defined|wrote|managed|coordinated|validated|tested|specified) /,'. I $1 ')
     return text!==source.firstPerson&&!checkPassage(ctx,text,[source.id]).issues.length?text:source.firstPerson
   }
+  function fitOutcome(source,limit){
+    const full=decisionText(source)
+    if(full.length<=limit)return full
+    const original=source.firstPerson
+    if(original.length<=limit)return original
+    // Only shorten framing. Do not trim result sentences, actors, figures
+    // or their qualifiers. An unfit answer still goes to the length veto.
+    const concise=original.replace(/\bin order to\b/g,'to')
+    for(const candidate of [concise,concise.replace(/^I coordinated ([a-z -]+) across teams(?=\.)/,'I coordinated $1')]){
+      if(candidate.length<=limit&&!checkPassage(ctx,candidate,[source.id]).issues.length)return candidate
+    }
+    return original
+  }
   const steps=nextSteps[businessFocus(ctx.role)]
   // No invented customer identifiers in a hypothetical record check.
   const openingPattern="^I would (check|compare|trace|follow|review) (a|an|the|one) [a-z ,'-]+[.]$"
@@ -101,9 +114,9 @@ export async function localWorkshop(ctx,generate,signal,status=(_message)=>{}){
       const source=ranked.find(e=>!answers.some(a=>a.id===e.id))||ranked[0]
       if(!source)throw Error('No supported answer.')
       // A confirmed result can still be followed by a plausible but invented
-      // consequence. For these questions keep the full checked source together.
+      // consequence. Keep the checked action and result together.
       if(outcomeQuestion(q.label)){
-        answers.push({id:source.id,text:decisionText(source),source})
+        answers.push({id:source.id,text:fitOutcome(source,q.limit),source})
         continue
       }
       const result=await run('Drafting a professional answer…','Answer the business question directly. Keep the actual alternatives and criteria, the people involved, and any documented result together. Keep team attribution and every numerical qualifier. A goal, workload or project size is not evidence of success. Preserve the entire source.firstPerson wording unless a shorter exact excerpt works better. Never repeat the question as personal experience. Do not infer a problem, outcome or result. Never claim a change without explicit evidence.',{question:q.label,limit:q.limit,source},object({answer:str}))
@@ -130,7 +143,11 @@ export async function localWorkshop(ctx,generate,signal,status=(_message)=>{}){
         const {role}=basis
         const replacement=await run('Correcting flagged prose…',letterTask(role)+' Avoid any unsupported claims flagged in checks.',{role:writingBrief(role),checks:p.checks},letterFormat)
         fixes.push({part:p.part,text:assemble(replacement).coverLetter})
-      }else fixes.push({part:p.part,text:p.sources[0]?.firstPerson})
+      }else{
+        const source=p.sources[0]
+        const text=source?.firstPerson&&outcomeQuestion(p.question)?fitOutcome(source,p.limit):source?.firstPerson
+        fixes.push({part:p.part,text})
+      }
     }
     return fixes
   }

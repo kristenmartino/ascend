@@ -99,3 +99,33 @@ test('an invented customer identifier cannot survive a proposed check',async()=>
    await assert.rejects(localWorkshop(ctx,generate),/anonymous record/)
  }
 })
+
+test('a documented behavior change survives first-person conversion only with the correct source',()=>{
+ const action=row('workflow','Coordinated billing fixes that changed how Finance reviewed invoice errors.')
+ const p={...profile,items:[...profile.items,action]}
+ const ctx=prepare({profile:p,job:pay,allowedIds:[action.id,result.id]})
+ const wording='I coordinated billing fixes that changed how Finance reviewed invoice errors.'
+ assert.equal(writerPacket(ctx).evidence.find(e=>e.id===action.id).firstPerson,wording)
+ assert.deepEqual(checkPassage(ctx,wording,[action.id]).issues,[])
+ for(const unsupported of [wording.replace('Finance','Sales'),wording.replace('reviewed','eliminated'),wording.replace('coordinated','approved')])
+   assert.ok(checkPassage(ctx,unsupported,[action.id]).issues.length)
+ assert.ok(checkPassage(ctx,wording,[result.id]).issues.length)
+})
+
+test('a short outcome field preserves the actor, threshold and final audit or withholds the draft',async()=>{
+ const label='Describe a billing problem you coordinated across teams. What was the measurable outcome?'
+ const compact='I coordinated billing fixes. The program reduced invoice errors by at least 12%.'
+ const run=(limit,coverage='complete')=>localWorkshop(prepare({profile,job:pay,questions:[{label,limit}]}),async({format})=>{
+   assert.ok(!format.properties.answer)
+   if(format.properties.feedback)return {feedback:'Keep the threshold.'}
+   if(format.properties.reason)return {factual:'grounded',coverage,reason:'Review scope.',id:result.id,quote:'Coordinated billing fixes'}
+   return {opening:'I would check the invoice against the payment.',closing:format.properties.closing.enum[0]}
+ })
+ for(const limit of [90,compact.length]){
+   const r=await run(limit)
+   assert.deepEqual(r.draft?.answers,[compact])
+   assert.equal(r.auditRows.length,2)
+ }
+ assert.equal((await run(compact.length-1)).draft,null)
+ assert.equal((await run(90,'incomplete')).draft,null)
+})
