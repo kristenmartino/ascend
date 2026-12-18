@@ -103,8 +103,16 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
       await p.waitForFunction(sel=>document.querySelector(sel)?.innerText.includes('Check evidence for tool “Tableau”'),{},panel)
       assert(await p.$eval(panel,e=>[...e.querySelectorAll('button')].find(b=>b.textContent==='Accept').disabled))
       const after=panel+' label textarea'
+      if(scope==='article'){
+        await p.$eval(after,e=>e.select())
+        await p.keyboard.sendCharacter('• I created weekly sales reports.')
+        await click('Accept')
+        await click('Review selected edits in Materials')
+        await p.waitForFunction(sel=>document.querySelector(sel)?.innerText.includes('without first-person pronouns'),{},panel)
+      }
       await p.$eval(after,e=>e.select())
       await p.type(after,'• Created weekly sales reports.')
+      assert.equal(await p.$eval(panel,e=>e.innerText.includes('without first-person pronouns')),false)
     }
     await correctChat('article')
     await click('Review Application')

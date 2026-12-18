@@ -236,7 +236,7 @@ function sameSequence(source,draft,original,proposed){
 function checkAttribution(source,draft,profile,issues){
   // Fronted locations in the original can establish context even if no
   // profile is attached. Never learn a new employer from the proposed edit.
-  const locations=[...source.matchAll(/\b[Aa]t ((?:[A-Z][\w&.-]* ){0,4}[A-Z][\w&.-]*),/g)]
+  const locations=[...source.matchAll(/\b[Aa]t ((?:[A-Z][\w&.-]* ){0,4}[A-Z][\w&.-]*)(?=,| (?:I|[Ww]e)\b)/g)]
   const employers=[...(profile?.jobs??[]).map(job=>job.name),...locations.map(m=>m[1])]
     .map(name=>words(name).trim()).filter(Boolean).sort((a,b)=>b.length-a.length)
   const original=attribution(source,employers)

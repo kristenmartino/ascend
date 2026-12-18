@@ -1306,3 +1306,18 @@ test('#46 workshop limits and physical tools remain grounded across editors',()=
     assert.equal(claimIssue({text:after},after),'')
   }
 })
+
+test('#46 preserve employer attribution without commas or a connected profile',()=>{
+  const first='At Northwind I sorted donations.',second='At Cloud Pine I supervised volunteers.'
+  const role={...claimJob,coverLetter:first+' '+second}
+  const rows=documents(role),part=rows.find(row=>row.field==='coverLetter')
+  const snapshot=structuredClone({role,rows})
+  for(const apply of [
+    text=>revise(role.coverLetter,part,text,null,role),
+    text=>stageChanges(role,rows,[{id:part.id,after:text}]).coverLetter
+  ]){
+    assert.equal(apply(second+' '+first),second+' '+first)
+    assert.throws(()=>apply('At Northwind I supervised volunteers. At Cloud Pine I sorted donations.'),/different employer/)
+    assert.deepEqual({role,rows},snapshot)
+  }
+})
