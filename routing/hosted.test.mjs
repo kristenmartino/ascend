@@ -189,7 +189,14 @@ test('Astra gets time for generation and reconciliation only on dispatch',async 
     assert.ok(providerWait(model)<wait&&wait<130000)
     await generate({model,provider:'openai'},'{}','mock',async()=>Response.json({ok:true}))
   }
-  assert.deepEqual(waits,[90000,35000,35000])
+  const route=plan({task:'package',persona:'critic'})
+  const request={action:'dispatch',ticket:{model:route.model},packet:{task:route.task,persona:route.persona}}
+  assert.equal(clientWait(request),220000)
+  assert.equal(clientWait({...request,action:'quote'}),57000)
+  assert.equal(providerWait(route.model,route),180000)
+  assert.equal(providerWait(route.model,{task:'package',persona:'revision'}),90000)
+  await generate(route,'{}','mock',async()=>Response.json({ok:true}))
+  assert.deepEqual(waits,[90000,35000,35000,180000])
 })
 
 test('one reserved failure produces only bounded diagnostics and no retry',async()=>{
@@ -241,6 +248,7 @@ test('Astra package writer checks the meter separately and never releases discar
     output:[{type:'reasoning'}]}
   for(const [label,change,status,reason] of [
     ['valid',{},200],
+    ['complete with extended reasoning',{max_output_tokens:spec.maxTokens,usage:{input_tokens:300,output_tokens:4200,total_tokens:4500,output_tokens_details:{reasoning_tokens:4100}}},200],
     ['snapshot',{model:model+'-2026-12-01'},200],
     ['cap without text',limited,422,'output-limit'],
     ['cap with partial draft',{...limited,output:[{...msg(marker),status:'incomplete'}]},422,'output-limit'],
@@ -259,7 +267,7 @@ test('Astra package writer checks the meter separately and never releases discar
     ['provider error',{...limited,error:{message:marker}},502,'completion'],
     ['missing usage',{usage:null},502,'input-count'],
     ['over input',{usage:{input_tokens:spec.maxInput+1,output_tokens:10,total_tokens:spec.maxInput+11}},502,'input-count'],
-    ['over output',{...limited,usage:{input_tokens:300,output_tokens:4097,total_tokens:4397}},502,'output-count'],
+    ['over output',{...limited,usage:{input_tokens:300,output_tokens:spec.maxTokens+1,total_tokens:spec.maxTokens+301}},502,'output-count'],
     ['cap with inconsistent usage',{...limited,usage:{...limited.usage,total_tokens:4096}},502,'token-total'],
     ['inflated reasoning',{...limited,usage:{...limited.usage,output_tokens_details:{reasoning_tokens:4097}}},502,'token-details'],
     ['different limit',{...limited,max_output_tokens:8192},502,'output-bound'],
@@ -324,6 +332,10 @@ test('Astra package critic accepts plain text and discards only known metered fa
     usage:{input_tokens:300,output_tokens:4096,total_tokens:4396},output:[{type:'reasoning'}]}
   for(const [name,raw,status,reason] of [
     ['complete',valid,200],
+    ['beyond old cap',{...valid,max_output_tokens:spec.maxTokens,usage:{input_tokens:300,output_tokens:5000,total_tokens:5300,output_tokens_details:{reasoning_tokens:4800}}},200],
+    ['new cap',{...limited,max_output_tokens:spec.maxTokens,usage:{input_tokens:300,output_tokens:spec.maxTokens,total_tokens:spec.maxTokens+300}},422,'output-limit'],
+    ['over new cap',{...limited,usage:{input_tokens:300,output_tokens:spec.maxTokens+1,total_tokens:spec.maxTokens+301}},502,'output-count'],
+    ['stale cap',{...valid,max_output_tokens:4096},502,'output-bound'],
     ['cap',limited,422,'output-limit'],
     ['partial',{...limited,output:[{...message('private'),status:'incomplete'}]},422,'output-limit'],
     ['blank',{...valid,output:[message(' ')]},422,'text-size'],
@@ -363,4 +375,46 @@ test('Astra package critic accepts plain text and discards only known metered fa
     assert.equal(attempts,1)
     assert.equal(settles,Number(status!==502||name==='unconfirmed settlement'))
   })
+})
+
+test('only Astra package drafting and critique get extra output inside the quoted ceiling',async()=>{
+  const ctx=workshop({profile:sampleProfile,job:sampleJobs[0],questions:[]})
+  const writer=writerPacket(ctx)
+  const critic=reviewerPacket(ctx,{resume:'Fixture',coverLetter:'Example.',answers:[]})
+  const questions=Array(2).fill({label:'Describe a project where you used SQL to check sales reports.',limit:250})
+  const make=(persona,x)=>project({task:'package',persona},JSON.stringify(x,(k,v)=>k==='url'?undefined:v))
+  const complex={...writer,strategy:{...writer.strategy,questions}}
+  for(const packet of [make('critic',critic),make('writer',complex)]){
+    const check=p=>{
+      const spec=prepare(p),body=JSON.parse(spec.wire)
+      assert.equal(spec.route.model,'gpt-6.3-astra')
+      assert.equal(body.reasoning.effort,'max')
+      assert.equal(body.max_output_tokens,spec.maxTokens)
+      assert.ok(spec.maxTokens>4096&&spec.maxTokens<=7680)
+      assert.equal(spec.maxInput,Buffer.byteLength(spec.wire)+1024)
+      assert.equal(spec.reserve,spec.maxInput*80+spec.maxTokens*400)
+      assert.ok(spec.reserve<=4_300_000)
+      return spec
+    }
+    const small=check(packet)
+    const padded=structuredClone(packet)
+    padded.input.role.padding='Résumé'
+    padded.input.role.padding+='x'.repeat(31999-Buffer.byteLength(prepare(padded).wire))
+    const large=check(padded)
+    assert.equal(large.maxInput,31999+1024)
+    assert.ok(large.maxTokens<small.maxTokens)
+    padded.input.role.padding+='xx'
+    assert.throws(()=>prepare(padded))
+    const {call,sent,calls}=fixture()
+    const legacy=JSON.stringify({...JSON.parse(small.wire),max_output_tokens:4096})
+    const [,q]=await call({action:'quote',hash:digest(JSON.stringify([small.route,legacy])),model:small.route.model,reserve:small.maxInput*80+4096*400})
+    const [status]=await call({action:'dispatch',packet,ticket:q.ticket,consent:'send-once'})
+    assert.notEqual(status,200)
+    assert.equal(calls.size,0)
+    assert.equal(sent.length,0)
+  }
+  for(const p of [make('writer',writer),make('critic',{...critic,questions}),
+    make('revision',{request:complex,first:{},feedback:'Review',task:'Revise',checks:[]})]){
+    assert.equal(prepare(p).maxTokens,4096)
+  }
 })

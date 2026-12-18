@@ -19,7 +19,7 @@ class ProviderFailure extends Error{
 export async function generate(route,wire,key,send=fetch){
   const google=route.provider==='google'
   const headers={'Content-Type':'application/json',...(google?{'x-goog-api-key':key,'Api-Revision':'2026-05-20'}:{Authorization:'Bearer '+key})}
-  const signal=AbortSignal.timeout(providerWait(route.model))
+  const signal=AbortSignal.timeout(providerWait(route.model,route))
   try{
     const r=await send(endpoints[route.provider],{method:'POST',body:wire,headers,redirect:'error',cache:'no-store',signal})
     if(!r.ok)throw new ProviderFailure('http',r.status)
