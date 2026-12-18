@@ -176,3 +176,50 @@ test('a lost reserve reply is reconciled by nonce and never causes a second send
   assert.equal(sent.length,0)
   assert.equal(await ledger('',actor,'balance'),null)
 })
+
+test('Astra gets time for generation and reconciliation only on dispatch',async t=>{
+  const {clientWait,providerWait}=await import('./packet.mjs')
+  const waits=[]
+  t.mock.method(AbortSignal,'timeout',ms=>{waits.push(ms);return new AbortController().signal})
+  for(const model of ['gpt-6.3-astra','gpt-6.2-sol','gemini-4-hydrogen']){
+    const ticket={model}
+    const wait=clientWait({action:'dispatch',ticket})
+    assert.equal(clientWait({action:'quote',ticket}),57000)
+    assert.equal(wait,model==='gpt-6.3-astra'?125000:57000)
+    assert.ok(providerWait(model)<wait&&wait<130000)
+    await generate({model,provider:'openai'},'{}','mock',async()=>Response.json({ok:true}))
+  }
+  assert.deepEqual(waits,[90000,35000,35000])
+})
+
+test('one reserved failure produces only bounded diagnostics and no retry',async()=>{
+  for(const [reason,send] of [
+    ['timeout',async()=>{throw new DOMException('private draft','TimeoutError')}],
+    ['http',async()=>new Response('private draft',{status:429})],
+    ['transport',async()=>{throw Error('private draft')}],
+    ['invalid-json',async()=>new Response('private draft')],
+    ['validation',async()=>Response.json({text:'private draft'})],
+    ['settlement',async()=>Response.json(result)]
+  ]){
+    const {host,call,quote}=fixture()
+    const events=[]
+    const request=await quote()
+    const ledger=host.ledger
+    host.report=e=>events.push(e)
+    host.send=(route,wire)=>generate(route,wire,'secret',send)
+    if(reason==='settlement')host.ledger=async(...args)=>{
+      if(args[2]==='settle')throw Error('private draft')
+      return ledger(...args)
+    }
+    const [status,r]=await call(request)
+    assert.equal(status,502)
+    assert.equal((await call(request))[0],409)
+    assert.equal((await call({action:'status'}))[0],409)
+    const expected={model:spec.route.model,reference:digest(request.ticket.id).slice(0,16),elapsedMs:0}
+    if(['validation','settlement'].includes(reason))expected.stage=reason
+    else Object.assign(expected,{stage:'provider',reason})
+    if(reason==='http')expected.http=429
+    assert.deepEqual(events,[expected])
+    assert.doesNotMatch(JSON.stringify(r),/private draft|secret|429|TimeoutError/)
+  }
+})

@@ -9,6 +9,9 @@ import {correctionTask} from '../quality/correction.mjs'
 // Integer ten-millionths of a US dollar per text token. No tools, audio,
 // background tasks or priority service. Price all input as uncached.
 export const rates={'gpt-6.2-sol':[20,100],'gpt-6.3-astra':[80,400],'gemini-4-hydrogen':[15,75]}
+// Allow five 6s identity and ledger calls around generation, inside the 130s function.
+export const providerWait=model=>model==='gpt-6.3-astra'?90000:35000
+export const clientWait=body=>body.action==='dispatch'&&body.ticket?.model==='gpt-6.3-astra'?125000:57000
 export const cap=300_000_000
 export const dollars=n=>'$'+(Math.ceil(n/1000)/10000).toFixed(4)
 function check(ok){if(!ok)throw Error('This request is outside hosted drafting. Use the on-device editor.')}

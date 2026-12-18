@@ -11,7 +11,9 @@ create table ascend_ai.calls (
   nonce uuid primary key, actor uuid not null, model text not null,
   reserved integer not null check(reserved between 1 and 5000000),
   charge integer check(charge between 0 and reserved),
-  started timestamptz not null default now(), settled timestamptz
+  started timestamptz not null default now(), settled timestamptz,
+  unverified_maximum boolean not null default false
+    check (not unverified_maximum or (charge is not null and charge=reserved and settled is not null))
 );
 alter table ascend_ai.pool enable row level security;
 alter table ascend_ai.calls enable row level security;
