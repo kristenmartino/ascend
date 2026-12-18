@@ -1,0 +1,105 @@
+{
+  "version": "studio-fiction-1",
+  "name": "Avery Fable",
+  "contact": "Avery Fable\nPortland, OR  |  avery@example.invalid  |  503-555-0134",
+  "education": ["BS, Information Systems | Lakepaper College"],
+  "jobs": [
+    {"id":"lamp","name":"Lampwick Equipment Co-op","title":"Product Operations Analyst","start":"2023-04","end":"2026-03"},
+    {"id":"trail","name":"Trail Loom Excursions","title":"Business Systems Analyst","start":"2020-08","end":"2023-03"},
+    {"id":"EMP-INDEPENDENT","name":"Independent projects","title":"Prototype Developer","start":"2026-04","end":null}
+  ],
+  "items": [
+    {
+      "id":"queue","variant":"queue-1","job":"lamp",
+      "text":"Built a Power BI dashboard for tool repair queues and reconciled weekly counts against closed tickets in SQL.",
+      "topics":["Power BI","SQL","work orders","operations reporting","dashboard","repairs"],
+      "limits":["No real-time refresh or measured reduction in repair times."],
+      "contribution":"Built and reconciled the report."
+    },
+    {
+      "id":"aging","variant":"aging-1","job":"lamp",
+      "text":"Defined the overdue repair metric with shop supervisors and documented when a parts hold should pause the clock.",
+      "topics":["metrics","reporting","business rules","service levels","wait time","repair backlog"],
+      "limits":["The team agreed on the definition together."],
+      "contribution":"Facilitated agreement on the rule."
+    },
+    {
+      "id":"loan","variant":"loan-1","job":"lamp",
+      "text":"Interviewed six tool librarians about loan renewals and proposed showing the next reservation before extending a due date.",
+      "topics":["customer interviews","discovery","product","renewals","reservations","user research"],
+      "limits":["No evidence of adoption or a shipped feature."],
+      "contribution":"Conducted interviews and proposed a design."
+    },
+    {
+      "id":"scan","variant":"scan-1","job":"lamp",
+      "text":"Wrote acceptance criteria for duplicate barcode scans and reproduced a failed equipment return on a shared checkout kiosk.",
+      "topics":["acceptance testing","defects","technical product","requirements","barcode","returns"],
+      "limits":["An engineer implemented the fix."],
+      "contribution":"Defined acceptance criteria and reproduced the defect.",
+      "others":"Engineering wrote the scanner fix."
+    },
+    {
+      "id":"manifest","variant":"manifest-1","job":"trail",
+      "text":"Mapped passenger records to a booking system and supported migration testing by checking group sizes against tour manifests.",
+      "topics":["field mapping","booking","implementation","migration","testing","records"],
+      "limits":["The migration lead owned cutover."],
+      "contribution":"Mapped fields and supported testing.",
+      "others":"The migration lead owned cutover."
+    },
+    {
+      "id":"refill","variant":"refill-1","job":"trail",
+      "text":"Traced 17 duplicate refund entries in a one-week SQL sample to a repeated import and shared the affected rows with Finance.",
+      "topics":["billing","reconciliation","refunds","SQL","imports","exceptions","finance"],
+      "limits":["Entries in one sample only. No verified cash impact or broader rate."],
+      "scopes":["One week of entries."],
+      "contribution":"Investigated and reported the duplicates."
+    },
+    {
+      "id":"guides","variant":"guides-1","job":"trail",
+      "text":"Ran booking workshops for tour guides and added an example of a split reservation to the onboarding guide after a practice session.",
+      "topics":["implementation","user training","onboarding","documentation","feedback","booking"],
+      "limits":["No adoption measurement or team management."],
+      "contribution":"Facilitated workshops and wrote the example."
+    },
+    {
+      "id":"sandbox","variant":"sandbox-1","job":"EMP-INDEPENDENT",
+      "text":"Built a Python prototype that replayed synthetic equipment reservations through a mock API to test overlapping bookings.",
+      "topics":["Python","API","reservation conflicts","prototype","testing","simulation"],
+      "limits":["Synthetic data only. No production integration or real users."],
+      "contribution":"Built the prototype independently."
+    }
+  ],
+  "roles": [
+    {
+      "id":"RF-BI-DEV","name":"Operations Analytics",
+      "keywords":["analyst","reporting","analytics","business intelligence"],
+      "targets":["Operations Reporting Analyst","Business Intelligence Analyst","Data Analyst","Analytics Lead"],
+      "theme":"I trace operational measures back to the tickets, transactions and rules behind each count.",
+      "lead":["queue","aging","refill"],"support":["manifest"],"skills":["sql","bi","metric"]
+    },
+    {
+      "id":"RF-BSA","name":"Business Systems Implementation",
+      "keywords":["implementation","systems","migration","onboarding"],
+      "targets":["Business Systems Analyst","Implementation Specialist","Customer Onboarding Specialist","Migration Consultant"],
+      "theme":"I map records, test workflows and teach staff how to handle the exceptions they encounter in practice.",
+      "lead":["manifest","guides","scan"],"support":["refill"],"skills":["map","uat","training"]
+    },
+    {
+      "id":"RF-TECH-PM","name":"Technical Product Operations",
+      "keywords":["product","discovery","platform"],
+      "targets":["Product Operations Analyst","Product Specialist","Technical Product Manager","Platform Product Manager"],
+      "theme":"I turn user interviews and reproducible failures into proposals and testable product requirements.",
+      "lead":["loan","scan"],"support":["sandbox","aging"],"skills":["research","uat","python"]
+    }
+  ],
+  "skills": [
+    {"id":"sql","label":"SQL","basis":"professional","links":["queue","refill"]},
+    {"id":"bi","label":"Power BI","basis":"professional","links":["queue"]},
+    {"id":"metric","label":"Metric definitions","basis":"professional","links":["aging"]},
+    {"id":"map","label":"Field mapping","basis":"professional","links":["manifest"]},
+    {"id":"uat","label":"Acceptance criteria","basis":"professional","links":["scan"]},
+    {"id":"training","label":"User training","basis":"professional","links":["guides"]},
+    {"id":"research","label":"User interviews","basis":"professional","links":["loan"]},
+    {"id":"python","label":"Python API prototyping","basis":"portfolio","links":["sandbox"]}
+  ]
+}

@@ -1,0 +1,62 @@
+[
+  {
+    "id":"studio-01","family":"analytics",
+    "job":{"title":"Operations Reporting Analyst","company":"Copperfin Bicycle Works","descriptionKind":"full","description":"Our bicycle repair depots disagree about whether a bike awaiting a replacement part belongs in the overdue queue. Define a consistent wait time metric with shop supervisors. Build a weekly Power BI dashboard and use SQL to reconcile totals to closed work orders. Investigate defects with depot managers and explain any remaining discrepancies in the weekly review."},
+    "questions":[{"label":"Describe a reporting rule you agreed on with operational users. Which exception mattered?","limit":450},{"label":"How would you check the dashboard against work orders before its first release?","limit":420}]
+  },
+  {
+    "id":"studio-02","family":"analytics",
+    "job":{"title":"Data Analyst","company":"Foamdeck Ferry Club","descriptionKind":"full","description":"Ferry agents issue credits when weather changes the sailing schedule. Investigate duplicate refunds in daily booking imports with SQL. Show Finance how many entries are affected and distinguish duplicate records from confirmed losses. Propose a way to check each new file and flag unusual changes without holding up a normal sailing."},
+    "questions":[{"label":"Describe a duplicate import you investigated. How large was the sample and who received your findings?","limit":380},{"label":"How would you determine whether a duplicate refund entry represents a cash loss?","limit":380}]
+  },
+  {
+    "id":"studio-03","family":"analytics",
+    "job":{"title":"Business Intelligence Analyst","company":"Owlgrain Seed Exchange","descriptionKind":"full","description":"Our seed exchange sends members weekly reports on delayed swaps. Own metric definitions with branch managers and reconcile missing returns to source transactions. Build interactive reporting in Power BI and explain the difference between an open request and a late shipment. Knowledge of forecasting models is welcome."},
+    "questions":[{"label":"What experience do you have with dashboard reconciliation?","limit":300},{"label":"Why are you interested in reporting for our seed exchange?","limit":350}]
+  },
+  {
+    "id":"studio-04","family":"analytics",
+    "job":{"title":"Analytics Lead","company":"Lanterncove Stage Rentals","descriptionKind":"full","description":"Manage a team of analysts responsible for rental demand forecasting across our touring regions. Formal people management and production forecasting experience are required. Establish SQL quality checks for booking records and present a weekly report that separates booked inventory from equipment awaiting repairs."},
+    "questions":[{"label":"Describe your role in managing direct reports and developing production forecasting models.","limit":460},{"label":"Which booking data checks would you put in the weekly report?","limit":350}]
+  },
+  {
+    "id":"studio-05","family":"systems",
+    "job":{"title":"Implementation Specialist","company":"Birchglass Nature Camps","descriptionKind":"full","description":"We are moving group reservations from spreadsheets to a shared booking system. Map passenger and attendance records, document exceptions and support migration testing against camp rosters. Work with guides to rehearse split reservations before launch. A program manager owns release approval and scheduling."},
+    "questions":[{"label":"Describe how you checked record counts during a migration and what part you personally handled.","limit":400},{"label":"What example would you use in a booking workshop for new guides?","limit":330}]
+  },
+  {
+    "id":"studio-06","family":"systems",
+    "job":{"title":"Business Systems Analyst","company":"Plumridge Costume Library","descriptionKind":"full","description":"Costume returns occasionally stay open when volunteers scan an item twice. Reproduce the error at a checkout kiosk and document it for engineering. Write acceptance criteria for duplicate barcode scans, define a test for partial returns and coordinate follow-up with the volunteer desk."},
+    "questions":[{"label":"Describe a defect you reproduced at checkout. What was your contribution?","limit":320},{"label":"How would you test a partial return with a duplicate scan?","limit":320}]
+  },
+  {
+    "id":"studio-07","family":"systems",
+    "job":{"title":"Customer Onboarding Specialist","company":"Pebblewharf Canoe Tours","descriptionKind":"full","description":"New guides struggle to move a single paddler from a group reservation to another departure. Lead onboarding workshops using a booking sandbox and ask guides to try exceptions independently. Turn recurring questions into concrete examples for a training guide. Measure whether guides need less assistance after training."},
+    "questions":[{"label":"Give an example of workshop feedback that changed your onboarding material.","limit":340},{"label":"How would you measure whether the training worked?","limit":300}]
+  },
+  {
+    "id":"studio-08","family":"systems",
+    "job":{"title":"Migration Consultant","company":"Windbutton Theater Network","descriptionKind":"full","description":"Own cutover and rollback decisions for a live ticketing migration across several venues. Prior ownership of a production cutover is required. Audit reserved seats and refunded orders, negotiate downtime with venue managers and verify counts after the migration. Document any risk that would justify deferring launch."},
+    "questions":[{"label":"What was your personal responsibility for migration cutover decisions?","limit":300},{"label":"How would you reconcile group bookings before approving a venue migration?","limit":400}]
+  },
+  {
+    "id":"studio-09","family":"product",
+    "job":{"title":"Product Operations Analyst","company":"Fernwheel Art Kits","descriptionKind":"full","description":"A kit renewal can block the next member from borrowing the same materials. Interview staff who handle renewals and identify moments when seeing the next reservation could change their decision. Propose a small interface change, agree on acceptance criteria and explain how you would check for unintended effects."},
+    "questions":[{"label":"Describe a product idea that came from customer interviews. What did you propose?","limit":400},{"label":"How would you check whether the change hurts other borrowers?","limit":320}]
+  },
+  {
+    "id":"studio-10","family":"product",
+    "job":{"title":"Technical Product Manager","company":"Larchlight Studio Rooms","descriptionKind":"full","description":"Photo studios can receive overlapping bookings from two partner calendars. Use an API prototype to demonstrate the conflict before proposing a resolution to engineering. Write acceptance criteria for simultaneous requests. Explain the tradeoff between rejecting both bookings and keeping the first request. Previous prototyping work may be independent."},
+    "questions":[{"label":"Describe a prototype you built to test reservation conflicts. Which data did it use?","limit":360},{"label":"What tradeoff would you consider when two requests arrive together?","limit":340}]
+  },
+  {
+    "id":"studio-11","family":"product",
+    "job":{"title":"Product Specialist","company":"Marigold Kiln Rooms","descriptionKind":"full","description":"Ceramics teachers cannot tell whether a kiln is booked or unavailable for repairs. Interview instructors about booking decisions and work with support to define a small experiment. Turn findings into testable requirements. Success means fewer conflicting reservations without hiding open times from teachers."},
+    "questions":[{"label":"How have you used interviews to shape a reservation workflow?","limit":340},{"label":"Describe the first experiment you would propose for teachers.","limit":320}]
+  },
+  {
+    "id":"studio-12","family":"product",
+    "job":{"title":"Platform Product Manager","company":"Sprucebay Event Locks","descriptionKind":"full","description":"We need an owner for a commercial reservation API used by venue operators. Applicants must have launched a production integration and owned partner adoption metrics. Build a migration roadmap, prioritize conflicting booking requests and create acceptance tests for retry behavior after an outage."},
+    "questions":[{"label":"Describe your experience launching production API integrations and measuring adoption.","limit":400},{"label":"How would you test a reservation retry after an outage?","limit":360}]
+  }
+]

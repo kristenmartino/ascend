@@ -5,7 +5,7 @@
     "dev": "next dev --webpack",
     "build": "next build --webpack",
     "start": "next start",
-    "test": "node --test ranking.test.mjs link-fit.test.mjs job-links.test.mjs workflow.test.mjs tailor.test.mjs posting.test.mjs delivery.test.mjs daily.test.mjs assist.test.mjs screening.test.mjs review.test.mjs application-privacy.test.mjs salary-intent.test.mjs project-comparison.test.mjs planner.test.mjs career.test.mjs table-order.test.mjs eval/materials/compare.test.mjs",
+    "test": "node --test ranking.test.mjs link-fit.test.mjs job-links.test.mjs workflow.test.mjs tailor.test.mjs posting.test.mjs delivery.test.mjs daily.test.mjs assist.test.mjs screening.test.mjs review.test.mjs application-privacy.test.mjs salary-intent.test.mjs project-comparison.test.mjs planner.test.mjs career.test.mjs table-order.test.mjs eval/materials/compare.test.mjs quality/*.test.mjs",
     "predev": "node prepare.mjs",
     "prebuild": "node prepare.mjs && node --test career.test.mjs"
   },
