@@ -42,3 +42,15 @@ test('do not resolve a tie by guessing or moving to an unrelated third choice',(
  c.plan.selected.push({...c.plan.selected[5],id:'tie'})
  assert.ok(!coverageExamples(c,ids).some(e=>e.job==='j5'))
 })
+test('coverage never inserts a newer or overlapping role or guesses a missing date',()=>{
+ const ctx=history()
+ for(const dates of [{start:'2025-01',end:'2025-04'},{start:'2022-01',end:'2023-01'}]){
+   const c=structuredClone(ctx)
+   Object.assign(c.profile.jobs[5],dates)
+   assert.deepEqual(coverageExamples(c,ids).map(e=>e.id),['example4','example3'])
+ }
+ ctx.profile.jobs[5].end=ctx.profile.jobs[4].start
+ assert.deepEqual(coverageExamples(ctx,ids).map(e=>e.id),['example5','example3'])
+ ctx.profile.jobs[0].start=''
+ assert.deepEqual(coverageExamples(ctx,ids),[])
+})

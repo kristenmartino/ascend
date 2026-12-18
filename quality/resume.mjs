@@ -104,6 +104,11 @@ export function coverageExamples({profile,plan,evidence},ids){
   const jobs=new Set(used.map(e=>e.job)),groups=new Set(ids.map(evidenceGroup))
   const additions=[],considered=new Set()
   const month=s=>typeof s==='string'&&/^\d{4}-(?:0[1-9]|1[0-2])$/.test(s)
+  const dated=profile.jobs.filter(j=>jobs.has(j.id))
+  if(dated.length!==jobs.size||!dated.length||dated.some(j=>!month(j.start)||
+    (j.end!==null&&(!month(j.end)||j.end<j.start))))return []
+  const earliest=dated.map(j=>j.start).sort()[0]
+  const addedJobs=[]
   for(const item of [...plan.selected].sort((a,b)=>b.direct-a.direct)){
     if(considered.has(item.job))continue
     considered.add(item.job)
@@ -111,6 +116,7 @@ export function coverageExamples({profile,plan,evidence},ids){
        groups.has(evidenceGroup(item.id)))continue
     const job=profile.jobs.find(j=>j.id===item.job)
     if(!job?.title||!job.name||!month(job.start)||!month(job.end)||job.start>job.end)continue
+    if(job.end>=earliest||addedJobs.some(j=>j.start<=job.end&&job.start<=j.end))continue
     if(plan.selected.filter(x=>x.job===job.id&&x.direct===item.direct).length!==1)continue
     const e=evidence.find(x=>x.id===item.id&&x.job===job.id&&x.employer===job.name&&x.text===item.text)
     if(!e||!e.text.trim()||/[\r\n\u2028\u2029]/.test(e.text+job.name+job.title)||
@@ -119,6 +125,7 @@ export function coverageExamples({profile,plan,evidence},ids){
     if(evidence.filter(x=>x.text.trim().normalize('NFKC')===e.text.trim().normalize('NFKC')).length!==1||
        !profile.items.some(x=>x.id===e.id&&x.job===job.id&&x.text===e.text))continue
     additions.push(e)
+    addedJobs.push(job)
     jobs.add(job.id)
     groups.add(evidenceGroup(e.id))
     if(additions.length===slots)break
