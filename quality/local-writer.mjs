@@ -3,6 +3,7 @@
 import {scenario,narrative} from './editorial.mjs'
 import {focusOf} from './selection.mjs'
 import {workshop} from './desktop.mjs'
+import {evidenceGroup} from '../tailor.mjs'
 import {contact} from '../review-ai.mjs'
 const str={type:'string'}
 const object=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false})
@@ -75,7 +76,7 @@ export async function localWorkshop(ctx,generate,signal,status=(_message)=>{}){
     const find=id=>evidence.find(e=>e.id===id)
     const lead=strategy.preferredId?find(strategy.preferredId):strategy.priorities.flatMap(p=>p.ids).map(find).find(e=>e?.firstPerson)
     if(!lead?.firstPerson)throw Error('Select a supported lead.')
-    const bullets=[lead,...ctx.plan.selected.map(i=>find(i.id)).filter(e=>e&&e!==lead)]
+    const bullets=[lead,...ctx.plan.selected.map(i=>find(i.id)).filter(e=>e&&evidenceGroup(e.id)!==evidenceGroup(lead.id))]
     const answers=[]
     for(const q of strategy.questions){
       const ranked=q.ids.map(find).filter(e=>e?.firstPerson)

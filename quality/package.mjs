@@ -4,7 +4,7 @@ import {scenario,coverageNote,narrative} from './editorial.mjs'
 import {focusOf,previewPlan} from './selection.mjs'
 import {leadFamily} from './lead.mjs'
 // A preview is never a workspace version. Only the local renderer sees contact data.
-import {checkProfile,chooseLearning,compose,subset,validateProse,writingInput} from '../tailor.mjs'
+import {checkProfile,chooseLearning,compose,evidenceGroup,subset,validateProse,writingInput} from '../tailor.mjs'
 import {descriptionKind} from '../posting.mjs'
 import {editableQuestion,planStrategy} from './strategy.mjs'
 import {libraryHints,styleInstructions} from './library.mjs'
@@ -57,7 +57,9 @@ export function prepare({profile,job,questions=[],stories,preferences,libraryPro
   // A manually included second example can rank below the automatic
   // cutoff. Retain it for résumé coverage, never as an answer citation.
   if(allowedIds&&plan.selected.length===1&&plan.other.length){
-    plan.selected.push(plan.other.shift())
+    const next=plan.other.findIndex(i=>evidenceGroup(i.id)!==evidenceGroup(plan.selected[0].id))
+    if(next<0)throw Error('Select two distinct approved examples.')
+    plan.selected.push(...plan.other.splice(next,1))
   }
   plan.learning=chooseLearning(plan,courseChoices)
   const strategy=planStrategy({profile:{...profile,items},job:role,hints,
@@ -138,15 +140,22 @@ export function renderPackage(ctx,choice=null){
   const leads=unique(strategy.priorities.flatMap(p=>p.ids))
   if(!leads.length)throw Error('No supported link to a priority. Review the missing evidence before drafting.')
   const lead=choice?.lead??strategy.preferredId??leads[0]
+  const different=id=>evidenceGroup(id)!==evidenceGroup(lead)
   const validation=!choice&&focusOf(role)==='reporting'&&/\bSQL\b/i.test(role.description)&&
-    plan.selected.find(i=>i.id!==lead&&i.job!=='EMP-INDEPENDENT'&&/\bSQL\b/i.test(i.text)&&
+    plan.selected.find(i=>different(i.id)&&i.job!=='EMP-INDEPENDENT'&&/\bSQL\b/i.test(i.text)&&
       /\b(?:validat\w+|reconcil\w+)\b/i.test(i.text)&&!i.limits.some(l=>/\bSQL\b/i.test(l)))
-  const support=choice?.support??validation?.id??selected.find(id=>id!==lead)
+  const support=choice?.support??validation?.id??selected.find(different)
   if(validation&&!selected.includes(validation.id))selected.push(validation.id)
-  if(!leads.includes(lead)||(support&&(support===lead||!selected.includes(support)))||(choice&&!support))throw Error('Choose two different supported examples for this role.')
+  if(!leads.includes(lead)||(support&&(!selected.includes(support)||!different(support)))||(choice&&!support))throw Error('Choose two different supported examples for this role.')
   // A narrow match can still produce a one-example letter. Retain employment
   // coverage on the résumé but never imply an unrelated bullet answers a prompt.
-  const ids=unique([lead,support,...selected,...plan.selected.map(i=>i.id)]).filter(id=>evidence.some(e=>e.id===id))
+  const ids=[]
+  const groups=new Set()
+  for(const id of unique([lead,support,...selected,...plan.selected.map(i=>i.id)])){
+    if(!evidence.some(e=>e.id===id)||groups.has(evidenceGroup(id)))continue
+    ids.push(id)
+    groups.add(evidenceGroup(id))
+  }
   const picked=subset(plan,ids)
   picked.selected.sort((a,b)=>ids.indexOf(a.id)-ids.indexOf(b.id))
   picked.skills=picked.skills.filter(s=>s.links.some(id=>ids.includes(id)))
@@ -168,7 +177,7 @@ export function renderPackage(ctx,choice=null){
     if(!matches.includes(id)||!evidence.some(e=>e.id===id))throw Error('An answer does not match its question evidence.')
     const intro=motivation(label)?reason+' ':''
     let text=intro+line(id),used=[id]
-    const second=matches.find(other=>other!==id&&evidence.some(e=>e.id===other))
+    const second=matches.find(other=>evidenceGroup(other)!==evidenceGroup(id)&&evidence.some(e=>e.id===other))
     if(partial(label)&&!/\b(?:a time|a project|an example|one example|an? .{0,65}project)\b/i.test(label)&&second&&text.length+1+line(second).length<=limit){
       text+=' '+line(second);used.push(second)
     }

@@ -140,3 +140,37 @@ test('reporting guidance never supplies a past campaign loss as the premise',asy
    assert.equal(role.exercise,undefined)
  }
 })
+
+for(const group of ['TW-REPORT','IND-SIFT']){
+ test(group+' reranking keeps one report and the distinct SQL example within the job cap',async()=>{
+   const p=structuredClone(sampleProfile)
+   const role=job('Reporting Analyst','Develop dashboards and reports, validate and reconcile SQL extracts with weekly sales totals.')
+   const a=row(group+'-A','Built weekly sales reports.')
+   const b=row(group+'-B','Created weekly sales reports.')
+   const sql=row('distinct','Validated SQL extracts and reconciled weekly sales totals.')
+   p.items=p.items.filter(x=>x.job!==a.job)
+   p.items.push(a,b,sql)
+   const plan=previewPlan(p,role)
+   const inJob=plan.selected.filter(x=>x.job===a.job)
+   assert.equal(inJob.length,2)
+   assert.ok(inJob[0].id.startsWith(group))
+   assert.equal(inJob[1].id,sql.id)
+   const other=plan.other.find(i=>i.id.startsWith(group))
+   assert.ok(other)
+   const prepared=prepare({profile:p,job:role,allowedIds:[a.id,b.id,sql.id],preferredId:other.id})
+   const draft=renderPackage(prepared)
+   assert.deepEqual(draft.letterIds,[other.id,sql.id])
+   assert.deepEqual(draft.resumeSources.map(x=>x.id),[other.id,sql.id])
+   assert.throws(()=>renderPackage(prepared,{lead:other.id,support:inJob[0].id}),/different supported/)
+   const result=await localWorkshop(prepared,async({format})=>{
+     if(format.properties.feedback)return {feedback:'Check the example.'}
+     if(format.properties.reason)return {factual:'grounded',coverage:'complete',reason:'Exact source.',id:other.id,quote:other.text}
+     return {opening:'I would compare the weekly totals.',closing:'I would review the difference with the team.'}
+   })
+   assert.deepEqual(result.flags,[])
+   assert.ok(result.draft.resume.includes(sql.text))
+   assert.ok(result.draft.resume.includes(other.text))
+   assert.ok(!result.draft.resume.includes(inJob[0].text))
+   assert.throws(()=>prepare({profile:p,job:role,allowedIds:[a.id,b.id]}),/distinct/)
+ })
+}
