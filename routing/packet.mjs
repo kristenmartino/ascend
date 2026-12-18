@@ -9,7 +9,7 @@ import {correctionTask} from '../quality/correction.mjs'
 // Integer ten-millionths of a US dollar per text token. No tools, audio,
 // background tasks or priority service. Price all input as uncached.
 export const rates={'gpt-6.2-sol':[20,100],'gpt-6.3-astra':[80,400],'gemini-4-hydrogen':[15,75]}
-export const cap=100_000_000
+export const cap=300_000_000
 export const dollars=n=>'$'+(Math.ceil(n/1000)/10000).toFixed(4)
 function check(ok){if(!ok)throw Error('This request is outside hosted drafting. Use the on-device editor.')}
 const text=v=>typeof v==='string'&&v.trim().length>0
