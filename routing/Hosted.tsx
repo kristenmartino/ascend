@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState,type ReactNode} from 'react'
 import {ModelContext} from './ModelContext'
 import {createRouter,plan} from './models.mjs'
-import {prepare,project,dollars,cap} from './packet.mjs'
+import {prepare,project,dollars,cap,clientWait} from './packet.mjs'
 import s from './Hosted.module.css'
 
 const pick:any=plan
@@ -58,7 +58,7 @@ export default function Hosted({children,session,actor}:Props){
     if(auth.user.id!==actor||!auth.access_token)throw Error()
     signal.throwIfAborted()
     const response=await fetch('/api/draft',{method:'POST',redirect:'error',cache:'no-store',credentials:'omit',
-      signal:AbortSignal.any([signal,AbortSignal.timeout(57000)]),
+      signal:AbortSignal.any([signal,AbortSignal.timeout(clientWait(body))]),
       headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token},body:JSON.stringify(body)})
     if(!response.ok){
       const failure=await response.json().catch(()=>null)

@@ -1,5 +1,5 @@
 import {createHmac,createHash,randomUUID,timingSafeEqual} from 'node:crypto'
-import {cap,prepare,rates} from './packet.mjs'
+import {cap,prepare,rates,providerWait} from './packet.mjs'
 import {unpack} from './gateway.mjs'
 
 const endpoints={openai:'https://api.openai.com/v1/responses',google:'https://generativelanguage.googleapis.com/v1beta/interactions'}
@@ -9,12 +9,26 @@ const uuid=s=>typeof s==='string'&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}
 function demand(ok,status=400){if(!ok)throw Object.assign(Error('Draft unavailable'),{status})}
 const sign=(secret,quote)=>createHmac('sha256',secret).update(JSON.stringify(quote)).digest('hex')
 const receipt=(ticket,secret)=>({...ticket,signature:sign(secret,ticket)})
+class ProviderFailure extends Error{
+  constructor(kind,status){
+    super('Provider unavailable')
+    this.kind=kind
+    if(Number.isInteger(status)&&status>=100&&status<=599)this.http=status
+  }
+}
 export async function generate(route,wire,key,send=fetch){
   const google=route.provider==='google'
   const headers={'Content-Type':'application/json',...(google?{'x-goog-api-key':key,'Api-Revision':'2026-05-20'}:{Authorization:'Bearer '+key})}
-  const r=await send(endpoints[route.provider],{method:'POST',body:wire,headers,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(35000)})
-  demand(r.ok,502)
-  return r.json()
+  const signal=AbortSignal.timeout(providerWait(route.model))
+  try{
+    const r=await send(endpoints[route.provider],{method:'POST',body:wire,headers,redirect:'error',cache:'no-store',signal})
+    if(!r.ok)throw new ProviderFailure('http',r.status)
+    return await r.json()
+  }catch(error){
+    if(error instanceof ProviderFailure)throw error
+    throw new ProviderFailure(signal.aborted||error?.name==='TimeoutError'?'timeout':
+      error instanceof SyntaxError?'invalid-json':'transport')
+  }
 }
 export function readUsage(spec,raw){
   const {route,maxTokens,maxInput}=spec
@@ -38,7 +52,7 @@ export function readUsage(spec,raw){
 // Injected capabilities permit exercising the very same service against
 // isolated test accounts. HTTP clients cannot select dependencies or URLs.
 export async function handle(req,host){
-  let reserved=false
+  let reserved=false,stage='authorization',model,started
   try{
     demand(req.method==='POST',405)
     const h=req.headers
@@ -82,18 +96,33 @@ export async function handle(req,host){
     }
     demand(granted===true,409)
     reserved=true
+    started=now
+    model=route.model
     // Membership can change, or consent can expire, during the database wait.
     const eligible=await host.account(h.authorization)===actor&&
       await ledger('inspect',id,reserve,route.model)==='pending'
     if(!eligible||host.now()>=expires||req.signal?.aborted){
+      stage='cancellation'
       demand(await ledger('cancel',id,reserve,route.model)===true,503)
       return [403,{id,error:'Authorization ended before dispatch. Nothing sent.'}]
     }
+    stage='provider'
     const raw=await host.send(route,wire)
+    stage='validation'
     const usage=readUsage(spec,raw)
+    stage='settlement'
     demand(await ledger('settle',id,usage.charge,route.model)===true,503)
     return [200,{...usage,id}]
   }catch(e){
+    if(reserved){
+      // Only fixed fields from the authenticated route. Never pass error text or request bodies.
+      const event={stage,model,elapsedMs:host.now()-started,reference:digest(req.body.ticket.id).slice(0,16)}
+      if(e instanceof ProviderFailure){
+        event.reason=e.kind
+        if(e.http)event.http=e.http
+      }
+      try{host.report?.(event)}catch{}
+    }
     return [reserved?502:[400,401,402,403,405,409,503].includes(e?.status)?e.status:400,
       {...(reserved?{id:req.body.ticket.id}:{}),error:reserved?'Usage uncertain. Held for reconciliation. Do not retry.':'No draft sent or available. Check authorization and remaining budget.'}]
   }
@@ -124,6 +153,7 @@ export function production(env=process.env,send=fetch){
       const proof=createHmac('sha256',secret).update('ascend-ledger-v1').digest('hex')
       return internal('/rest/v1/rpc/ascend_ai_v1',auth,{actor,action,nonce:id,amount,model,proof})
     },
+    report:event=>console.warn('Hosted draft failed',JSON.stringify(event)),
     send:(route,wire)=>generate(route,wire,keys[route.provider],send)
   }
 }
