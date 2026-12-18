@@ -391,3 +391,35 @@ test('a team question can credit the exact deliverable to others without quoting
    if(allowed)assert.equal(out.draft.answers[0],text)
  }
 })
+
+test('separate duplicate SQL proof while preserving an independent cited sentence and auditing the result',async()=>{
+ const {workshop,reviewDraft}=await import('./desktop.mjs')
+ const {coordinateProof}=await import('./editorial.mjs')
+ const {ctx,draft,full}=projectFixture()
+ const other={...ctx.evidence.find(e=>e.id==='monthly'),id:'metrics',text:'Defined renewal metrics and used SQL to analyze account data.',others:''}
+ ctx.evidence.push(other)
+ const extra=' I also defined renewal metrics and used SQL to analyze account data.'
+ draft.notes.letterIds.push(other.id)
+ draft.coverLetter=draft.coverLetter.replace(full,full+extra)
+ let checked
+ const result=await workshop(ctx,{write:()=>draft,critique:()=> 'Separate method from decision.',revise:()=>draft,
+   audit:({passages})=>{
+     checked=passages
+     return passages.map(({part,sources})=>({part,supported:true,complete:true,reason:'Checked.',
+       citations:sources.map(({id,text})=>({id,quote:text}))}))
+   }})
+ assert.ok(result.draft,JSON.stringify(result.flags))
+ assert.ok(result.draft.coverLetter.includes('consistent view of revenue.'+extra))
+ assert.ok(!result.draft.coverLetter.includes('wrote SQL'))
+ assert.ok(result.draft.answers[0].includes('wrote SQL'))
+ assert.equal(checked[0].text.replace('[NAME]',ctx.profile.name),result.draft.coverLetter)
+ assert.equal(checked[1].text,result.draft.answers[0])
+ assert.deepEqual(checked[0].sources.map(s=>s.id).sort(),['metrics','monthly'])
+ for(const suffix of [' I also defined metrics for this project.', ' I also defined metrics for a pilot.', ' Only during testing.',extra+' We later changed scope.', ' I also defined metrics that increased renewals by 40%.']){
+   const mixed=structuredClone(draft)
+   mixed.coverLetter=mixed.coverLetter.replace(extra,suffix)
+   const before=structuredClone(mixed)
+   assert.equal(coordinateProof(ctx,mixed,writerPacket(ctx),reviewDraft(ctx,mixed)),undefined)
+   assert.deepEqual(mixed,before)
+ }
+})

@@ -49,7 +49,14 @@ export function interveningExample({evidence,profile,plan},ids){
 export function verifiedResume(ctx,ids){
   const {profile,plan,strategy}=ctx
   const selected=ids.map(id=>profile.items.find(i=>i.id===id))
-  const preferred=ids.indexOf(strategy.preferredId)
+  // Relevance outranks the order in which the reviewer listed the jobs.
+  // Promote only a checked employment example tied to a posting priority.
+  // An explicit selection always wins, including a portfolio example.
+  const priority=selected[0].job==='EMP-INDEPENDENT'&&!strategy.preferredId
+    ?strategy.priorities.flatMap(p=>p.ids).find(id=>selected.some(i=>i.id===id&&i.job!=='EMP-INDEPENDENT'&&
+      !/\b(?:simulation|synthetic|fictional|hypothetical|simulated)\b/i.test(i.text)))
+    :undefined
+  const preferred=ids.indexOf(strategy.preferredId??priority)
   if(preferred>0)selected.unshift(...selected.splice(preferred,1))
   const lead=selected[0]
   const jobs=profile.jobs.filter(j=>selected.some(i=>i.job===j.id))

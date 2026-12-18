@@ -104,9 +104,21 @@ function matchesCreditNote(source,tail){
   return tail===who+' built the '+work+'. Others built the '+deliverables+' I specified.'
 }
 
-// Coordinate only a complete, already checked example shared verbatim by
-// a letter and a single project answer. Never cut down a mixed paragraph,
-// an explicit request for team credit, or a source with a scoped method.
+// A second example can follow a complete source in the same paragraph.
+// Keep the additional sentence intact. Abstain on dependencies, scope
+// qualifications, missing citations or an ambiguous source.
+function separateAction(suffix,source,request,ids){
+  if(!/^ I (?:also|separately) (?:defined|analyzed|reviewed|reconciled|validated|tracked) [a-z ,'-]+\.$/i.test(suffix)||
+    /\b(?:for|on|in|at|from|by|before|after|when|while|during|until|since|with|without|only|except|but|if|unless|not|never|no|pilot|test|project|same|these|those|this|that|their|its|them|it|which|both|such|resulting)\b/i.test(suffix))return false
+  const terms=s=>s.toLowerCase().match(/[a-z]+/g)||[]
+  const actions=terms(suffix).filter(t=>!['i','also','separately','the','and','used','to'].includes(t))
+  return request.evidence.filter(e=>e.id!==source.id&&ids.includes(e.id)&&e.job===source.job&&
+    e.contribution==='personal'&&actions.length>=3&&actions.every(t=>terms(e.text).includes(t)||
+      t==='analyze'&&/\banalysis\b/i.test(e.text))).length===1
+}
+
+// Coordinate only complete, already checked source wording. Never
+// shorten an explicit request for team credit or a scoped method.
 export function coordinateProof(ctx,draft,request,review){
   if(review.flags.length!==review.repairs.length||!draft.notes?.letterIds?.length)return
   const paragraphs=draft.coverLetter.split('\n\n')
@@ -119,7 +131,11 @@ export function coordinateProof(ctx,draft,request,review){
     if(ids.length!==1||!draft.notes.letterIds.includes(ids[0]))continue
     const e=request.evidence.find(s=>s.id===ids[0])
     const full=e?.firstPerson
-    if(!full||full.length>900||e.contribution!=='personal'||paragraphs.filter(p=>p===full).length!==1)continue
+    if(!full||full.length>900||e.contribution!=='personal')continue
+    const matches=paragraphs.filter(p=>p.startsWith(full))
+    if(matches.length!==1)continue
+    const suffix=matches[0].slice(full.length)
+    if(suffix&&(review.flags.length||!separateAction(suffix,e,request,draft.notes.letterIds)))continue
     const answer=draft.answers[i]
     if(!answer.startsWith(full))continue
     const tail=answer.slice(full.length)
@@ -133,7 +149,7 @@ export function coordinateProof(ctx,draft,request,review){
     if(!/\bwrote SQL\b/.test(method)||tail&&!/\bspecified (?:Power BI )?reporting\./.test(method))continue
     const revised='On '+scope+' I managed, '+method+' The result was '+result+' for '+audience+'.'
     if(revised.length>question.limit||checkPassage(ctx,revised,ids).issues.length)continue
-    paragraphs[paragraphs.indexOf(full)]=proof
+    paragraphs[paragraphs.indexOf(matches[0])]=proof+suffix
     draft.coverLetter=paragraphs.join('\n\n')
     draft.answers[i]=revised
     return {part,omittedAttribution:!!tail}
