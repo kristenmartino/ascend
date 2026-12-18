@@ -3,6 +3,7 @@
 const plans = {
   sol: ['openai','gpt-6.2-sol','medium','Sol Medium'],
   astra: ['openai','gpt-6.3-astra','max','Astra Max'],
+  critic: ['openai','gpt-6.3-astra','medium','Astra Medium'],
   hydrogen: ['google','gemini-4-hydrogen','high','Hydrogen High'],
   device: ['browser','LanguageModel',null,'On-device AI']
 }
@@ -12,7 +13,7 @@ const stages = {
   letter: {editor:'sol', repair:'sol'},
   answer: {writer:'sol', editor:'sol'},
   application: {editor:'sol', reviewer:'astra', research:'device'},
-  package: {writer:'sol', critic:'astra', revision:'sol', correction:'sol', audit:'device'},
+  package: {writer:'sol', critic:'critic', revision:'sol', correction:'sol', audit:'device'},
   explanation: {guide:'device'},
   evidence: {selector:'device'},
   tailoring: {writer:'sol'}
@@ -37,12 +38,13 @@ export function plan({task,persona,limit=undefined,complex=false}){
 
 // Scope a registry to a single workflow. Each connector is bound to one
 // model AND effort. No credentials or provider implementations ship by default.
+const connectorKey=(model,effort)=>JSON.stringify([model,effort])
 export function createRouter({device,connectors=[],observe=()=>{},allows=(_route)=>true}){
   const adapters=new Map()
   for(const {model,effort,open} of connectors){
     if(!Object.values(plans).some(([provider,id,level])=>provider!=='browser'&&id===model&&level===effort)||
-       typeof open!=='function'||adapters.has(model))throw Error('Invalid model registration.')
-    adapters.set(model,open)
+       typeof open!=='function'||adapters.has(connectorKey(model,effort)))throw Error('Invalid model registration.')
+    adapters.set(connectorKey(model,effort),open)
   }
   const router=Object.freeze({
     availability:async opts=>device?.availability?.(opts)??'unavailable'
@@ -54,7 +56,7 @@ export function createRouter({device,connectors=[],observe=()=>{},allows=(_route
 export function selectModel(source,task){
   const preferred=plan(task)
   const config=registry.get(source)
-  const open=config?.allows(preferred)&&config.adapters.get(preferred.model)
+  const open=config?.allows(preferred)&&config.adapters.get(connectorKey(preferred.model,preferred.effort))
   const device=config?config.device:source
   const selected=open?preferred:Object.freeze({...preferred,provider:'browser',model:'LanguageModel',effort:null,label:'On-device AI'})
   const route=Object.freeze({...selected,preferred:preferred.label})

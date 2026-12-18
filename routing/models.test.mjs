@@ -48,7 +48,7 @@ test('frozen choices, strict boundary, persona isolation and unknown roles',()=>
   for(const [task,persona,complex,label] of [
     ['resume','editor',false,'Sol Medium'],['letter','editor',true,'Sol Medium'],
     ['application','editor',true,'Astra Max'],['application','reviewer',false,'Astra Max'],
-    ['package','writer',false,'Sol Medium'],['package','critic',false,'Astra Max'],
+    ['package','writer',false,'Sol Medium'],['package','critic',false,'Astra Medium'],
     ['package','writer',true,'Astra Max'],['package','critic',true,'Sol Medium'],
     ['package','revision',true,'Astra Max'],['package','correction',false,'Sol Medium'],
     ['package','audit',true,'On-device AI'],['evidence','selector',false,'On-device AI']
@@ -156,4 +156,24 @@ test('only correction accepts a JSON array, and a session cannot dispatch twice'
   assert.equal(sent.length,1)
   await assert.rejects((await session('writer')).prompt('{}'))
   assert.equal(JSON.parse(approved[1]).text.format.type,'json_object')
+})
+
+test('Astra package critic needs its own effort registration',async()=>{
+  const critic={task:'package',persona:'critic'}
+  const writer={task:'package',persona:'writer',complex:true}
+  const sent=[]
+  const bind=effort=>({model:'gpt-6.3-astra',effort,open:async route=>{assert.equal(route.effort,effort);sent.push(effort)}})
+  const medium=bind('medium'),max=bind('max')
+  assert.equal(plan(critic).effort,'medium')
+  assert.equal(plan(writer).effort,'max')
+  assert.throws(()=>createRouter({connectors:[medium,medium]}))
+  for(const [only,other] of [[medium,writer],[max,critic]]){
+    const absent=selectModel(createRouter({connectors:[only]}),other)
+    assert.equal(absent.route.provider,'browser')
+    assert.equal(absent.client,undefined)
+  }
+  const both=createRouter({connectors:[max,medium]})
+  await selectModel(both,critic).client.create({})
+  await selectModel(both,writer).client.create({})
+  assert.deepEqual(sent,['medium','max'])
 })

@@ -388,7 +388,7 @@ test('only Astra package drafting and critique get extra output inside the quote
     const check=p=>{
       const spec=prepare(p),body=JSON.parse(spec.wire)
       assert.equal(spec.route.model,'gpt-6.3-astra')
-      assert.equal(body.reasoning.effort,'max')
+      assert.equal(body.reasoning.effort,p.persona==='critic'?'medium':'max')
       assert.equal(body.max_output_tokens,spec.maxTokens)
       assert.ok(spec.maxTokens>4096&&spec.maxTokens<=7680)
       assert.equal(spec.maxInput,Buffer.byteLength(spec.wire)+1024)
@@ -406,6 +406,16 @@ test('only Astra package drafting and critique get extra output inside the quote
     padded.input.role.padding+='xx'
     assert.throws(()=>prepare(padded))
     const {call,sent,calls}=fixture()
+    if(packet.persona==='critic'){
+      const oldRoute={...small.route,effort:'max',label:'Astra Max'}
+      const oldBody={...JSON.parse(small.wire),reasoning:{effort:'max'}}
+      const hash=digest(JSON.stringify([oldRoute,JSON.stringify(oldBody)]))
+      const [,old]=await call({action:'quote',hash,model:small.route.model,reserve:small.reserve-3*80})
+      const [code]=await call({action:'dispatch',packet,ticket:old.ticket,consent:'send-once'})
+      assert.equal(code,403)
+      assert.equal(calls.size,0)
+      assert.equal(sent.length,0)
+    }
     const legacy=JSON.stringify({...JSON.parse(small.wire),max_output_tokens:4096})
     const [,q]=await call({action:'quote',hash:digest(JSON.stringify([small.route,legacy])),model:small.route.model,reserve:small.maxInput*80+4096*400})
     const [status]=await call({action:'dispatch',packet,ticket:q.ticket,consent:'send-once'})

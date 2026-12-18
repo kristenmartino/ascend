@@ -5,7 +5,7 @@ import {prepare,project,dollars,cap,clientWait} from './packet.mjs'
 import s from './Hosted.module.css'
 
 const pick:any=plan
-const targets=[pick({task:'answer',persona:'writer'}),pick({task:'answer',persona:'writer',complex:true}),pick({task:'answer',persona:'writer',limit:165})]
+const targets=[pick({task:'package',persona:'critic'}),pick({task:'answer',persona:'writer'}),pick({task:'answer',persona:'writer',complex:true}),pick({task:'answer',persona:'writer',limit:165})]
 async function digest(text:string){
   const buf=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))
   return [...new Uint8Array(buf)].map(n=>n.toString(16).padStart(2,'0')).join('')
@@ -24,7 +24,7 @@ function connector(send:Function,root:AbortSignal){
         signal.throwIfAborted()
         const packet=project(route,input)
         const spec=prepare(packet)
-        if(spec.route.model!==route.model)throw Error('Selection changed.')
+        if(spec.route.model!==route.model||spec.route.effort!==route.effort)throw Error('Selection changed.')
         const result=await send(spec,packet,signal,()=>{if(left<1)throw Error('Session complete.');left--})
         signal.throwIfAborted()
         return result

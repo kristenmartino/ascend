@@ -7,11 +7,11 @@ Refs #55, #105 and #21. The controller selects the task from the active editor, 
 | Routine answers, line edits and document prose | GPT-6.2 Sol Medium | Low-cost choice from the answer study and later document comparison |
 | Professional answer up to 165 characters | Gemini 4 Hydrogen High | Matched the short pilot constraint. This proposed threshold takes precedence over complexity. Normal length checks still apply. |
 | Multipart answers, coordinated edits or application review | GPT-6.3 Astra Max | Strongest ready-answer count in the matched short list. Multipart detection uses question count and linked asks. |
-| Whole package with zero or one question | Sol writer, Astra critic, Sol revision and focused correction | Provisional independent critic with a fresh session |
+| Whole package with zero or one question | Sol writer, Astra Medium critic, Sol revision and focused correction | Bounded independent critique in a fresh session. Max exhausted the shared reasoning and text allowance in testing. |
 | Whole package with multiple questions | Astra writer, Sol critic, Astra revision and focused correction | Provisional policy for a single combined package. Individual answer limits still block unsuitable drafts. |
 | Research, evidence selection, personal explanations, choices, raw saved answer fields and final package audit | Browser only | Existing personal exclusions and local checks remain in force. Direct posting and salary lookups avoid generation. |
 
-The saved answer pilot compared 15 configurations initially and six in the matched follow-up. Astra Max received six Good drafts and Sol Medium five across seven drafting requests apiece. The results did not establish a winning critic. The 15-role document comparison informed Sol selection. These are policy choices based on small fictional studies. They do not predict quality for a new job.
+The saved answer pilot compared 15 configurations initially and six in the matched follow-up. Astra Max received six Good drafts and Sol Medium five across seven drafting requests apiece. The results did not establish a winning critic. Only package critique uses Astra Medium. Astra Max stays registered separately for its other tasks. Changing effort invalidates the old quote. The 15-role document comparison informed Sol selection. These are policy choices based on small fictional studies. They do not predict quality for a new job.
 
 ## Hosted pilot
 
