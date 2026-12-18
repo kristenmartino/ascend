@@ -1,3 +1,4 @@
+import {finishDraft} from './finish.mjs'
 import {coordinateProof,coverageNote} from './editorial.mjs'
 import {decisionScenario} from './decisions.mjs'
 import {restoreSource} from './restore.mjs'
@@ -175,6 +176,11 @@ export async function workshop(ctx,{write,critique,revise,correct,audit,signal})
     revision=candidate
     result=reviewDraft(snapshot,revision)
     corrected.push(...pending.passages.map(p=>p.part))
+  }
+  const finished=finishDraft(snapshot,first,revision,request,result)
+  if(finished.length){
+    restored.push(...finished)
+    result=reviewDraft(snapshot,revision)
   }
   const edit=coordinateProof(snapshot,revision,request,result)
   if(edit)result=reviewDraft(snapshot,revision)
