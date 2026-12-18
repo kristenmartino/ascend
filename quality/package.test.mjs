@@ -84,7 +84,10 @@ test('four separate local sessions, no preexisting drafts, no hidden fallback, r
     prompts.push(options.initialPrompts[0].content)
     return {destroy:()=>closed++,prompt:async body=>{
       seen.push(JSON.parse(body))
-      if(seen.length===4)return JSON.stringify(audit(seen[3]))
+      if(seen.length===4)return JSON.stringify(seen[3].passages.map(({part,records})=>({
+        reviewId:seen[3].reviewId,part,supported:true,complete:true,reason:'Checked source.',
+        references:Object.fromEntries(records.flatMap(r=>Object.keys(r.evidence).map(k=>[k,true])))
+      })))
       return seen.length===2?'Preserve the audience':JSON.stringify(draft)
     }}
   }}

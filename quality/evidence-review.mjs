@@ -1,0 +1,68 @@
+import {auditTask} from './audit.mjs'
+import {contact} from '../review-ai.mjs'
+
+export const evidenceTask=auditTask+' Review only the draft text in each passage. Restrictions are constraints on what may be said, not statements in the draft. Do not mistake a forbidden claim for one made. Check who did each action, including other actors. Compare proposed actions to the role for relevance, never cite a plan as experience. Complete means the draft addresses each requested part, without requiring unasked details. A question asking what was checked needs the actual objects checked. Mark each evidence key true only if its exact contents support a claim in that passage. Explain any unsupported claim or omission. If uncertain, withhold approval.'
+
+// Give the device a closed set of choices. Keep complete source fields intact
+// so a qualifier cannot disappear at an excerpt boundary.
+export async function reviewEvidence(packet,ask){
+  // Bind local choices to this exact draft and evidence, not just row positions.
+  const bytes=new TextEncoder().encode(JSON.stringify(packet))
+  const digest=await crypto.subtle.digest('SHA-256',bytes)
+  const reviewId=Array.from(new Uint8Array(digest,0,6),n=>n.toString(16).padStart(2,'0')).join('_')
+  const menus=[]
+  const passages=packet.passages.map(({sources,...passage},i)=>{
+    const menu=new Map()
+    menus.push(menu)
+    const records=sources.map(({id,employer,text,others,limits,scopes,contribution})=>{
+      const evidence={}
+      for(const [actor,quote] of [['work',text],['otherActors',others]]){
+        if(typeof quote!=='string'||!quote.trim())continue
+        const key='P'+(i+1)+'E'+(menu.size+1)
+        evidence[key]={[actor]:quote}
+        menu.set(key,{id,quote})
+      }
+      return {id,employer,contribution,scopes,restrictions:limits,evidence}
+    })
+    return {...passage,records}
+  })
+  const rows=await ask({reviewId,role:packet.role,reference:packet.reference,passages,task:evidenceTask,
+    format:'Return a JSON array in passage order. Each row has exactly {reviewId,part,reason:string,supported:boolean,complete:boolean,references:object}. In references use every evidence key for that passage exactly once with a boolean verdict. Only unsourced proposals may use {}. No copied quotes.'})
+  if(!Array.isArray(rows)||rows.length!==passages.length)return []
+  return passages.map(({part},i)=>{
+    const row=rows[i],menu=menus[i]
+    if(row?.part!==part||row.reviewId!==reviewId||Object.keys(row).length!==6||
+      !['reviewId','part','reason','supported','complete','references'].every(k=>Object.hasOwn(row,k)))return null
+    const {references,reason,supported,complete}=row
+    const verdict={part,reason,supported,complete}
+    if(!references||typeof references!=='object'||Array.isArray(references)||
+      Object.keys(references).length!==menu.size)return null
+    const citations=[]
+    for(const [key,entry] of menu){
+      if(!Object.hasOwn(references,key)||typeof references[key]!=='boolean')return null
+      if(references[key]){
+        if(entry.quote.match(contact))return null
+        citations.push(entry)
+      }
+    }
+    const {text,question='',sources}=packet.passages[i]
+    // If the prompt asks who signed off, a description of the check alone
+    // cannot answer it. Keep an explicit gap visible for human review.
+    const asksApproval=/\bwho (?:approved|authorized|signed off)\b/i.test(question)
+    const approval=/\b(?:approv(?:e[ds]?|al)|authoriz(?:e[ds]?|ation)|sign(?:ed)? off|sign-off|gave (?:the )?go-ahead)\b/i
+    if(asksApproval&&!approval.test(text))
+      return {...verdict,complete:false,reason:'Check the requested approval attribution.',citations}
+    // Require work evidence for each source unless the entire response is
+    // the other actor's statement. The workshop then verifies the quotes
+    // against its own untouched snapshot.
+    for(const {id,text:work,others} of sources){
+      const hasOthers=typeof others==='string'&&others.trim()
+      const selected=quote=>citations.some(c=>c.id===id&&c.quote===quote)
+      if(hasOthers&&(text.includes(others)||asksApproval&&approval.test(others))&&!selected(others))
+        return {...verdict,citations:[]}
+      const onlyOthers=hasOthers&&text.trim()===others.trim()
+      if(!selected(onlyOthers?others:work))return {...verdict,citations:[]}
+    }
+    return {...verdict,citations}
+  })
+}

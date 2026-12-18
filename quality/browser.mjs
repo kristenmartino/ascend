@@ -33,9 +33,9 @@ try{
           const input=JSON.parse(json)
           window.trialPrompts.push(json)
           if(input.passages?.[0]?.checks)return JSON.stringify([{part:'letter',text:'I checked sales reports.\n[NAME]'}])
-          if(input.passages)return JSON.stringify(input.passages.map(({part,sources})=>({
-            part,supported:true,complete:true,reason:'Checked the evidence.',
-            citations:sources.map(({id,text})=>({id,quote:text}))
+          if(input.passages)return JSON.stringify(input.passages.map(({part,records})=>({
+            reviewId:input.reviewId,part,supported:true,complete:true,reason:'Checked the evidence.',
+            references:Object.fromEntries(records.flatMap(r=>Object.keys(r.evidence).map(k=>[k,true])))
           })))
           if(input.draft)return 'Keep internal reporting scope.'
           if(input.first){

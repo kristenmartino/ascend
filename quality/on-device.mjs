@@ -1,6 +1,6 @@
 import {selectModel} from '../routing/models.mjs'
 import {correctionTask} from './correction.mjs'
-import {auditTask} from './audit.mjs'
+import {evidenceTask,reviewEvidence} from './evidence-review.mjs'
 import {languageOptions} from '../tailor.mjs'
 import {contact} from '../review-ai.mjs'
 import {instructions,workshop} from './desktop.mjs'
@@ -41,5 +41,5 @@ export async function routedPackage(ctx,models,signal,status=(_message)=>{}){
     critique:p=>run('critic','Checking scope and relevance…',instructions.reviewer,p,false),
     revise:p=>run('revision','Revising the package…',instructions.revise,p,true),
     correct:p=>run('correction','Correcting flagged passages…',correctionTask,p,true),
-    audit:p=>run('audit','Checking the revised claims…',auditTask,p,true)})
+    audit:p=>reviewEvidence(p,data=>run('audit','Checking the revised claims…',evidenceTask,data,true))})
 }
