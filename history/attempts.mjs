@@ -107,7 +107,10 @@ export function attempts(state,registry=()=>({})){
     }
     h.keys.push(job.key)
     h.sealed ||= job.sealed
-    h.time=dates({...h.raw,tracker:job.raw.tracker})
+    // A link joins evidence, not just the tracker calendar date. Keep both
+    // verified event lists in source order, including repeated observations.
+    const events=[...h.time.originals.events,...job.time.originals.events]
+    h.time=dates({...h.raw,tracker:job.raw.tracker,events})
     if(h.raw.applied&&job.raw.tracker&&h.raw.applied!==job.raw.tracker&&!h.raw.application){
       h.time={...h.time,conflict:true,date:'',label:'Date disputed'}
     }
