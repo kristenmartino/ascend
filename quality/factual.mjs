@@ -186,7 +186,8 @@ export function checkPassage(ctx,text,ids){
     // Access to better information alone does not establish behavior change.
     // Require a cited record of that change even without a first-person verb.
     if(/\b(?:changed|transformed|reshaped|improved) (?:the way|how)\b/i.test(line)&&
-      !sources.some(e=>normalize(e.text).toLowerCase().includes(line.toLowerCase().replace(/\.$/,'')))){
+      !sources.some(e=>firstPerson(normalize(e.text))===line||
+        normalize(e.text).toLowerCase().includes(line.toLowerCase().replace(/\.$/,'')))){
       issues.push(index+1)
       continue
     }
