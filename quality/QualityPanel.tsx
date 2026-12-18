@@ -128,6 +128,7 @@ export default function QualityPanel({profile,job,ids,family,focus,sample,status
           {alternative.corrected.length>0&&<p>Rechecked after a focused correction · {alternative.corrected.join(', ')}</p>}
           <p>Source IDs are suggestions. Check attribution, numbers, limits and any proposed actions.</p>
           {alternative.limitations.length>0&&<p>Check these statements of limited experience · {alternative.limitations.join(', ')}</p>}
+          {offline&&alternative.notes.gaps.map((gap,i)=><p key={i}>{gap}</p>)}
           <pre>{alternative.draft.resume}</pre><pre>{alternative.draft.coverLetter}</pre>
           {alternative.draft.answers.map((text,i)=><div key={i}><b>{questions[i].label}</b><pre>{text}</pre>
             <small>{text.length} / {questions[i].limit} · {alternative.samples.includes(i+1)?'Writing sample · Verify against employer note':alternative.proposals.includes(i+1)?'Proposed action · Check any stated gaps':alternative.notes.answerIds[i].join(', ')}</small></div>)}

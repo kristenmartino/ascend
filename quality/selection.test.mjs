@@ -42,7 +42,7 @@ test('offline writing never bypasses an independent audit, nor sends contacts',a
    assert(!data.includes('@'))
    if(format.properties.answer)return {answer:'I managed migration cutover for 80 clients and coordinated readiness checks.'}
    if(format.properties.feedback)return {feedback:'Check coverage.'}
-   if(format.properties.reason)return {supported:true,complete:false,reason:'Missing detail',citations:[]}
+   if(format.properties.reason)return {factual:'grounded',coverage:'incomplete',reason:'Missing detail',id:'move',quote:'Managed migration cutover'}
    return {opening:'I would ask a new user to review a record.',closing:'I would test one exception before launch.'}
  }
  const result=await localWorkshop(ctx,generator)
@@ -56,7 +56,7 @@ test('local adapter checks quotations and keeps unsupported results private',asy
  const run=quote=>localWorkshop(ctx,async({format})=>{
    if(format.properties.answer)return {answer:'I managed migration cutover for 80 clients and coordinated readiness checks.'}
    if(format.properties.feedback)return {feedback:'Check readiness.'}
-   if(format.properties.reason)return {supported:true,complete:true,reason:'Same scope.',citations:[{id:source.id,quote}]}
+   if(format.properties.reason)return {factual:'grounded',coverage:'complete',reason:'Same scope.',id:source.id,quote}
    return {opening:'I would ask a new user to review a record.',closing:'I would test one exception before launch.'}
  })
  const bad=await run('Cutover for 900 clients')
@@ -66,4 +66,18 @@ test('local adapter checks quotations and keeps unsupported results private',asy
  assert.deepEqual(good.flags,[])
  assert.match(good.draft.resume,/80 clients/)
  assert.equal(good.auditRows.length,2)
+})
+
+test('unresolved reviewer verdicts cannot surface a package, even with exact source citations',async()=>{
+ const ctx=plan('Implementation Manager','Plan onboarding and help customers.','Describe a migration project and its outcome.')
+ for(const [factual,coverage] of [['uncertain','complete'],['grounded','uncertain'],['unsupported','complete'],['grounded','incomplete']]){
+   const result=await localWorkshop(ctx,async({format})=>{
+     if(format.properties.answer)return {answer:'I managed migration cutover for 80 clients and coordinated readiness checks.'}
+     if(format.properties.feedback)return {feedback:'Check the project scope.'}
+     if(format.properties.reason)return {factual,coverage,reason:'Insufficient evidence.',id:'move',quote:'Managed migration cutover'}
+     return {opening:'I would ask the customer to check a record.',closing:'I would test an exception before launch.'}
+   })
+   assert.equal(result.draft,null)
+   assert.match(result.flags.join(' '),/Insufficient evidence/)
+ }
 })
