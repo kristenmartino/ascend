@@ -5,7 +5,7 @@ revoke all on schema ascend_ai from public, anon, authenticated;
 create table ascend_ai.pool (
   singleton boolean primary key default true check (singleton),
   proof_hash text not null check (proof_hash ~ '^[0-9a-f]{64}$'),
-  spent integer not null default 0 check (spent between 0 and 100000000)
+  spent integer not null default 0 check (spent between 0 and 300000000)
 );
 create table ascend_ai.calls (
   nonce uuid primary key, actor uuid not null, model text not null,
@@ -33,24 +33,24 @@ begin
     update ascend_ai.calls c set charge=0,settled=now()
       where c.nonce=$3 and c.actor=$1 and c.model=$5 and c.charge is null and c.reserved=$4
       returning c.reserved into strict held;
-    update ascend_ai.pool set spent=total-held;
+    update ascend_ai.pool set spent=total-held where singleton is true;
     return 'true'::jsonb;
   end if;
   if action='settle' then
     update ascend_ai.calls c set charge=amount,settled=now()
       where c.nonce=$3 and c.actor=$1 and c.model=$5 and c.charge is null and amount between 1 and c.reserved
       returning c.reserved into strict held;
-    update ascend_ai.pool set spent=total-held+amount;
+    update ascend_ai.pool set spent=total-held+amount where singleton is true;
     return 'true'::jsonb;
   end if;
   -- Serializing both members stops a second call while billing is uncertain.
   if exists(select 1 from ascend_ai.calls c where c.charge is null)
     then raise exception 'reconciliation required'; end if;
-  if action='balance' then return to_jsonb(100000000-total); end if;
+  if action='balance' then return to_jsonb(300000000-total); end if;
   if action='reserve' and model in ('gpt-6.2-sol','gpt-6.3-astra','gemini-4-hydrogen')
-     and amount between 1 and 5000000 and total+amount<=100000000 then
+     and amount between 1 and 5000000 and total+amount<=300000000 then
     insert into ascend_ai.calls(nonce,actor,model,reserved) values($3,$1,$5,$4);
-    update ascend_ai.pool set spent=total+amount;
+    update ascend_ai.pool set spent=total+amount where singleton is true;
     return 'true'::jsonb;
   end if;
   raise exception 'unavailable';

@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState,type ReactNode} from 'react'
 import {ModelContext} from './ModelContext'
 import {createRouter,plan} from './models.mjs'
-import {prepare,project,dollars} from './packet.mjs'
+import {prepare,project,dollars,cap} from './packet.mjs'
 import s from './Hosted.module.css'
 
 const pick:any=plan
@@ -133,7 +133,7 @@ export default function Hosted({children,session,actor}:Props){
       {pending&&<>
         <h2 id="draft-consent">Review before sending</h2>
         <p>{pending.route.provider==='google'?'Google':'OpenAI'} · {pending.route.model} · {pending.route.effort} · {pending.route.task} {pending.route.persona}</p>
-        <p>One request, up to <b>{dollars(pending.ticket.reserve)}</b>. Shared balance {dollars(pending.available)} of $10. No automatic refill.</p>
+        <p>One request, up to <b>{dollars(pending.ticket.reserve)}</b>. Shared balance {dollars(pending.available)} of {dollars(cap)}. No automatic refill.</p>
         <p>The provider receives the text below. Review it for private details. Storage is disabled for this request. Provider retention policies may still apply. No application will be submitted.</p>
         <pre dir="ltr" tabIndex={0} aria-label="Exact provider request">{pending.wire}</pre>
         <footer><button type="button" autoFocus onClick={()=>pending.finish(false)}>Cancel</button>
