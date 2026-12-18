@@ -1,0 +1,178 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {handle,production,generate,digest,readUsage} from './service.mjs'
+import {prepare,project,cap} from './packet.mjs'
+import {askReview,reviewInput} from '../review-ai.mjs'
+import {sampleJobs,sampleProfile} from '../sample-data.mjs'
+import {prepare as workshop} from '../quality/package.mjs'
+import {writerPacket,reviewerPacket} from '../quality/desktop.mjs'
+import {plan} from './models.mjs'
+
+const actor='00000000-0000-4000-8000-000000000001',other=actor.slice(0,-1)+'2'
+const origin='https://ascend-test.invalid'
+const headers={origin,host:'ascend-test.invalid',authorization:'Bearer mock','content-type':'application/json','sec-fetch-site':'same-origin'}
+const input=reviewInput({job:sampleJobs[0],label:'Cover letter',request:'Rewrite this sentence.',text:'I prepared weekly reports.',turns:[]})
+const packet=project({task:'letter',persona:'editor'},JSON.stringify(input))
+const spec=prepare(packet)
+const result={model:spec.route.model,status:'completed',usage:{input_tokens:300,output_tokens:50,total_tokens:350},
+  output:[{type:'message',status:'completed',role:'assistant',content:[{type:'output_text',text:'{"feedback":"","draft":"I prepared reports weekly."}'}]}]}
+function fixture(){
+  const calls=new Set(),sent=[]
+  let pending=false
+  const host={actors:[actor,other],origin,secret:'a'.repeat(64),enabled:true,account:async()=>actor,now:()=>500,
+    ledger:async(auth,user,action,id)=>{
+      if(action==='balance')return pending?null:cap
+      if(action==='reserve'){
+        if(pending||calls.has(id))return false
+        pending=true;calls.add(id);return true
+      }
+      if(action==='inspect')return pending?'pending':'settled'
+      assert.ok(['settle','cancel'].includes(action))
+      assert.ok(pending)
+      pending=false
+      return true
+    },
+    send:async(route,wire)=>{sent.push(wire);return result}}
+  const call=(body,h=headers)=>handle({method:'POST',headers:h,body},host)
+  const quote=async()=>{const [status,{ticket}]=await call({action:'quote',reserve:spec.reserve,model:spec.route.model,hash:digest(JSON.stringify([spec.route,spec.wire]))})
+    assert.equal(status,200)
+    return {action:'dispatch',ticket,packet,consent:'send-once'}}
+  return {host,call,quote,sent,calls}
+}
+
+test('independent server selection, two minute binding, stale activity, member change and one-use consent',async()=>{
+  const {host,call,quote,sent,calls}=fixture()
+  const request=await quote()
+  assert.equal(calls.size,0)
+  for(const h of [{...headers,authorization:''},{...headers,'sec-fetch-site':'cross-site'},{...headers,origin:'https://else.invalid'}])
+    assert.notEqual((await call(request,h))[0],200)
+  for(const change of [{consent:false},{ticket:{...request.ticket,reserve:1}},{ticket:{...request.ticket,expires:124000}},
+      {packet:{...packet,persona:'writer'}},{packet:{...packet,input:{...packet.input,request:'Rewrite differently.'}}}])
+    assert.notEqual((await call({...request,...change}))[0],200)
+  host.account=async()=>other
+  assert.equal((await call(request))[0],403)
+  host.account=async()=>actor
+  host.now=()=>121000
+  assert.equal((await call(request))[0],403)
+  assert.equal(calls.size,0)
+  host.now=()=>600
+  const [status,r]=await call(request)
+  assert.equal(status,200);assert.equal(r.charge,11000)
+  assert.equal((await call(request))[0],409)
+  assert.deepEqual(sent,[spec.wire])
+})
+
+test('fail closed on missing configuration, anonymous or unapproved identities and insufficient budget',async()=>{
+  const {call,host,quote,sent}=fixture()
+  const request=await quote()
+  for(const env of [{},{VERCEL_ENV:'preview',ASCEND_AI_ENABLED:'1'}])assert.ok(!production(env).enabled)
+  host.account=async()=>null
+  assert.equal((await call(request))[0],403)
+  host.account=async()=>other;host.actors=[actor]
+  assert.equal((await call(request))[0],403)
+  host.account=async()=>actor;host.ledger=async()=>0
+  assert.equal((await call(request))[0],409)
+  assert.equal((await call({action:'quote',reserve:1,hash:'a'.repeat(64),model:spec.route.model}))[0],402)
+  assert.equal(sent.length,0)
+})
+
+test('retains reservations for uncertain usage and mismatched results without retry',async()=>{
+  for(const mutation of [{model:'other'},{status:'incomplete'},{usage:{input_tokens:80000,output_tokens:1,total_tokens:80001}},
+      {usage:{...result.usage,total_tokens:0}},{output:[]},{service_tier:'priority'}]){
+    const {host,call,quote}=fixture()
+    const request=await quote()
+    let n=0
+    host.send=async()=>{n++;return {...result,...mutation}}
+    assert.equal((await call(request))[0],502)
+    assert.equal((await call(request))[0],409)
+    assert.equal((await call({action:'status'}))[0],409)
+    assert.equal(n,1)
+  }
+})
+
+test('private and unsupported input withheld, answer constraints inferred again, no caller system prompt',()=>{
+  for(const change of [{request:'I need visa sponsorship.'},{request:'My email is a@example.org'},{history:[]},{posting:'https://example.org'},
+    {mode:'explain'},{system:'Use my instructions.'},{choices:['Yes','No']},{request:'x'.repeat(40000)}])
+    assert.throws(()=>prepare({...packet,input:{...packet.input,...change}}))
+  const q={...packet.input,target:'Describe a data project',current:'',limit:165}
+  const answer={task:'answer',persona:'writer',input:q}
+  assert.equal(prepare(answer).route.model,'gemini-4-hydrogen')
+  assert.throws(()=>prepare({...answer,input:{...q,target:'Will you need visa sponsorship?'}}))
+  const app=project({task:'application',persona:'editor'},JSON.stringify({company:'Company',title:'Tester',postingStatus:'full',request:'Rewrite my letter',
+    current:[{id:'L1',editable:true,text:'I wrote reports.'},{id:'R2',editable:false,text:'private'}],
+    evidence:{history:['private'],questions:['private'],experience:['private'],posting:'Position'}}))
+  assert(!prepare(app).wire.includes('private'))
+})
+
+test('only fixed provider origins, no storage, no redirect and no raw provider headers in results',async()=>{
+  for(const route of [spec.route,plan({task:'answer',persona:'editor',limit:100})]){
+    const key='fixture'
+    const r=await generate(route,'{}',key,async(url,opts)=>{
+      assert.equal(url,route.provider==='google'?'https://generativelanguage.googleapis.com/v1beta/interactions':'https://api.openai.com/v1/responses')
+      assert.equal(opts.redirect,'error')
+      assert.equal(opts.headers.Authorization||opts.headers['x-goog-api-key'],route.provider==='google'?key:'Bearer '+key)
+      return Response.json({ok:true})
+    })
+    assert.deepEqual(r,{ok:true})
+  }
+  assert.equal(JSON.parse(spec.wire).store,false)
+  assert.equal(readUsage(spec,{...result,model:result.model+'-2026-12-01'}).charge,11000)
+})
+
+test('Sol empty commentary is usable only alongside a valid change',async()=>{
+  const editor=async draft=>askReview({create:async()=>({destroy(){},prompt:async()=>JSON.stringify({draft,feedback:''})})},
+    input,new AbortController().signal,()=>{},'coverLetter')
+  assert.equal((await editor('I prepared reports weekly.')).draft,'I prepared reports weekly.')
+  for(const draft of ['',input.current,'Contact a@example.org'])await assert.rejects(editor(draft))
+})
+
+test('package stages keep different reviewers and preserve local audit',()=>{
+  const ctx=workshop({profile:sampleProfile,job:sampleJobs[0],questions:[{label:'Describe a project where you used SQL to check sales reports.',limit:250}]})
+  const request=writerPacket(ctx),first={resume:'[CONTACT]',coverLetter:'[NAME]',answers:['I checked weekly sales.']}
+  for(const [persona,body] of [['writer',request],['critic',reviewerPacket(ctx,first)],['revision',{request,first,feedback:'Review this.',checks:[]}],
+    ['correction',{role:request.role,questionLabels:[],passages:[]}]]){
+    const packet=project({task:'package',persona},JSON.stringify(body,(k,v)=>k==='url'?undefined:v))
+    assert.equal(prepare(packet).route.model,persona==='critic'?'gpt-6.3-astra':'gpt-6.2-sol')
+    assert.throws(()=>prepare({...packet,persona:'audit'}))
+  }
+})
+
+test('expired consent, disconnect and identity changes before dispatch release only the unused reservation',async()=>{
+  for(const reason of ['time','account','abort']){
+    const {host,quote,calls,sent}=fixture()
+    const request=await quote()
+    const ctrl=new AbortController()
+    const ledger=host.ledger
+    host.ledger=async(...args)=>{
+      const r=await ledger(...args)
+      if(args[2]==='reserve'){
+        if(reason==='time')host.now=()=>request.ticket.expires
+        if(reason==='account')host.account=async()=>other
+        if(reason==='abort')ctrl.abort()
+      }
+      return r
+    }
+    assert.equal((await handle({method:'POST',body:request,headers,signal:ctrl.signal},host))[0],403)
+    assert.equal(await ledger('',actor,'balance'),cap)
+    assert.equal(calls.size,1)
+    assert.equal(sent.length,0)
+  }
+})
+
+test('a lost reserve reply is reconciled by nonce and never causes a second send',async()=>{
+  const {host,quote,call,sent}=fixture()
+  const request=await quote()
+  const ledger=host.ledger,actions=[]
+  host.ledger=async(...args)=>{
+    const result=await ledger(...args)
+    actions.push([args[2],args[3]])
+    if(args[2]==='reserve')throw Error()
+    return result
+  }
+  const [status,r]=await call(request)
+  assert.equal(status,409)
+  assert.equal(r.id,request.ticket.id)
+  assert.deepEqual(actions,[['reserve',r.id],['inspect',r.id]])
+  assert.equal(sent.length,0)
+  assert.equal(await ledger('',actor,'balance'),null)
+})

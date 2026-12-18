@@ -69,16 +69,33 @@ export async function handle(req,host){
     const spec=prepare(b.packet)
     const {route,reserve,wire}=spec
     const signed={actor,id,hash:digest(JSON.stringify([route,wire])),reserve,model:route.model,expires}
+    demand(Object.entries(signed).every(([k,v])=>b.ticket[k]===v),403)
     demand(timingSafeEqual(Buffer.from(signature),Buffer.from(sign(host.secret,signed))),403)
-    demand(await ledger('reserve',id,reserve,route.model)===true,409)
+    let granted
+    try{granted=await ledger('reserve',id,reserve,route.model)}
+    catch{
+      // A dropped response is never permission to dispatch or release another
+      // invocation's hold. Only inspect this exact nonce, never retry it.
+      const state=await ledger('inspect',id,reserve,route.model).catch(()=>null)
+      return [409,{id,error:state==='settled'?'Already counted. Do not retry.':
+        'Reservation unconfirmed. Check this request before retrying.'}]
+    }
+    demand(granted===true,409)
     reserved=true
+    // Membership can change, or consent can expire, during the database wait.
+    const eligible=await host.account(h.authorization)===actor&&
+      await ledger('inspect',id,reserve,route.model)==='pending'
+    if(!eligible||host.now()>=expires||req.signal?.aborted){
+      demand(await ledger('cancel',id,reserve,route.model)===true,503)
+      return [403,{id,error:'Authorization ended before dispatch. Nothing sent.'}]
+    }
     const raw=await host.send(route,wire)
     const usage=readUsage(spec,raw)
     demand(await ledger('settle',id,usage.charge,route.model)===true,503)
     return [200,{...usage,id}]
   }catch(e){
     return [reserved?502:[400,401,402,403,405,409,503].includes(e?.status)?e.status:400,
-      {error:reserved?'Usage uncertain. Held for reconciliation. Do not retry.':'No draft sent or available. Check authorization and remaining budget.'}]
+      {...(reserved?{id:req.body.ticket.id}:{}),error:reserved?'Usage uncertain. Held for reconciliation. Do not retry.':'No draft sent or available. Check authorization and remaining budget.'}]
   }
 }
 

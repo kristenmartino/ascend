@@ -60,7 +60,13 @@ export default function Hosted({children,session,actor}:Props){
     const response=await fetch('/api/draft',{method:'POST',redirect:'error',cache:'no-store',credentials:'omit',
       signal:AbortSignal.any([signal,AbortSignal.timeout(57000)]),
       headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token},body:JSON.stringify(body)})
-    if(!response.ok)throw Error()
+    if(!response.ok){
+      const failure=await response.json().catch(()=>null)
+      const ref=failure?.id
+      if(body.action==='dispatch'&&ref===body.ticket.id)
+        throw Object.assign(Error('Check request'),{reference:ref})
+      throw Error()
+    }
     return response.json()
   }
   async function send(spec:any,packet:any,signal:AbortSignal,count:Function){
@@ -97,7 +103,8 @@ export default function Hosted({children,session,actor}:Props){
       notify(route.label+' · '+dollars(result.charge)+' counted against the shared limit.')
       return result.value
     }catch(e:any){
-      if(!signal.aborted&&e.message!=='Cancelled')notify(sent?'Draft unavailable. Check usage before trying again. Uncertain charges stay reserved.':'Cannot reserve this request. Check permissions and budget.')
+      if(!signal.aborted&&e.reference)notify('Check request '+e.reference+' before trying again. Uncertain charges stay reserved.')
+      else if(!signal.aborted&&e.message!=='Cancelled')notify(sent?'Draft unavailable. Check usage before trying again. Uncertain charges stay reserved.':'Cannot reserve this request. Check permissions and budget.')
       throw e
     }finally{active.current=false}
   }

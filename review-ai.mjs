@@ -274,13 +274,14 @@ async function generateReview(model,input,signal,progress){
     }
     signal.throwIfAborted()
     const out=JSON.parse(answer)
-    if(typeof out?.feedback!=='string'||!out.feedback.trim()||out.feedback.length>3000||
+    if(typeof out?.feedback!=='string'||out.feedback.length>3000||
       typeof out.draft!=='string'||out.draft.length>5000||out.draft.includes('\0'))throw Error('Unexpected response')
     if(/(?:posting|employer|description|job|they|company).{0,80}(?:does not|doesn.t|did not|has no|omits|lacks).{0,60}(?:salary|pay|compensation|wage)|(?:salary|pay|range|compensation).{0,45}(?:not |isn.t |missing|absent)|no (?:posted )?(?:salary|pay range|compensation)/i.test(out.feedback))
       return {feedback:input.source+' I can’t verify that from the available text. Check the employer posting.',draft:''}
     const draft=out.draft.trim()
     const usable=input.mode==='edit'&&draft!==input.current&&!draft.match(contact)&&!draft.includes('[removed]')&&
       (!input.choices.length||(!input.incompleteChoices&&input.evidence.length>0&&input.choices.includes(draft)))
-    return {sectioned,feedback:out.feedback.trim(),draft:usable?draft:''}
+    if(!out.feedback.trim()&&!(usable&&draft))throw Error('Unexpected response')
+    return {sectioned,feedback:out.feedback.trim()||'Review this proposed edit against the original before using it.',draft:usable?draft:''}
   }finally{session.destroy()}
 }

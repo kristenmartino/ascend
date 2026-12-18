@@ -10,7 +10,7 @@ create table ascend_ai.pool (
 create table ascend_ai.calls (
   nonce uuid primary key, actor uuid not null, model text not null,
   reserved integer not null check(reserved between 1 and 5000000),
-  charge integer check(charge between 1 and reserved),
+  charge integer check(charge between 0 and reserved),
   started timestamptz not null default now(), settled timestamptz
 );
 alter table ascend_ai.pool enable row level security;
@@ -24,6 +24,18 @@ begin
     then raise exception 'member required'; end if;
   select p.spent into strict total from ascend_ai.pool p
     where p.proof_hash=encode(sha256(convert_to(proof,'UTF8')),'hex') for update;
+  if action='inspect' then
+    return (select to_jsonb(case when c.charge is null then 'pending'::text
+      when c.charge=0 then 'cancelled' else 'settled' end)
+      from ascend_ai.calls c where c.nonce=$3 and c.actor=$1 and c.model=$5 and c.reserved=$4);
+  end if;
+  if action='cancel' then
+    update ascend_ai.calls c set charge=0,settled=now()
+      where c.nonce=$3 and c.actor=$1 and c.model=$5 and c.charge is null and c.reserved=$4
+      returning c.reserved into strict held;
+    update ascend_ai.pool set spent=total-held;
+    return 'true'::jsonb;
+  end if;
   if action='settle' then
     update ascend_ai.calls c set charge=amount,settled=now()
       where c.nonce=$3 and c.actor=$1 and c.model=$5 and c.charge is null and amount between 1 and c.reserved
