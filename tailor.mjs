@@ -90,6 +90,8 @@ function titleVotes(roles,title){
   return votes
 }
 const has=(s,k)=>(' '+normalize(s)+' ').includes(' '+normalize(k)+' ')
+// Alternate wordings of one accomplishment share a single slot.
+export const evidenceGroup=id=>id.replace(/^(IND-SIFT|TW-REPORT).*/,'$1')
 export function planDraft(profile,job,override='',focus=''){
   const p=checkProfile(profile)
   const title=job.title.trim(),desc=job.description.trim()
@@ -120,7 +122,7 @@ export function planDraft(profile,job,override='',focus=''){
     const cap=j.id==='EMP-INDEPENDENT'?3:j.id==='EMP-REALPAGE-BA-PM'?4:j.id==='EMP-GREYHOUND'||!j.id.startsWith('EMP-')?2:1
     let count=0
     for(const i of scores.filter(i=>i.job===j.id)){
-      const group=i.id.replace(/^(IND-SIFT|TW-REPORT).*/,'$1')
+      const group=evidenceGroup(i.id)
       if(headers.has(group)||(!i.fit && count))continue
       
       headers.add(group);selected.push(i);if(++count>=cap)break
