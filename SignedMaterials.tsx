@@ -1,3 +1,5 @@
+import BlankFormReview from './BlankFormReview'
+import {eligibleReview} from './public-comparison.mjs'
 import PrivateUsDefaults from './PrivateUsDefaults'
 import {useState,useEffect,useRef} from 'react'
 import {training,intro,ready,hasReplacement,pin,replacement} from './signed-materials.mjs'
@@ -183,6 +185,8 @@ function Review({access,packet,state,run,dirty,working,problem,minimumVerified=f
     <p className={m.subtitle}>{listing.categories.location} · {listing.workplaceType} · ${salary.min}–${salary.max} per hour · Private revision {state.revision}</p>
     <div className={m.layout}>
       <div className={m.stack}>
+        {approved&&eligibleReview({packet,state,conflict:null})&&
+          <BlankFormReview access={access} packet={packet} state={state}/>}
         <section className={m.card}>
           <h2>Contact details</h2>
           <dl className={p.facts}>{['name','email','phone','location','LinkedIn'].map((key,i)=>
@@ -265,7 +269,7 @@ function Review({access,packet,state,run,dirty,working,problem,minimumVerified=f
         </section>
         <section className={m.card}>
           <h2>What remains before applying</h2>
-          <p>Employer form review is unavailable. You can stop here. No Lever tab or upload is needed now.</p>
+          <p>Review of a filled employer form is unavailable. The blank form comparison cannot transfer files or apply.</p>
           <p>Once available, you’ll need to check the live questions and location, authorize any résumé transfer, verify the processed file and answers, then give separate final permission. Sending remains paused.</p>
         </section>
       </aside>
