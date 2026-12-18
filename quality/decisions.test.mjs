@@ -206,3 +206,14 @@ test('a shorter letter keeps the complete result and never trims qualifications 
    assert.equal(excerpt(scoped),scoped)
  }
 })
+
+test('editorial warnings flag repeated answer prose and metric methods without a factual veto',async()=>{
+ const {coverageNote}=await import('./editorial.mjs')
+ const answer='I defined weekly retention and churn metrics and analyzed customer data using SQL.'
+ const label='How did you define retention metrics?'
+ const warning=coverageNote(label,answer,'Dear team,\n\n'+answer.toUpperCase().replace('METRICS','METRICS,'))
+ assert.match(warning,/repeats a passage/)
+ assert.match(warning,/definition method/)
+ assert.doesNotMatch(coverageNote(label,answer,'I would check the source records.'),/repeats/)
+ assert.equal(coverageNote('Which metrics did you define?',answer),'')
+})

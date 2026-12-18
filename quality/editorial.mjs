@@ -28,9 +28,25 @@ export function scenario(role){
   }
 }
 
-export function coverageNote(label,text){
+// Flag repeated prose for editing without penalizing source-faithful
+// wording, shared job terminology or the reviewed résumé bullets.
+function repeatedProse(letter,answer){
+  const words=s=>s.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu)||[]
+  const a=words(answer),b=words(letter)
+  if(a.length<12||b.length<12)return false
+  const spans=new Set()
+  for(let i=0;i+12<=b.length;i++)spans.add(b.slice(i,i+12).join(' '))
+  for(let i=0;i+12<=a.length;i++)if(spans.has(a.slice(i,i+12).join(' ')))return true
+  return false
+}
+export function coverageNote(label,text,letter=''){
   if(!text)return ''
   const checks=[]
+  if(letter&&repeatedProse(letter,text))
+    checks.push('This answer repeats a passage from the letter. Consider using the letter for a decision and the answer for the method.')
+  if(/\bhow\b/i.test(label)&&/\b(?:defin\w*|calculat\w*|measur\w*)\b/i.test(label)&&
+      /\b(?:metrics?|rates?|retention|churn|conversion|kpis?)\b/i.test(label))
+    checks.push('Check the definition method. Naming a metric or a tool alone does not explain how it was defined. Leave any unsupported formula or time window out.')
   if(/\b(?:outcome|result|completion)\b/i.test(label)&&!(/\b(?:completed|resolved|recovered|reduced|increased|prevented|saved|enabled|went live|resulted|improved|delivered|restored)\b/i.test(text)))
     checks.push('Check the outcome separately. Scope and activity alone do not show what changed.')
   if(/competing priorit|balancing|trade.?off/i.test(label))

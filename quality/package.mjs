@@ -197,7 +197,7 @@ export function renderPackage(ctx,choice=null){
     if(text.length>limit)return {label,limit,text:'',ids:[],review:'A supported answer exceeds this field. Shorten it manually without losing scope.'}
     const review=partial(label)?'Check every subpart, especially the result. Separate examples may describe different projects.':
       motivation(label)?'Confirm the reason is personal and specific.':'Confirm the example directly answers the question.'
-    return {label,limit,text,ids:used,review:coverageNote(label,text)||review}
+    return {label,limit,text,ids:used,review:[coverageNote(label,text,coverLetter),review].filter(Boolean).join(' ')}
   })
   const checks=[...picked.checks,...strategy.gaps.map(x=>'No direct match · '+x)]
   if(!ctx.reference)checks.push('Add a dated employer source before making company-specific claims.')
