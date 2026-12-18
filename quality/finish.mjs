@@ -19,15 +19,44 @@ function restoreBullet(ctx,first,draft){
   const matches=[]
   for(const e of ctx.evidence.filter(internalAudience)){
     if(!e.employer||/[\r\n]/.test(e.text+e.employer)||ctx.profile.jobs.filter(j=>j.name===e.employer).length!==1)continue
-    const line=e.text.split(';')[0].replace('customer-facing ','').replace(' features in ',' features for internal customers in ')+'.'
+    const [main,tail]=e.text.split(';')
+    const scoped=main.replace('customer-facing ','').replace(' features in ',' features for internal customers in ')
     const head=e.employer+'\n• '
     const named=(s,t)=>s.split('\n\n').filter(p=>p===head+t).length===1
-    if(named(first.resume,e.text)&&named(draft.resume,line))matches.push({e,line})
+    if(!named(first.resume,e.text))continue
+    // Only the audience moved. A retained second clause must match in full.
+    for(const line of [scoped+'.',scoped+';'+tail]){
+      if(named(draft.resume,line))matches.push({e,line})
+    }
   }
   if(matches.length!==1)return
   const {e,line}=matches[0]
   draft.resume=draft.resume.split('\n\n').map(p=>p===e.employer+'\n• '+line?e.employer+'\n• '+e.text:p).join('\n\n')
   return 'résumé'
+}
+
+// Remove only an optional introduction to a complete, reversible discovery
+// paraphrase. Require the original approved answer and the same cited role.
+export function discoveryAnswer(ctx,first,draft,evidence,review){
+  if(ctx.strategy.questions.length!==1||draft?.answers?.length!==1||first?.answers?.length!==1||
+    !review.repairs.some(r=>r.part==='answer 1'))return
+  // A question about the employer needs the original attribution. Limit
+  // omission to discovery and priority prompts, including multi-part ones.
+  const question=ctx.strategy.questions[0].label
+  if(!/\b(?:discovery|feedback|prioriti\w*)\b/i.test(question)||
+    /\b(?:where|compan(?:y|ies)|employ\w*|organi[sz]ations?|firms?|business(?:es)?|work(?:ed|ing)? (?:at|for)|for (?:whom|who)|payroll|workplace|name|identify)\b/i.test(question))return
+  const ids=draft.notes?.answerIds?.[0],prior=first.notes?.answerIds?.[0]
+  if(!Array.isArray(ids)||ids.length!==1||!Array.isArray(prior)||prior.length!==1||prior[0]!==ids[0])return
+  const sources=evidence.filter(e=>e.id===ids[0])
+  const e=sources[0]
+  if(sources.length!==1||e.contribution!=='personal'||e.others||first.answers[0]!==e.firstPerson)return
+  const name=shortName(ctx,e)
+  if(!name||ctx.profile.jobs.some(j=>j.name!==e.employer&&j.name?.toLowerCase().startsWith(name.toLowerCase())))return
+  const parts=/^Conducted regular discovery conversations with (internal customers in [A-Za-z &,/-]+) to understand their ([a-z -]+), ([^,.;!?\n]+), and (help [^,.;!?\n]+)\.$/.exec(e.text)
+  if(!parts||e.firstPerson!=='I conducted '+e.text.slice('Conducted '.length))return
+  const [,audience,problem,action,contribution]=parts
+  const answer='I spoke regularly with '+audience+'. I used their descriptions of '+problem+' to '+action+' and '+contribution+'.'
+  if(draft.answers[0]==='At '+name+', '+answer&&answer.length<=ctx.strategy.questions[0].limit)return answer
 }
 
 // Remove the optional company introduction only for an exact, complete
