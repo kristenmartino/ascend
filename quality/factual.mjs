@@ -183,6 +183,13 @@ export function checkPassage(ctx,text,ids){
       else issues.push(index+1)
       continue
     }
+    // Access to better information alone does not establish behavior change.
+    // Require a cited record of that change even without a first-person verb.
+    if(/\b(?:changed|transformed|reshaped|improved) (?:the way|how)\b/i.test(line)&&
+      !sources.some(e=>normalize(e.text).toLowerCase().includes(line.toLowerCase().replace(/\.$/,'')))){
+      issues.push(index+1)
+      continue
+    }
     if(!past(line)&&!line.match(rank)&&!/\b(?:never|did not|didn't|haven't|was not|wasn't|were not|weren't)\b/i.test(line)&&!/\b(?:my|our|myself|personally|previously)\b/i.test(line)){
       const claim=tokens(line)
       if(authorityClaim(claim)&&!sources.some(e=>!expandedAuthority(tokens(e.text),claim,(e.limits||[]).map(tokens))))issues.push(index+1)

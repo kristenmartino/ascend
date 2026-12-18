@@ -1,4 +1,5 @@
 // Retrieval signals only. A match never establishes a qualification.
+import {businessFocus,businessFit} from './decisions.mjs'
 import {evidenceGroup,planDraft} from '../tailor.mjs'
 
 export function focusOf(job){
@@ -23,7 +24,9 @@ export function previewPlan(profile,job,family='',focus=''){
   if(plan.learning)for(const c of plan.learning.credentials){
     if(c.id==='EDU-MSFT-AGENTIC'&&profile.education.includes(c.label))c.selected=true
   }
-  if(!kind)return plan
+  const focusArea=businessFocus(job)
+  if(!kind&&!focusArea)return plan
+  const score=item=>Math.max(relevance(kind,item),businessFit(focusArea,item))
   const all=[...plan.selected,...plan.other]
   const byJob=new Map()
   for(const item of plan.selected)byJob.set(item.job,(byJob.get(item.job)||0)+1)
@@ -32,7 +35,7 @@ export function previewPlan(profile,job,family='',focus=''){
     const choices=all.filter(i=>i.job===jobId)
     // Prefer an unambiguous alternative to an externally worded internal project.
     const safe=choices.filter(i=>!(/customer-facing/i.test(i.text)&&!/internal customer/i.test(i.text)&&i.limits.some(l=>/internal.customer/i.test(l))))
-    const ranked=(safe.length?safe:choices).sort((a,b)=>relevance(kind,b)-relevance(kind,a)||
+    const ranked=(safe.length?safe:choices).sort((a,b)=>score(b)-score(a)||
       Number(plan.selected.includes(b))-Number(plan.selected.includes(a)))
     let added=0
     for(const item of ranked){
@@ -43,7 +46,7 @@ export function previewPlan(profile,job,family='',focus=''){
       if(++added===count)break
     }
   }
-  plan.selected=selected.sort((a,b)=>relevance(kind,b)-relevance(kind,a)||b.fit-a.fit)
+  plan.selected=selected.sort((a,b)=>score(b)-score(a)||b.fit-a.fit)
   plan.other=all.filter(i=>!selected.includes(i))
   return plan
 }

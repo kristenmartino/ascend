@@ -1,0 +1,74 @@
+// Ordering signals only. A decision in a job brief is never a past result.
+const alternatives=/\b(?:instead of|rather than|chose|weighing|weighed|trade-?offs?|based on scope)\b/i
+const uncertain=/\b(?:not|never|would|might|could|hypothetically|expected to|planned to)\b/i
+const impact=/\b(?:recovered|reduced|prevented|restored|increased|improved|resolved|allowed|enabled|allowing|gave)\b/i
+const billing=/\b(?:billing|invoices?|invoicing|payments?)\b/i
+const pricing=/\b(?:pricing|repricing|prices?|quotes?|packaging)\b/i
+const reports=/\b(?:reporting|reports?|dashboards?)\b/i
+const commercial=/\b(?:bookings|sales|revenue|spending|budgets?)\b/i
+const synthetic=/\b(?:synthetic|fictional|hypothetical)\b/i
+
+export function businessFocus(role){
+  const {title,description}=role
+  if(/\bproduct (?:manager|owner)\b/i.test(title)&&billing.test(title)){
+    if(pricing.test(description)&&/\b(?:trade[ -]?offs?|prioriti\w+|sequencing)\b/i.test(description))return 'pricing'
+    if(/\bpayments?\b/i.test(description))return 'payments'
+  }
+  if(/\b(?:data analyst|bi analyst|business intelligence|reporting analyst)\b/i.test(title)&&
+    reports.test(description)&&/\bSQL\b/i.test(description)&&/\brevenue\b/i.test(description)&&!/\bcampaigns?\b/i.test(description))return 'metrics'
+}
+
+export const topics={
+  pricing:'Billing and pricing trade-offs',
+  payments:'Billing reliability and payment exceptions',
+  metrics:'Commercial reporting and data quality'
+}
+
+export function businessFit(focus,item){
+  const t=item.text
+  if(!focus||uncertain.test(t)||synthetic.test(t)||item.job==='EMP-INDEPENDENT')return 0
+  if(focus==='pricing'&&pricing.test(t)&&billing.test(t))return alternatives.test(t)?12:4
+  if(focus==='payments'&&billing.test(t)){
+    if(impact.test(t)&&/\b(?:discrepancies|exceptions?|errors?|rejected|duplicates?)\b/i.test(t))return /(?:\$\d|\d%)/.test(t)?12:10
+    if(/\b(?:API|reconcil\w+|exceptions?|payments?)\b/i.test(t))return 5
+  }
+  if(focus==='metrics'&&reports.test(t)&&commercial.test(t)&&/\bSQL\b/i.test(t)&&
+    !item.limits.some(l=>/\bSQL\b/i.test(l)))return impact.test(t)?11:6
+  return 0
+}
+
+// This bonus only ranks candidates that passed the original topic, skill,
+// ownership and qualification gates. Never attach another project's result.
+export function decisionBonus(question,text){
+  if(synthetic.test(text)||uncertain.test(text))return 0
+  if(/\b(?:trade[ -]?offs?|weigh|choose|chose|decide|alternatives?)\b/i.test(question)&&alternatives.test(text))return 4
+  if(/\b(?:outcomes?|results?|impact|what changed)\b/i.test(question)&&impact.test(text))
+    return /\b(?:measur\w+|quantif\w+)\b/i.test(question)&&/(?:\$\d|\d%)/.test(text)?5:3
+  return 0
+}
+
+// The proposals are instructions to the writer, separate from evidence.
+export const proposal={
+  pricing:'Compare a proposed price change on a quote and an invoice. Explain when to use existing rules and when to ask engineering for a change.',
+  payments:'Check a payment against a bill before another collection attempt. Explain what finding would make you pause a retry and who should review it.',
+  metrics:'Trace a revenue discrepancy to one record. Explain how to tell a reporting error from a real change and when the team should act on the figures.'
+}
+
+// The model chooses a possible course of action, never a historical outcome.
+// These alternatives belong only in a prospective letter.
+export const nextSteps={
+  pricing:[
+    'I would keep the current rules if the quote and invoice both show the agreed price. If they diverge, I would bring that example to engineering before committing to a launch date.',
+    'I would ask sales and finance to check the same example. If the customer would pay more than the quote shows, I would hold the change until we can explain the difference.'
+  ],
+  payments:[
+    'I would pause a retry if the payment appears in the transaction record. I would ask the billing team to reconcile the balance first so the customer does not pay twice.',
+    'I would ask the billing team to review any payment that appears twice before contacting the customer for another payment.'
+  ],
+  metrics:[
+    'I would flag the report for correction if the source and the total disagree. If they match, I would show the team which accounts explain the change in revenue.',
+    'I would ask the team to hold off on using the report if any records are missing. If the data checks out, I would show which accounts contributed most to the shift.'
+  ]
+}
+
+export const outcomeQuestion=label=>/\b(?:trade[ -]?offs?|weigh|decid\w*|decisions?|results?|outcomes?|impact|what changed|business problem|prioriti\w+|balanc\w+)\b/i.test(label)

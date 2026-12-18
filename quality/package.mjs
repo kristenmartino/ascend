@@ -178,7 +178,7 @@ export function renderPackage(ctx,choice=null){
     const intro=motivation(label)?reason+' ':''
     let text=intro+line(id),used=[id]
     const second=matches.find(other=>evidenceGroup(other)!==evidenceGroup(id)&&evidence.some(e=>e.id===other))
-    if(partial(label)&&!/\b(?:a time|a project|an example|one example|an? .{0,65}project)\b/i.test(label)&&second&&text.length+1+line(second).length<=limit){
+    if(partial(label)&&!/\b(?:a time|a project|an example|one example|a trade[ -]?off|a decision|a billing problem|an? .{0,65}project)\b/i.test(label)&&second&&text.length+1+line(second).length<=limit){
       text+=' '+line(second);used.push(second)
     }
     if(text.length>limit)return {label,limit,text:'',ids:[],review:'A supported answer exceeds this field. Shorten it manually without losing scope.'}
