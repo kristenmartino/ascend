@@ -12,7 +12,7 @@ function requireOK(condition){
 }
 function count(n){return Number.isSafeInteger(n)&&n>0}
 
-function requestFor(route,system,input,maxTokens,json){
+export function requestFor(route,system,input,maxTokens,json){
   const {model,effort,provider}=route
   if(provider==='openai')return {
     model,store:false,instructions:system,input,reasoning:{effort},max_output_tokens:maxTokens,
@@ -24,7 +24,7 @@ function requestFor(route,system,input,maxTokens,json){
     response_format:{type:'text',mime_type:'application/json'}}
 }
 
-function unpack(route,response,maxTokens){
+export function unpack(route,response,maxTokens){
   requireOK(response?.model===route.model&&response.status==='completed'&&!response.error&&!response.incomplete_details)
   const usage=response.usage
   let value,inputTokens,outputTokens

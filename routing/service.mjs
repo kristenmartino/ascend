@@ -1,0 +1,112 @@
+import {createHmac,createHash,randomUUID,timingSafeEqual} from 'node:crypto'
+import {cap,prepare,rates} from './packet.mjs'
+import {unpack} from './gateway.mjs'
+
+const endpoints={openai:'https://api.openai.com/v1/responses',google:'https://generativelanguage.googleapis.com/v1beta/interactions'}
+export const digest=s=>createHash('sha256').update(s).digest('hex')
+const validHash=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s)
+const uuid=s=>typeof s==='string'&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(s)
+function demand(ok,status=400){if(!ok)throw Object.assign(Error('Draft unavailable'),{status})}
+const sign=(secret,quote)=>createHmac('sha256',secret).update(JSON.stringify(quote)).digest('hex')
+const receipt=(ticket,secret)=>({...ticket,signature:sign(secret,ticket)})
+export async function generate(route,wire,key,send=fetch){
+  const google=route.provider==='google'
+  const headers={'Content-Type':'application/json',...(google?{'x-goog-api-key':key,'Api-Revision':'2026-05-20'}:{Authorization:'Bearer '+key})}
+  const r=await send(endpoints[route.provider],{method:'POST',body:wire,headers,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(35000)})
+  demand(r.ok,502)
+  return r.json()
+}
+export function readUsage(spec,raw){
+  const {route,maxTokens,maxInput}=spec
+  const m=raw?.model
+  if(route.provider==='openai'){
+    const suffix=typeof m==='string'&&m.startsWith(route.model+'-')?m.slice(route.model.length+1):''
+    demand(m===route.model||(/^\d{4}-\d{2}-\d{2}$/.test(suffix)&&new Date(suffix).toISOString().slice(0,10)===suffix),502)
+    demand(!raw.service_tier||raw.service_tier==='default',502)
+  }else demand(m===route.model,502)
+  const {value,inputTokens,outputTokens}=unpack(route,{...raw,model:route.model},maxTokens)
+  demand(inputTokens<=maxInput,502)
+  const [a,b]=rates[route.model],charge=inputTokens*a+outputTokens*b
+  demand(charge<=spec.reserve,502)
+  if(route.persona!=='critic'){
+    const parsed=JSON.parse(value)
+    demand(route.persona==='correction'?Array.isArray(parsed):parsed&&typeof parsed==='object'&&!Array.isArray(parsed),502)
+  }
+  return {value,charge,inputTokens,outputTokens,model:m}
+}
+
+// Injected capabilities permit exercising the very same service against
+// isolated test accounts. HTTP clients cannot select dependencies or URLs.
+export async function handle(req,host){
+  let reserved=false
+  try{
+    demand(req.method==='POST',405)
+    const h=req.headers
+    demand(/^Bearer [A-Za-z0-9_.-]{1,8192}$/.test(h.authorization||''),401)
+    demand(h['sec-fetch-site']==='same-origin'&&h.origin==='https://'+h.host&&
+      /^application\/json(?:;|$)/i.test(h['content-type']||''),403)
+    demand(host.enabled&&host.origin===h.origin&&validHash(host.secret),503)
+    const actor=await host.account(h.authorization)
+    demand(uuid(actor)&&host.actors.includes(actor),403)
+    const b=req.body
+    const ledger=(action,id=null,amount=0,model='')=>host.ledger(h.authorization,actor,action,id,amount,model)
+    const balance=async()=>{
+      const available=await ledger('balance')
+      demand(Number.isSafeInteger(available)&&available>=0&&available<=cap,409)
+      return available
+    }
+    if(b?.action==='status')return [200,{available:await balance()}]
+    const now=host.now()
+    if(b?.action==='quote'){
+      demand(validHash(b.hash)&&Number.isSafeInteger(b.reserve)&&b.reserve>0&&b.reserve<=5_000_000&&Object.hasOwn(rates,b.model))
+      const available=await balance()
+      demand(available>=b.reserve,402)
+      return [200,{available,ticket:receipt({actor,id:randomUUID(),hash:b.hash,reserve:b.reserve,model:b.model,expires:now+120000},host.secret)}]
+    }
+    demand(b?.action==='dispatch'&&b.consent==='send-once'&&b.ticket)
+    const {id,expires,signature}=b.ticket
+    demand(uuid(id)&&validHash(signature)&&Number.isSafeInteger(expires)&&expires>now&&expires<=now+120000,403)
+    const spec=prepare(b.packet)
+    const {route,reserve,wire}=spec
+    const signed={actor,id,hash:digest(JSON.stringify([route,wire])),reserve,model:route.model,expires}
+    demand(timingSafeEqual(Buffer.from(signature),Buffer.from(sign(host.secret,signed))),403)
+    demand(await ledger('reserve',id,reserve,route.model)===true,409)
+    reserved=true
+    const raw=await host.send(route,wire)
+    const usage=readUsage(spec,raw)
+    demand(await ledger('settle',id,usage.charge,route.model)===true,503)
+    return [200,{...usage,id}]
+  }catch(e){
+    return [reserved?502:[400,401,402,403,405,409,503].includes(e?.status)?e.status:400,
+      {error:reserved?'Usage uncertain. Held for reconciliation. Do not retry.':'No draft sent or available. Check authorization and remaining budget.'}]
+  }
+}
+
+export function production(env=process.env,send=fetch){
+  const base=env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/,'')
+  const key=env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+  const secret=env.ASCEND_AI_SIGNING_KEY
+  const keys={openai:env.ASCEND_AI_OPENAI,google:env.ASCEND_AI_GEMINI}
+  const actors=(env.ASCEND_AI_MEMBERS||'').split(',').filter(uuid)
+  async function internal(path,authorization,body){
+    const r=await send(base+path,{method:body?'POST':'GET',headers:{apikey:key,Authorization:authorization,'Content-Type':'application/json'},
+      body:body?JSON.stringify(body):undefined,cache:'no-store',redirect:'error',signal:AbortSignal.timeout(6000)})
+    demand(r.ok,body?409:401)
+    return r.json()
+  }
+  return {
+    enabled:env.VERCEL_ENV==='production'&&env.ASCEND_AI_ENABLED==='1'&&/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(base)&&
+      !!key&&actors.length>0&&Object.values(keys).every(k=>typeof k==='string'&&/^[!-~]{32,1024}$/.test(k)),
+    origin:'https://ascend.kristenmartino.ai',actors,secret,now:Date.now,
+    async account(auth){
+      const user=await internal('/auth/v1/user',auth)
+      demand(user.email_confirmed_at&&!user.is_anonymous&&uuid(user.id),403)
+      return user.id
+    },
+    async ledger(auth,actor,action,id,amount,model){
+      const proof=createHmac('sha256',secret).update('ascend-ledger-v1').digest('hex')
+      return internal('/rest/v1/rpc/ascend_ai_v1',auth,{actor,action,nonce:id,amount,model,proof})
+    },
+    send:(route,wire)=>generate(route,wire,keys[route.provider],send)
+  }
+}

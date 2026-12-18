@@ -18,7 +18,7 @@ const stages = {
   tailoring: {writer:'sol'}
 }
 
-export function plan({task,persona,limit,complex=false}){
+export function plan({task,persona,limit=undefined,complex=false}){
   if(!Object.hasOwn(stages,task)||!Object.hasOwn(stages[task],persona))throw Error('Unknown drafting role.')
   let key=stages[task][persona]
   if(task==='answer'){
@@ -37,7 +37,7 @@ export function plan({task,persona,limit,complex=false}){
 
 // Scope a registry to a single workflow. Each connector is bound to one
 // model AND effort. No credentials or provider implementations ship by default.
-export function createRouter({device,connectors=[],observe=()=>{}}){
+export function createRouter({device,connectors=[],observe=()=>{},allows=(_route)=>true}){
   const adapters=new Map()
   for(const {model,effort,open} of connectors){
     if(!Object.values(plans).some(([provider,id,level])=>provider!=='browser'&&id===model&&level===effort)||
@@ -47,14 +47,14 @@ export function createRouter({device,connectors=[],observe=()=>{}}){
   const router=Object.freeze({
     availability:async opts=>device?.availability?.(opts)??'unavailable'
   })
-  registry.set(router,{device,adapters,observe})
+  registry.set(router,{device,adapters,observe,allows})
   return router
 }
 
 export function selectModel(source,task){
   const preferred=plan(task)
   const config=registry.get(source)
-  const open=config?.adapters.get(preferred.model)
+  const open=config?.allows(preferred)&&config.adapters.get(preferred.model)
   const device=config?config.device:source
   const selected=open?preferred:Object.freeze({...preferred,provider:'browser',model:'LanguageModel',effort:null,label:'On-device AI'})
   const route=Object.freeze({...selected,preferred:preferred.label})

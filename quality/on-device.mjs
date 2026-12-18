@@ -28,7 +28,7 @@ export async function routedPackage(ctx,models,signal,status=(_message)=>{}){
     }]})
     try{
       // The employer reference is never opened. Send only its date and note.
-      const payload=JSON.stringify(input,(k,v)=>k==='url'?undefined:typeof v==='string'?v.replace(contact,'[removed]'):v)
+      const payload=JSON.stringify(persona==='correction'&&route.provider!=='browser'?{...input,questionLabels:ctx.strategy.questions.map(q=>q.label)}:input,(k,v)=>k==='url'?undefined:typeof v==='string'?v.replace(contact,'[removed]'):v)
       const result=await session.prompt(payload,{signal})
       signal.throwIfAborted()
       if(typeof result!=='string'||!result.trim()||result.length>40000||result.match(contact))

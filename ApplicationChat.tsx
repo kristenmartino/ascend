@@ -73,7 +73,7 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
     if(disabled||pending.current||!request||!snapshot)return
     const ctrl=new AbortController()
     pending.current=ctrl
-    statusTo('Checking on-device AI…');report('')
+    statusTo('Checking model availability…');report('')
     try{
       const model=models
       const {route,client}=selectModel(model,chatTask(intent(request),request))
@@ -87,7 +87,7 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
       const method=reply.payLookup||reply.feedback?.startsWith('Posting excerpt')?'Posting lookup':route.label+' · '+route.persona
       save([...turns,{...reply,method,snapshot}]);write('')
     }catch(e){
-      if(!ctrl.signal.aborted)report(/^(Use Chrome|A section|This application)/.test(e.message)?e.message:'Could not complete this review. Try a shorter request or check on-device AI in Chrome.')
+      if(!ctrl.signal.aborted)report(/^(Use Chrome|A section|This application)/.test(e.message)?e.message:'Could not complete this review. Check the selected model and review the request.')
     }finally{pending.current=null;statusTo('')}
   }
   function use(){
