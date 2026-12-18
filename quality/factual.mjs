@@ -1,3 +1,4 @@
+import {adoptionUnknown,changesDecision} from './decision-scope.mjs'
 import {equivalent} from './restatement.mjs'
 import {authorityClaim,expandedAuthority} from './authority.mjs'
 import {attributionConflict,sameDatedAction} from './attribution.mjs'
@@ -25,6 +26,7 @@ function limitation(line,employers,sources=[]){
   const tail=boundary.exec(line)?.[1]
   // A limit on what can be verified does not support a second action,
   // an employer attribution or a subordinate clause about the applicant.
+  if(tail==='whether the proposal was adopted.'&&!employers.length&&sources.length===1&&adoptionUnknown(sources[0]))return true
   if(tail&&!employers.length&&referencedGap(tail,sources))return true
   if(tail&&!employers.length&&responsibilityGap(tail))return true
   if(!tail||employers.length||/[,()\[\]{}]|\b(?:at|for|through|where|from|as|personally|having|with whom|by|including|following|of \w+ing|founder|cofounder|owner|director|manager|chief|president|head of)\b/i.test(tail))return false
@@ -181,6 +183,20 @@ export function checkPassage(ctx,text,ids){
     if(boundary.test(line)){
       if(limitation(line,mentioned,sources))limitations.push(index+1)
       else issues.push(index+1)
+      continue
+    }
+    // A new outcome can have a third-party subject and no first-person verb.
+    // A proposal with unknown adoption cannot substantiate uptake or rejection.
+    const claim=tokens(line)
+    if(/\b(?:adopted|rejected|implemented|adoption|took up|put into practice)\b/.test(claim)&&
+      sources.some(adoptionUnknown)&&!sources.some(e=>!adoptionUnknown(e)&&
+      tokens(e.text).split(/\. /).includes(claim)&&sourceCheck(e,line,mentioned))){
+      issues.push(index+1)
+      continue
+    }
+    if(sources.some(e=>changesDecision(tokens(e.text),claim))&&!sources.some(e=>
+      tokens(e.text).split(/\. /).includes(claim)&&sourceCheck(e,line,mentioned))){
+      issues.push(index+1)
       continue
     }
     // Access to better information alone does not establish behavior change.

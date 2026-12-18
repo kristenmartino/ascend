@@ -276,3 +276,47 @@ test('restore contact-only headers locally and preserve an explicit preferred na
     assert.doesNotMatch(JSON.stringify(writerPacket(ctx)),/sample@example|Alex Taylor|A\. Taylor/)
   }
 })
+
+test('a redundant short employer prefix can be removed only from an intact personal paragraph',async()=>{
+  const ctx=prepare(input)
+  const source=ctx.evidence.find(e=>e.id==='report')
+  source.text='Aligned Sales and Operations on invoice pricing using existing rules instead of custom code.'
+  source.contribution='personal'
+  source.employer='Northbay, Inc.'
+  ctx.profile=structuredClone(ctx.profile)
+  ctx.profile.jobs.find(j=>j.id===source.job).name=source.employer
+  ctx.profile.jobs.push({id:'second',name:source.employer})
+  const original=writerPacket(ctx).evidence.find(e=>e.id===source.id).firstPerson
+  const paragraph='At Northbay, '+original
+  const run=(s,review=audit)=>{
+    const revision={...draft,resume:'• '+source.text,coverLetter:'Dear team,\n\n'+s+'\n\nSincerely,\n[NAME]'}
+    return workshop(ctx,{write:()=>revision,critique:()=> 'Preserve scope.',revise:()=>revision,audit:review})
+  }
+  const pass=await run(paragraph)
+  assert.deepEqual(pass.restored,['letter'])
+  assert.ok(pass.draft.coverLetter.includes(original))
+  assert.ok(!pass.draft.coverLetter.includes('At Northbay'))
+  assert.equal((await run(paragraph,()=>[])).draft,null)
+  for(const change of [paragraph+' We saved $100.',paragraph.replace('Northbay','Elsewhere'),
+    paragraph.replace('aligned','approved'),paragraph+'\n\nI led 12 launches.']){
+    assert.equal((await run(change)).draft,null)
+  }
+  ctx.profile.jobs.push({id:'other',name:'Northbay'})
+  assert.equal((await run(paragraph)).draft,null)
+})
+
+test('a short field cannot trade the co-author or the condition for space',async()=>{
+  const label='Describe how you defined an overdue metric and documented the rule.'
+  const source='Jointly defined the overdue metric with shop supervisors. Documented when a parts hold should pause the clock.'
+  const answer='Supervisors and I defined the overdue metric. I documented when parts holds pause the clock.'
+  const run=async(limit,text)=>{
+    const ctx=prepare({...input,questions:[{label,limit}]})
+    ctx.evidence.find(e=>e.id==='accuracy').text=source
+    const d={...draft,answers:[text]}
+    return workshop(ctx,{write:()=>d,critique:()=> 'Preserve the condition.',revise:()=>d,audit})
+  }
+  assert.deepEqual((await run(92,answer)).draft?.answers,[answer])
+  assert.equal((await run(91,answer)).draft,null)
+  assert.equal((await run(91,answer.replace('parts ',''))).draft,null)
+  assert.equal((await run(91,answer.replace('Supervisors and ',''))).draft,null)
+})

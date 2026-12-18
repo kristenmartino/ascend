@@ -23,6 +23,7 @@ export function writerPacket(ctx){
   const {role,reference,strategy}=ctx
   const exercise=decisionScenario(role)
   const steps=[instructions.strategist,instructions.writer]
+  steps.push('Address the hiring team directly and close with Sincerely and [NAME]. Keep the letter under 150 words when possible. Show one decision and the consequence of a failed check. Avoid repeating a fact within an answer. When describing an exception, name the constraint, your action and the effect on service in separate sentences if supported. Use the exact firstPerson passage as its own paragraph when available. Leave employer headings on the résumé.')
   if(exercise)steps.push('Consider this hypothetical decision. Use your own words. Never present it as prior work or a known employer problem. '+exercise.join(' '))
   return {version,style:ctx.style,steps,role,reference,strategy,
     evidence:facts(ctx).map(e=>{
@@ -134,7 +135,7 @@ export async function workshop(ctx,{write,critique,revise,correct,audit,signal})
     checks:reviewDraft(snapshot,first).flags})))
   current()
   let result=reviewDraft(snapshot,revision)
-  const restored=restoreSource(snapshot,revision,result)
+  const restored=restoreSource(snapshot,revision,result,request.evidence)
   if(restored.length){
     result=reviewDraft(snapshot,revision)
     if(result.repairs.some(r=>restored.includes(r.part)))return {...result,draft:null}
