@@ -11,6 +11,8 @@ const synthetic=/\b(?:synthetic|fictional|hypothetical)\b/i
 export function businessFocus(role){
   const {title,description}=role
   if(/\bproduct (?:manager|owner)\b/i.test(title)&&billing.test(title)){
+    if(/\bpayments?\b/i.test(description)&&/\b(?:collections|dunning|delinquency|deactivation)\b/i.test(description)&&
+      /\b(?:service\w*|access)\b[^.!?\n]{0,60}\b(?:interrupt\w*|continu\w*|suspend\w*)\b|\b(?:interrupt\w*|suspend\w*)\b[^.!?\n]{0,40}\b(?:service\w*|access)\b/i.test(description))return 'continuity'
     if(pricing.test(description)&&/\b(?:trade[ -]?offs?|prioriti\w+|sequencing)\b/i.test(description))return 'pricing'
     if(/\bpayments?\b/i.test(description))return 'payments'
   }
@@ -19,6 +21,7 @@ export function businessFocus(role){
 }
 
 export const topics={
+  continuity:'Payment exceptions and service continuity',
   pricing:'Billing and pricing trade-offs',
   payments:'Billing reliability and payment exceptions',
   metrics:'Commercial reporting and data quality'
@@ -27,6 +30,10 @@ export const topics={
 export function businessFit(focus,item){
   const t=item.text
   if(!focus||uncertain.test(t)||synthetic.test(t)||item.job==='EMP-INDEPENDENT')return 0
+  if(focus==='continuity'){
+    if(/\bpayments?\b/i.test(t)&&/\bexceptions?\b/i.test(t)&&/\bservices?\b[^.!?]{0,30}\bcontinu\w*\b/i.test(t)&&impact.test(t))return 14
+    return Math.max(businessFit('pricing',item),businessFit('payments',item))
+  }
   if(focus==='pricing'&&pricing.test(t)&&billing.test(t))return alternatives.test(t)?12:4
   if(focus==='payments'&&billing.test(t)){
     if(impact.test(t)&&/\b(?:discrepancies|exceptions?|errors?|rejected|duplicates?)\b/i.test(t))return /(?:\$\d|\d%)/.test(t)?12:10
@@ -45,6 +52,19 @@ export function decisionBonus(question,text){
   if(/\b(?:outcomes?|results?|impact|what changed)\b/i.test(question)&&impact.test(text))
     return /\b(?:measur\w+|quantif\w+)\b/i.test(question)&&/(?:\$\d|\d%)/.test(text)?5:3
   return 0
+}
+
+// A suggested decision to explore, never a client incident or a past claim.
+export function decisionScenario(role){
+  const area=businessFocus(role),text=role.description
+  if(area==='continuity')return [
+    'I would check the account balance against the payment history before a customer risks losing service.',
+    'I would ask the billing team to pause the cutoff if a payment is still clearing. If the payment fails, I would show the customer how to resolve it before the deadline.'
+  ]
+  if(area==='metrics'&&/\bmarketing\b/i.test(text)&&/\bconversion\b/i.test(text)&&/\b(?:investment|spend|budget)\b/i.test(text))return [
+    'I would trace a sale from the first marketing contact to the event that counts as a conversion before recommending a change in spending.',
+    'I would check for missing records before treating a drop in conversion as a drop in demand. If the records match, I would show which customer groups account for the change so the team can decide where to invest.'
+  ]
 }
 
 // The proposals are instructions to the writer, separate from evidence.
@@ -71,4 +91,8 @@ export const nextSteps={
   ]
 }
 
-export const outcomeQuestion=label=>/\b(?:trade[ -]?offs?|weigh|decid\w*|decisions?|results?|outcomes?|impact|what changed|business problem|prioriti\w+|balanc\w+)\b/i.test(label)
+// If someone asks for the actual metric definitions or the shared view,
+// keep the sponsor, audience and technical contribution together.
+export const metricQuestion=label=>/\b(?:metrics?|consistent view|shared view)\b/i.test(label)&&
+  /\b(?:SQL|retention|churn|bookings|revenue)\b/i.test(label)
+export const outcomeQuestion=label=>/\b(?:trade[ -]?offs?|weigh|decid\w*|decisions?|results?|outcomes?|impact|what changed|what happened|business problem|prioriti\w+|balanc\w+)\b/i.test(label)

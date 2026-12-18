@@ -1,9 +1,12 @@
 import {checkPassage} from './factual.mjs'
+import {decisionScenario} from './decisions.mjs'
 import {focusOf} from './selection.mjs'
 
 // These are prospective exercises, never evidence of past performance.
 // Require both a suitable role and signals from the supplied posting.
 export function scenario(role){
+  const decision=decisionScenario(role)
+  if(decision)return decision
   const text=role.description,kind=focusOf(role)
   if(kind==='rollout'&&/\b(?:clinic|practice)s?\b/i.test(text)&&/\b(?:communications?|reminders?|messaging)\b/i.test(text)){
     return [
@@ -45,4 +48,25 @@ export function narrative(ctx,source){
   if(focusOf(ctx.role)==='reporting'&&/^I built .*reports? for /i.test(first)&&
       /\. Developed .*reports? and presented /i.test(text)&&!checkPassage(ctx,first,[source.id]).issues.length)return first
   return text
+}
+
+// The answer keeps the full example. In the letter, highlight one complete
+// decision or result only when the other sentence is independent context.
+export function letterProof(ctx,id,text,answers){
+  if(!decisionScenario(ctx.role)||!answers.some(a=>a.id===id&&a.text===text))return text
+  const item=ctx.evidence.find(e=>e.id===id)
+  if(item?.contribution!=='personal'||/\b(?:only|except|unless|but|however|without|no|not|never|planned|pilot|test|synthetic|simulated|estimated|partial|jointly|team effort|shared responsibility)\b|[%$\d]/i.test(text))return text
+  const lines=text.split(/(?<=\.) /)
+  if(lines.length!==2||!lines.every(l=>/^I [^.!?;]+\.$/.test(l)))return text
+  const [work,detail]=lines
+  let excerpt
+  const outcome=/\b(?:gave|enabled|allowed|allowing|prevented|resolved|restored)\b/i
+  // Only omit a standalone technical method or project introduction.
+  // Unknown scope, location, partner and timing phrases stay in place.
+  const method=/^I (?:defined (?:cross-system )?data mappings, )?wrote SQL(?: to (?:map|check|compare) (?:accounts|records)|, and specified (?:Power BI )?reporting)?\.$/
+  if(outcome.test(work)&&method.test(detail))excerpt=work
+  const transition=/^I (?:led|managed|coordinated) a project to (?:move|transition) (?:customer )?accounts to (?:approved )?payment providers(?:, coordinating with (?:sales|account|representatives|leadership|operations|and|[ /,])+ on (?:requirements|transition plans|requirements and transition plans))?\.$/i
+  if(transition.test(work)&&/^I managed .*exceptions for /i.test(detail)&&outcome.test(detail)&&
+    !/\b(?:it|the project|this|these|those|their|that work|the same|also)\b/i.test(detail))excerpt=detail
+  return excerpt&&!checkPassage(ctx,excerpt,[id]).issues.length?excerpt:text
 }

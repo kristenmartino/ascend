@@ -142,3 +142,67 @@ test('the scope of a restriction is never removed to fit an outcome field',async
  })
  assert.equal(r.draft,null)
 })
+
+test('service continuity can outrank pricing while ownership and outcomes stay bounded',()=>{
+ const role=job('Billing Product Manager','Prioritize pricing trade-offs. Improve payments and collections so service continues during a transition.')
+ const exception={...row('transition','Led a payment transition with the account team. Managed exceptions that allowed service to continue for large accounts.',['No final rollout or savings figures.']),contribution:'personal'}
+ const source={...profile,items:[...profile.items,exception]}
+ const options=previewPlan(source,role)
+ assert.equal(businessFocus(role),'continuity')
+ assert.equal(businessFocus(price),'pricing')
+ assert.equal(options.selected[0].id,exception.id)
+ assert.equal(businessFit('continuity',{...exception,text:'Planned to manage payment exceptions so service could continue.'}),0)
+ const questions=[{label:'Describe a payment transition with exceptions. What happened to service?',limit:500}]
+ const ctx=prepare({profile:source,job:role,questions,allowedIds:options.selected.map(i=>i.id)})
+ const draft=renderPackage(ctx)
+ assert.equal(ctx.strategy.questions[0].ids[0],exception.id)
+ assert.match(draft.coverLetter,/payment history/)
+ assert.doesNotMatch(draft.coverLetter,/about a report/)
+ assert.match(writerPacket(ctx).evidence.find(e=>e.id===exception.id).firstPerson,/\. I managed exceptions/)
+ assert.ok(!select(role,questions[0].label,['choice','noise']).evidence.some(e=>e.id===exception.id))
+ for(const line of ['I completed the transition for 500 accounts.','I saved $3 million.'])
+   assert.ok(checkPassage(ctx,line,[exception.id]).issues.length,line)
+})
+
+test('personal metric definitions support a checked answer, not implementation or lift',async()=>{
+ const role=job('Business Intelligence Analyst','Use SQL for revenue reporting. Analyze conversion to guide marketing spend.')
+ const item={...row('definition','Defined retention and churn metrics for sales reporting; performed SQL analysis of account data.',['No measured lift or dashboard implementation.']),contribution:'personal'}
+ const make=entry=>prepare({profile:{...profile,items:[...profile.items,entry]},job:role,allowedIds:['reports',entry.id],
+   questions:[{label:'How did you define retention metrics and use SQL for the analysis?',limit:500}]})
+ const ctx=make(item)
+ const answer=writerPacket(ctx).evidence.find(e=>e.id===item.id).firstPerson
+ assert.equal(answer,'I defined retention and churn metrics for sales reporting. I performed SQL analysis of account data.')
+ assert.equal(writerPacket(make({...item,contribution:undefined})).evidence.find(e=>e.id===item.id).firstPerson,undefined)
+ assert.equal(ctx.strategy.questions[0].ids[0],item.id)
+ assert.match(renderPackage(ctx).coverLetter,/conversion/)
+ for(const line of ['I increased retention by 23%.','I built dashboards for 30 teams.'])
+   assert.ok(checkPassage(ctx,line,[item.id]).issues.length,line)
+ const result=await localWorkshop(ctx,async({format,data})=>{
+   assert.ok(!format.properties.answer)
+   if(format.properties.feedback)return {feedback:'Keep the decision conditional.'}
+   if(format.properties.reason){
+     const p=JSON.parse(data)
+     return {id:p.sources[0].id,quote:p.sources[0].text,factual:'grounded',coverage:p.passage===answer?'incomplete':'complete',reason:'Check coverage.'}
+   }
+   return {opening:'I would compare the sales records with the report.',closing:format.properties.closing.enum[0]}
+ })
+ assert.equal(result.draft,null)
+ assert.ok(result.flags.some(x=>x.includes('Check coverage')))
+})
+
+test('a shorter letter keeps the complete result and never trims qualifications from an answer',async()=>{
+ const {letterProof}=await import('./editorial.mjs')
+ const role=job('Business Intelligence Analyst','Use SQL for revenue reporting. Analyze conversion to guide marketing spend.')
+ const text='I managed a project that gave Sales a shared view of revenue. I wrote SQL to map accounts.'
+ const excerpt=(line,repeat=true)=>{
+   const item={...row('project',line.slice(2).replace(/^m/,'M')),contribution:'personal'}
+   const ctx=prepare({profile:{...profile,items:[...profile.items,item]},job:role,allowedIds:[item.id,'reports']})
+   return letterProof(ctx,item.id,line,repeat?[{id:item.id,text:line}]:[])
+ }
+ assert.equal(excerpt(text),text.split('. ')[0]+'.')
+ assert.equal(excerpt(text,false),text)
+ for(const qualifier of ['in one region','as an intern','for a pilot','for one region','with a colleague','only in testing','under supervision','without client data']){
+   const scoped=text.slice(0,-1)+' '+qualifier+'.'
+   assert.equal(excerpt(scoped),scoped)
+ }
+})
