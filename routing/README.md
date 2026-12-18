@@ -29,6 +29,10 @@ The database locks the pool for each transaction. Only one paid call may be outs
 
 Astra can take up to 90 seconds at the provider. Its browser dispatch allows 125 seconds inside the 130-second function. Other provider requests retain their 35-second wait. Consent still expires two minutes after the quote. For failures after reservation, the server records the stage, model, elapsed milliseconds, a digest prefix for the request and, when available, a failure category and HTTP status. Logs exclude request and response content, account details and provider error messages.
 
+For the Astra package writer only, distinguish an unusable draft from unknown usage. An explicit output limit can consume reasoning tokens without returning a draft. Count reported output once. After verifying the model, tier, envelope, token bounds, totals and reserve, settle measured usage once even if the response hit its output limit or the text is unusable, including a structurally incomplete package. Return a content-free 422 only after settlement succeeds. Discard the text and stop the workflow. Do not call the critic, repeat the request or infer consent. Preserve the original preview. See the [output limit guidance](https://developers.openai.com/api/docs/guides/reasoning#allocating-space-for-reasoning).
+
+Unknown completion reasons, inconsistent metering, ambiguous messages and missing settlement confirmation retain the reconciliation warning. Never infer zero cost from a missing answer. A lost settlement acknowledgment may already have committed. Inspect that request without retrying. These rules apply to new responses only.
+
 ## Offline verification
 
 Use Node 24, the locked dependencies and Chrome. Run the following inside a clean isolated checkout. The fixture script creates a fresh temporary app from tracked files, mounts the synthetic provider around the real dashboard and package panel, and prints the path. The normal build does not import that test entry point.

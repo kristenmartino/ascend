@@ -30,7 +30,71 @@ export async function generate(route,wire,key,send=fetch){
       error instanceof SyntaxError?'invalid-json':'transport')
   }
 }
+// A failed draft and an unverified meter are different outcomes. Only the
+// selected Astra package writer can use this path. No content on a discard.
+function astraWriter(spec,raw){
+  const {route,maxTokens,maxInput,reserve}=spec
+  const requireMatch=(ok,reason)=>{if(!ok)throw new ProviderFailure(reason)}
+  const model=raw?.model
+  const suffix=typeof model==='string'&&model.startsWith(route.model+'-')?model.slice(route.model.length+1):''
+  requireMatch(model===route.model||(/^\d{4}-\d{2}-\d{2}$/.test(suffix)&&
+    Number.isFinite(Date.parse(suffix))&&new Date(suffix).toISOString().slice(0,10)===suffix),'model')
+  requireMatch(raw.service_tier==null||raw.service_tier==='default','tier')
+  const limited=raw.status==='incomplete'&&raw.incomplete_details?.reason==='max_output_tokens'
+  requireMatch(raw.error==null&&(limited||(raw.status==='completed'&&raw.incomplete_details==null)),'completion')
+  const {input_tokens:inputTokens,output_tokens:outputTokens,total_tokens:total}=raw.usage??{}
+  requireMatch(Number.isSafeInteger(inputTokens)&&inputTokens>0&&inputTokens<=maxInput,'input-count')
+  requireMatch(Number.isSafeInteger(outputTokens)&&outputTokens>0&&outputTokens<=maxTokens,'output-count')
+  requireMatch(total===inputTokens+outputTokens,'token-total')
+  // Reasoning is part of output, never an extra line item.
+  for(const [part,bound] of [[raw.usage.output_tokens_details?.reasoning_tokens,outputTokens],
+                             [raw.usage.input_tokens_details?.cached_tokens,inputTokens]]){
+    requireMatch(part===undefined||(Number.isSafeInteger(part)&&part>=0&&part<=bound),'token-details')
+  }
+  requireMatch(raw.max_output_tokens==null||raw.max_output_tokens===maxTokens,'output-bound')
+  const [a,b]=rates[route.model],charge=inputTokens*a+outputTokens*b
+  requireMatch(Number.isSafeInteger(charge)&&charge>0&&charge<=reserve,'over-reserve')
+  const meter={model,charge,inputTokens,outputTokens}
+  // No tools were requested. Unknown output kinds, mixed messages and missing
+  // output on a supposedly completed request still require reconciliation.
+  requireMatch(Array.isArray(raw.output),'envelope')
+  const messages=raw.output.filter(item=>item?.type!=='reasoning')
+  requireMatch(messages.length<=1,'message-count')
+  const msg=messages[0]
+  if(!messages.length&&limited)return {...meter,discard:'output-limit'}
+  requireMatch(msg?.type==='message'&&msg.role==='assistant'&&
+    (msg.status==='completed'||(limited&&msg.status==='incomplete'))&&Array.isArray(msg.content),'message')
+  requireMatch(msg.content.every(c=>c?.type==='output_text'&&typeof c.text==='string'),'content-type')
+  if(limited)return {...meter,discard:'output-limit'}
+  requireMatch(msg.content.length===1,'content-count')
+  // Retain the existing envelope, token and JSON checks on every usable draft.
+  if(!msg.content[0].text.trim()||msg.content[0].text.length>40000)return {...meter,discard:'text-size'}
+  const {value}=unpack(route,{...raw,model:route.model},maxTokens)
+  let obj
+  try{obj=JSON.parse(value)}catch{return {...meter,discard:'invalid-json'}}
+  if(!obj||typeof obj!=='object'||Array.isArray(obj))return {...meter,discard:'json-shape'}
+  // Do not offer a critic request for missing documents or missing answers.
+  // Source selection, prose and factual issues still belong to the review.
+  const nonempty=s=>typeof s==='string'&&s.trim().length>0
+  const ids=a=>Array.isArray(a)&&a.every(nonempty)
+  const n=spec.expectedAnswers
+  if(!nonempty(obj.resume)||!nonempty(obj.coverLetter)||!Array.isArray(obj.answers)||
+    obj.answers.length!==n||!obj.answers.every(nonempty)||!ids(obj.notes?.letterIds)||
+    !Array.isArray(obj.notes.answerIds)||obj.notes.answerIds.length!==n||!obj.notes.answerIds.every(ids)||
+    !Array.isArray(obj.notes.gaps)||!obj.notes.gaps.every(s=>typeof s==='string'))
+    return {...meter,discard:'package-shape'}
+  return {...meter,value}
+}
+
 export function readUsage(spec,raw){
+  const usage=validate(spec,raw)
+  demand(!usage.discard,502)
+  return usage
+}
+
+function validate(spec,raw){
+  if(spec.route.model==='gpt-6.3-astra'&&spec.route.task==='package'&&spec.route.persona==='writer')
+    return astraWriter(spec,raw)
   const {route,maxTokens,maxInput}=spec
   const m=raw?.model
   if(route.provider==='openai'){
@@ -109,9 +173,14 @@ export async function handle(req,host){
     stage='provider'
     const raw=await host.send(route,wire)
     stage='validation'
-    const usage=readUsage(spec,raw)
+    const usage=validate(spec,raw)
     stage='settlement'
     demand(await ledger('settle',id,usage.charge,route.model)===true,503)
+    if(usage.discard){
+      const event={stage:'discarded',reason:usage.discard,model,elapsedMs:host.now()-started,reference:digest(id).slice(0,16)}
+      try{host.report?.(event)}catch{}
+      return [422,{id,discard:usage.discard,charge:usage.charge,settled:true}]
+    }
     return [200,{...usage,id}]
   }catch(e){
     if(reserved){
