@@ -22,18 +22,22 @@ const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isId = (v) => typeof v === 'string' && ID_RE.test(v);
 const isEmail = (v) => typeof v === 'string' && EMAIL_RE.test(v.trim());
 const isIso = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(v) && !Number.isNaN(Date.parse(v));
-const str = (v) => (typeof v === 'string' ? v : null);
 
 class Reject extends Error {}
 const fail = (reason) => { throw new Reject(reason); };
 const need = (cond, reason) => { if (!cond) fail(reason); };
+function displayText(value) {
+  if (typeof value !== 'string') return null;
+  need(!value.includes('://'), 'url_in_text');
+  return value;
+}
 
 /** The one account email a payload names across `fields`, or undefined. Never picks between two. */
-function accountEmail(p, fields, { required = false } = {}) {
+function accountEmail(p, fields = ['email', 'signedInEmail', 'applicationEmail', 'toEmail'], { required = false } = {}) {
   const present = fields.filter((f) => p[f] !== undefined && p[f] !== null);
   for (const f of present) {
     if (Array.isArray(p[f])) fail('ambiguous_account');
-    need(isEmail(p[f]), required ? 'missing_or_bad_email' : 'bad_email');
+    need(isEmail(p[f]) && !p[f].includes('://'), required ? 'missing_or_bad_email' : 'bad_email');
   }
   const distinct = [...new Set(present.map((f) => p[f].trim().toLowerCase()))];
   need(distinct.length <= 1, 'ambiguous_account');
@@ -46,15 +50,15 @@ const CATEGORY = { task: 'task', assessment: 'assessment', interview: 'interview
 const DECISIONS = new Set(['dismiss_setup', 'resume_setup', 'reject_match', 'set_stage', 'clear_review']);
 const ACCOUNT = new Set(['existing', 'provisioned', 'none', 'unknown']);
 
-function mapRows(list, listName, applicationRefs) {
+function mapRows(list, listName) {
   if (list === undefined) return { rows: undefined, dropped: 0 };
   need(Array.isArray(list), `${listName}_not_array`);
   const rows = [];
   let dropped = 0;
   for (const r of list) {
     // A row must carry its own requisition id. An application id alone never stands in for it.
-    if (!isObj(r) || !isId(r.jobReqId) || typeof r.status !== 'string' || applicationRefs.has(r.jobReqId)) { dropped++; continue; }
-    rows.push({ requisitionId: r.jobReqId, status: r.status, title: str(r.jobTitle) });
+    if (!isObj(r) || !isId(r.jobReqId) || typeof r.status !== 'string') { dropped++; continue; }
+    rows.push({ requisitionId: r.jobReqId, status: displayText(r.status), title: displayText(r.jobTitle) });
   }
   return { rows, dropped };
 }
@@ -63,14 +67,13 @@ const BUILDERS = {
   confirmation_email(p, ctx) {
     need(isId(p.jobReqId), 'missing_or_bad_requisition_id');
     const filedEmail = accountEmail(p, ['toEmail', 'applicationEmail'], { required: true });
-    const o = { kind: 'receipt', requisitionId: p.jobReqId, applicationEmail: filedEmail, jobTitle: str(p.jobTitle), confirmed: p.confirmed !== false };
+    const o = { kind: 'receipt', requisitionId: p.jobReqId, applicationEmail: filedEmail, jobTitle: displayText(p.jobTitle), confirmed: p.confirmed === undefined || p.confirmed === true };
     if (p.candidateHomeLink !== undefined) {
       need(typeof p.candidateHomeLink === 'string', 'bad_link_type');
       const v = ctx.config ? verifyDestination(p.candidateHomeLink, ctx.config) : { ok: false };
       // Keep an unverified link on the observation so the reducer stops for manual review.
       if (v.ok && v.applicationRef) {
         need(v.applicationRef !== p.jobReqId, 'requisition_equals_application_ref');
-        ctx.applicationRefs.add(v.applicationRef);
       }
       o.candidateHomeLink = p.candidateHomeLink;
     }
@@ -105,8 +108,8 @@ const BUILDERS = {
     need(['initial', 'after_specific_link', 'after_refresh', undefined].includes(p.attempt), 'unknown_attempt');
     if (p.pageState === 'loading') return { kind: 'dashboard', loaded: false, attempt: p.attempt ?? 'initial' };
     const email = accountEmail(p, ['signedInEmail', 'email'], { required: true });
-    const active = mapRows(p.activeApplications, 'active', ctx.applicationRefs);
-    const inactive = mapRows(p.inactiveApplications, 'inactive', ctx.applicationRefs);
+    const active = mapRows(p.activeApplications, 'active');
+    const inactive = mapRows(p.inactiveApplications, 'inactive');
     need(active.rows || inactive.rows, 'no_application_lists');
     ctx.droppedRows += active.dropped + inactive.dropped;
     const lists = {};
@@ -122,7 +125,7 @@ const BUILDERS = {
       const type = CATEGORY[String(it.category ?? '').toLowerCase()];
       need(type, 'unknown_item_category');
       if (it.dueDate !== undefined && it.dueDate !== null) need(typeof it.dueDate === 'string' && DATE_RE.test(it.dueDate), 'bad_due_date');
-      return { itemId: it.id, type, requisitionId: it.jobReqId, title: str(it.title), dueDate: it.dueDate ?? null };
+      return { itemId: it.id, type, requisitionId: it.jobReqId, title: displayText(it.title), dueDate: it.dueDate ?? null };
     });
     return { kind: 'tasks', items, ...withEmail(email) };
   },
@@ -158,18 +161,9 @@ const BUILDERS = {
 export function fixturesToObservations(fixtures, { configs = {} } = {}) {
   const out = { observations: [], links: {}, rejected: [], droppedRows: 0 };
   if (!Array.isArray(fixtures)) { out.rejected.push({ index: null, fixtureId: null, reason: 'fixtures_not_array' }); return out; }
-  // Pre-pass: collect application ids from verified confirmation links per member + employer,
-  // so a dashboard row carrying one of them is never read as a requisition, whatever the order.
   const refsByScope = new Map();
-  for (const f of fixtures) {
-    if (!isObj(f) || f.type !== 'confirmation_email' || !isObj(f.payload) || typeof f.payload.candidateHomeLink !== 'string') continue;
-    const config = configs[f.employerId];
-    const v = config ? verifyDestination(f.payload.candidateHomeLink, config) : { ok: false };
-    if (!v.ok || !v.applicationRef) continue;
-    const scope = `${f.memberId}\u0000${f.employerId}`;
-    if (!refsByScope.has(scope)) refsByScope.set(scope, new Set());
-    refsByScope.get(scope).add(v.applicationRef);
-  }
+  const linkOwners = new Map();
+  const scopeOf = (o) => JSON.stringify([o.memberId, o.employerId, (o.applicationEmail ?? o.email).toLowerCase()]);
   fixtures.forEach((f, index) => {
     const fixtureId = isObj(f) && isId(f.fixtureId) ? f.fixtureId : null;
     try {
@@ -182,21 +176,51 @@ export function fixturesToObservations(fixtures, { configs = {} } = {}) {
       const build = Object.hasOwn(BUILDERS, f.type) ? BUILDERS[f.type] : null;
       need(build, 'unknown_fixture_type');
       need(isObj(f.payload), 'payload_not_object');
-      const scope = `${f.memberId}\u0000${f.employerId}`;
-      if (!refsByScope.has(scope)) refsByScope.set(scope, new Set());
-      const ctx = { config: configs[f.employerId], applicationRefs: refsByScope.get(scope), droppedRows: 0 };
+      // Validate every supplied identity, even for loading, redirect and link fixtures.
+      // Required fields still have to come from the correct source (e.g. sign-in).
+      const email = accountEmail(f.payload);
+      const config = configs[f.employerId];
+      const ctx = { config: config?.employerId === f.employerId ? config : null, droppedRows: 0 };
       const body = build(f.payload, ctx);
+      if (email && !['receipt', 'careers_page'].includes(body.kind)) body.email ??= email;
       out.droppedRows += ctx.droppedRows;
       const o = { id: fixtureId, source, memberId: f.memberId, employerId: f.employerId, observedAt: f.capturedAt, ...body };
       for (const k of Object.keys(o)) if (o[k] === undefined) delete o[k];
       out.observations.push(o);
-      if (o.kind === 'receipt' && o.candidateHomeLink && ctx.config && verifyDestination(o.candidateHomeLink, ctx.config).ok) {
-        out.links[roleKeyOf(o.memberId, o.employerId, o.requisitionId)] = o.candidateHomeLink;
+      if (o.kind === 'receipt' && o.confirmed && ctx.config) {
+        const key = roleKeyOf(o.memberId, o.employerId, o.requisitionId);
+        const owner = o.applicationEmail.toLowerCase();
+        const prior = linkOwners.get(key);
+        const dest = o.candidateHomeLink && verifyDestination(o.candidateHomeLink, ctx.config);
+        const ref = dest?.applicationRef;
+        if (prior && (prior.owner !== owner || (prior.ref && ref && prior.ref !== ref))) {
+          // Once disputed, no later receipt in this batch can restore the link.
+          linkOwners.set(key, { owner: null });
+          delete out.links[key];
+          return;
+        }
+        linkOwners.set(key, { owner, ref: ref || prior?.ref });
+        if (ref) {
+          const scope = scopeOf(o);
+          if (!refsByScope.has(scope)) refsByScope.set(scope, new Set());
+          refsByScope.get(scope).add(ref);
+          out.links[key] = o.candidateHomeLink;
+        }
       }
     } catch (err) {
       if (!(err instanceof Reject)) throw err;
       out.rejected.push({ index, fixtureId, reason: err.message });
     }
   });
+  // Only accepted receipts can disqualify a dashboard row, regardless of input order.
+  for (const o of out.observations) {
+    if (o.kind !== 'dashboard' || !o.loaded) continue;
+    const refs = refsByScope.get(scopeOf(o));
+    if (!refs) continue;
+    for (const [name, rows] of Object.entries(o.lists)) {
+      o.lists[name] = rows.filter((row) => !refs.has(row.requisitionId));
+      out.droppedRows += rows.length - o.lists[name].length;
+    }
+  }
   return out;
 }
