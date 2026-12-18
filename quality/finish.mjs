@@ -38,9 +38,13 @@ function restoreBullet(ctx,first,draft){
 // Remove only an optional introduction to a complete, reversible discovery
 // paraphrase. Require the original approved answer and the same cited role.
 export function discoveryAnswer(ctx,first,draft,evidence,review){
-  if(ctx.strategy.questions.length!==1||draft.answers?.length!==1||first.answers?.length!==1||
-    !review.repairs.some(r=>r.part==='answer 1')||
-    /\b(?:where|company|employer|organization|organisation)\b/i.test(ctx.strategy.questions[0].label))return
+  if(ctx.strategy.questions.length!==1||draft?.answers?.length!==1||first?.answers?.length!==1||
+    !review.repairs.some(r=>r.part==='answer 1'))return
+  // A question about the employer needs the original attribution. Limit
+  // omission to discovery and priority prompts, including multi-part ones.
+  const question=ctx.strategy.questions[0].label
+  if(!/\b(?:discovery|feedback|prioriti\w*)\b/i.test(question)||
+    /\b(?:where|compan(?:y|ies)|employ\w*|organi[sz]ations?|firms?|business(?:es)?|work(?:ed|ing)? (?:at|for)|for (?:whom|who)|payroll|workplace|name|identify)\b/i.test(question))return
   const ids=draft.notes?.answerIds?.[0],prior=first.notes?.answerIds?.[0]
   if(!Array.isArray(ids)||ids.length!==1||!Array.isArray(prior)||prior.length!==1||prior[0]!==ids[0])return
   const sources=evidence.filter(e=>e.id===ids[0])

@@ -65,7 +65,11 @@ test('nearby changes cannot recover a draft with unsupported attribution or scop
     s=>s.ctx.profile.jobs.push({...s.ctx.profile.jobs[1],id:'another'}),
     s=>s.ctx.profile.jobs.push({name:'Orchard',id:'other'}),
     s=>s.ctx.profile.jobs.push({name:'Orchard Group',id:'another'}),
-    s=>s.ctx.strategy.questions[0].label='Which employer did you work for?',
+    ...['Which employer did you work for?', 'At which firm did you conduct the interviews?',
+      'Who did you work for and how did you prioritize?', 'Who employed you when you gathered feedback?',
+      'Which business employed you?', 'How did you prioritize, and at which firm?',
+      'For whom did you gather feedback?', 'Describe the business and its priorities.']
+      .map(label=>s=>s.ctx.strategy.questions[0].label=label),
     s=>s.first.notes.answerIds=[['report']],
     s=>s.first.answers[0]='I spoke to users.',
     s=>s.discovery.contribution='team',
