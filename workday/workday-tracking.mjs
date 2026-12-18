@@ -71,18 +71,23 @@ export function verifyDestination(rawUrl, config) {
   if (u.username || u.password) return { ok: false, reason: 'credentials_in_url' };
   if (u.origin !== config.portalOrigin) return { ok: false, reason: 'host_mismatch' };
   if (!(u.pathname === config.sitePath || u.pathname.startsWith(config.sitePath + '/'))) return { ok: false, reason: 'path_mismatch' };
-  return { ok: true, applicationRef: u.searchParams.get(config.applicationParam) };
+  const refs = u.searchParams.getAll(config.applicationParam);
+  if (refs.length > 1 || (refs.length && !OBS_ID_RE.test(refs[0]))) return { ok: false, reason: 'invalid_application_ref' };
+  return { ok: true, applicationRef: refs[0] ?? null };
 }
 
 /** A redirect keeps context only if it stays on the verified portal and keeps every original query value. */
 export function preservesApplicationContext(fromUrl, toUrl, config) {
   const dest = verifyDestination(toUrl, config);
   if (!dest.ok) return { ok: false, reason: dest.reason };
-  let from;
-  try { from = new URL(fromUrl); } catch { return { ok: false, reason: 'unparseable_url' }; }
+  const source = verifyDestination(fromUrl, config);
+  if (!source.ok) return source;
+  const from = new URL(fromUrl);
   const to = new URL(toUrl);
   for (const [k, v] of from.searchParams) {
-    if (!to.searchParams.getAll(k).includes(v)) return { ok: false, reason: `dropped_param:${k}` };
+    if (!to.searchParams.getAll(k).includes(v)) {
+      return { ok: false, reason: k === config.applicationParam ? `dropped_param:${config.applicationParam}` : 'dropped_param' };
+    }
   }
   return { ok: true };
 }
@@ -222,7 +227,9 @@ export function migrateState(old) {
     });
     s.portals[pk] = portal;
     const roles = rolesOf(s, portal.memberId, portal.employerId);
-    const emails = [...new Set(roles.map((r) => r.applicationEmail).filter((e) => isId(e)))];
+    for (const role of roles) role.applicationEmail = norm(role.applicationEmail);
+    if (legacy.invitationEmail) legacy.invitationEmail = norm(legacy.invitationEmail);
+    const emails = [...new Set(roles.map((r) => r.applicationEmail).filter(isId))];
     for (const email of emails) newAccount(portal, email);
     const accts = Object.values(portal.accounts);
     // Freeze the evidence at migration. Later receipts must never turn
@@ -277,6 +284,8 @@ export function resolveAccount(state, obs) {
     ? [...new Set((obs.items ?? []).map((i) => i?.requisitionId).filter(isId))]
     : isId(obs.requisitionId) && obs.kind !== 'receipt' ? [obs.requisitionId] : [];
   const roleAccts = [...new Set(reqs.map((r) => state.roles[key(obs.memberId, obs.employerId, r)]?.accountId).filter(isId))];
+  // An explicit but unassigned role cannot fall back to a different role's mailbox.
+  if (reqs.length && !roleAccts.length && obs.kind !== 'tasks') return { status: 'unmatched', accountId: null };
   if (email) {
     if (!byEmail) return { status: obs.kind === 'receipt' ? 'new' : 'unmatched', accountId: null };
     if (obs.kind !== 'tasks' && roleAccts.length && !roleAccts.includes(byEmail.accountId)) return { status: 'conflict', accountId: null };
@@ -287,7 +296,7 @@ export function resolveAccount(state, obs) {
   if (obs.kind === 'tasks' && roleAccts.length !== 1) return { status: 'portal', accountId: null };
   if (roleAccts.length === 1) return { status: 'resolved', accountId: roleAccts[0] };
   if (roleAccts.length > 1) return { status: 'ambiguous', accountId: null };
-  if (ROLE_SCOPED.has(obs.kind)) return { status: 'portal', accountId: null }; // unknown role: handler logs it
+  if (ROLE_SCOPED.has(obs.kind)) return { status: 'portal', accountId: null };
   if (accts.length === 0) return { status: 'portal', accountId: null };
   if (accts.length === 1) return { status: 'resolved', accountId: accts[0].accountId };
   return { status: 'ambiguous', accountId: null };
@@ -326,6 +335,10 @@ export function applyObservation(state, obs, ctx = {}) {
     fx.log('rejected_observation', { reason: 'invalid_observation_id' });
     return out;
   }
+  if (obs.kind === 'receipt' && obs.confirmed !== undefined && obs.confirmed !== true) {
+    fx.suggest('manual_check', { reason: 'receipt_unconfirmed' });
+    return out;
+  }
   const res = resolveAccount(s, obs);
   // Only observations tied to one account, or to the portal itself, are recorded for dedup.
   // Unmatched, ambiguous and conflicting input changes no account state, so replays stay harmless.
@@ -359,7 +372,7 @@ export function applyObservation(state, obs, ctx = {}) {
     }
   }
   const config = ctx.configs?.[obs.employerId];
-  if (!config) {
+  if (!config || config.employerId !== obs.employerId) {
     fx.log('unknown_employer_config');
     fx.suggest('manual_check', { reason: 'unknown_employer_portal' });
     return out;
@@ -367,6 +380,10 @@ export function applyObservation(state, obs, ctx = {}) {
   const handler = Object.hasOwn(HANDLERS, obs.kind) ? HANDLERS[obs.kind] : null;
   if (!handler) { fx.log('unsupported_observation_kind'); return out; }
   const portal = portalOf(s, obs.memberId, obs.employerId);
+  if (res.status === 'unmatched' && (ROLE_SCOPED.has(obs.kind) || obs.kind === 'manual_decision')) {
+    unmatchedEmail(portal, fx, 'account_unmatched');
+    return out;
+  }
   if (res.status === 'ambiguous' || res.status === 'conflict') {
     const reason = res.status === 'ambiguous' ? 'account_ambiguous' : 'account_conflict';
     fx.log(reason);
@@ -375,7 +392,9 @@ export function applyObservation(state, obs, ctx = {}) {
     return out;
   }
   const account = res.accountId ? portal.accounts[res.accountId] : null;
-  handler(s, obs, config, fx, ctx, out, { portal, account, status: res.status });
+  // A rejected receipt must leave its ID available for a corrected observation.
+  const accepted = handler(s, obs, config, fx, ctx, out, { portal, account, status: res.status });
+  if (accepted === false) return out;
   // A new account created by a receipt is scoped after the handler runs.
   let finalKey = dedupKey;
   if (!finalKey && obs.id && res.status === 'new') {
@@ -427,15 +446,15 @@ function unmatchedEmail(portal, fx, reason) {
 const HANDLERS = {
   receipt(s, obs, config, fx, ctx, out, { portal, account }) {
     const { memberId: m, employerId: e, requisitionId } = obs;
-    if (!isId(requisitionId) || !obs.applicationEmail) {
+    if (!isId(requisitionId) || !norm(obs.applicationEmail)) {
       fx.suggest('manual_check', { reason: 'receipt_missing_requisition_or_email' });
-      return;
+      return false;
     }
     const k = key(m, e, requisitionId);
     const existing = s.roles[k];
     if (existing && existing.applicationEmail !== norm(obs.applicationEmail)) {
       if (addReview(existing, 'receipt_email_conflict')) fx.suggest('manual_check', { requisitionId, reason: 'receipt_email_conflict' });
-      return;
+      return false;
     }
     const acct = account ?? newAccount(portal, norm(obs.applicationEmail));
     const isNew = !existing;
@@ -453,12 +472,12 @@ const HANDLERS = {
       if (v.applicationRef) {
         if (role.applicationRef && role.applicationRef !== v.applicationRef) {
           if (addReview(role, 'application_ref_conflict')) fx.suggest('manual_check', { requisitionId, reason: 'application_ref_conflict' });
-          return;
+          return false;
         }
         role.applicationRef = v.applicationRef;
+        url = obs.candidateHomeLink;
       }
       portal.portalVerified = true;
-      url = obs.candidateHomeLink;
     }
     const linkGained = !!url && !role.hasSpecificLink;
     if (url) role.hasSpecificLink = true;
@@ -474,7 +493,7 @@ const HANDLERS = {
       role.hasSpecificLink = false;
       fx.log('specific_link_expired', { requisitionId: role.requisitionId });
       fx.suggest('use_generic_portal', { requisitionId: role.requisitionId, linkKind: 'generic_fallback', accountId: role.accountId });
-      fx.navigate({ type: 'open_url', url: safeCandidateHomeLink(config), linkKind: 'generic_fallback', requiresUserAcceptance: true });
+      fx.navigate({ type: 'open_url', url: safeCandidateHomeLink(config), linkKind: 'generic_fallback', requiresUserAcceptance: true, accountId: role.accountId });
     }
   },
 
@@ -616,7 +635,7 @@ const HANDLERS = {
       const kind = ALERT_KIND_BY_ITEM[item?.type];
       if (!kind) { fx.log('unknown_item_type', { itemId: isId(item?.itemId) ? item.itemId : null }); continue; }
       const role = s.roles[key(m, e, item.requisitionId)];
-      if (!role || role.tracking !== 'connected') {
+      if (!role?.accountId || role.tracking !== 'connected') {
         fx.log('item_for_unconnected_role', { requisitionId: item.requisitionId ?? null, itemId: item.itemId ?? null });
         fx.suggest('manual_check', { requisitionId: item.requisitionId ?? null, reason: 'item_for_unconnected_role' });
         continue;
@@ -711,22 +730,27 @@ function handleMissing(s, role, rows, attempt, config, fx, ctx) {
     return;
   }
   if (role.tracking === 'match_unverified' || role.flowStep === 'halted') return;
+  if (role.reviewReasons.some((r) => r === 'receipt_email_conflict' || r === 'application_ref_conflict')) return;
   const sameTitle = role.jobTitle && rows.some((r) => r.title === role.jobTitle);
   const reason = sameTitle ? 'same_title_different_requisition' : 'requisition_not_visible';
   if (attempt === 'initial') {
+    if (role.flowStep !== 'none') return;
     const link = ctx.links?.[key(role.memberId, role.employerId, rq)];
-    if (role.hasSpecificLink && link && verifyDestination(link, config).ok) {
+    if (role.hasSpecificLink && link) {
+      const destination = verifyDestination(link, config);
+      if (!destination.ok || !role.applicationRef || destination.applicationRef !== role.applicationRef) {
+        markUnverified(role, fx, 'application_ref_conflict');
+        return;
+      }
       role.flowStep = 'specific_link_opened';
-      fx.navigate({ type: 'open_url', url: link, linkKind: 'application_specific', sameSession: true, requisitionId: rq });
+      fx.navigate({ type: 'open_url', url: link, linkKind: 'application_specific', sameSession: true, requisitionId: rq, accountId: role.accountId });
       return;
     }
-    role.flowStep = 'refreshed';
-    fx.navigate({ type: 'refresh_candidate_home', sameSession: true, requisitionId: rq });
-    return;
   }
-  if (attempt === 'after_specific_link') {
+  if (attempt === 'initial' || attempt === 'after_specific_link') {
+    if (role.flowStep === 'refreshed') return;
     role.flowStep = 'refreshed';
-    fx.navigate({ type: 'refresh_candidate_home', sameSession: true, requisitionId: rq });
+    fx.navigate({ type: 'refresh_candidate_home', sameSession: true, requisitionId: rq, accountId: role.accountId });
     return;
   }
   markUnverified(role, fx, reason); // after_refresh: refresh happens once, then stop
