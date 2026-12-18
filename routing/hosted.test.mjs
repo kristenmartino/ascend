@@ -220,6 +220,6 @@ test('one reserved failure produces only bounded diagnostics and no retry',async
     else Object.assign(expected,{stage:'provider',reason})
     if(reason==='http')expected.http=429
     assert.deepEqual(events,[expected])
-    assert.doesNotMatch(JSON.stringify(r),/private draft|secret|429|TimeoutError/)
+    assert.deepEqual(r,{id:request.ticket.id,error:'Usage uncertain. Held for reconciliation. Do not retry.'})
   }
 })
