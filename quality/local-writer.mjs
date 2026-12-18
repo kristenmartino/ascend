@@ -1,5 +1,7 @@
 // Offline desktop adapter. The caller supplies an explicitly selected local
 // generator. No endpoint, contact header, raw library or file access here.
+import {businessFocus,proposal,nextSteps,outcomeQuestion} from './decisions.mjs'
+import {checkPassage} from './factual.mjs'
 import {scenario,narrative} from './editorial.mjs'
 import {focusOf} from './selection.mjs'
 import {workshop} from './desktop.mjs'
@@ -9,6 +11,8 @@ const str={type:'string'}
 const object=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false})
 const copy=object({opening:{type:'string',pattern:'^I would (ask|check|compare|test|trace|walk|start|map|review|take|show|follow) [^.!?]+[.]$'},closing:{type:'string',pattern:'^I would (use|show|ask|check|test|compare|trace|share|bring|give|repeat|work|record) [^.!?]+[.]$'}})
 function writingBrief(role){
+  const decision=proposal[businessFocus(role)]
+  if(decision)return {...brief(role),topic:decision,aim:'Use the opening to pose a concrete check. In the closing sentence give the consequence of one possible finding using if. This is a proposal only.'}
   // The reporting brief already supplies a conditional investigation.
   // A second example can make a hypothetical loss sound like a past event.
   if(focusOf(role)==='reporting')return brief(role)
@@ -59,18 +63,32 @@ export async function localWorkshop(ctx,generate,signal,status=(_message)=>{}){
     if(!raw||raw.length>24000||raw.match(contact))throw Error('Check private output.')
     return answer
   }
+  function decisionText(source){
+    // Preserve every word of the evidence when breaking a long compound
+    // sentence. Recheck the new sentence boundaries against the same record.
+    const text=source.firstPerson.replace(/; (defined|wrote|managed|coordinated|validated|tested|specified) /,'. I $1 ')
+    return text!==source.firstPerson&&!checkPassage(ctx,text,[source.id]).issues.length?text:source.firstPerson
+  }
+  const steps=nextSteps[businessFocus(ctx.role)]
+  // No invented customer identifiers in a hypothetical record check.
+  const openingPattern="^I would (check|compare|trace|follow|review) (a|an|the|one) [a-z ,'-]+[.]$"
+  const letterFormat=steps?object({opening:{type:'string',pattern:openingPattern},closing:{type:'string',enum:steps}}):copy
   let basis
   function assemble(prose){
     const {opening,closing}=prose
+    if(steps&&(!new RegExp(openingPattern).test(opening)||/\b(?:xyz|abc|acme|sample co|placeholder|customer name|account name)\b/i.test(opening)))throw Error('Use an anonymous record.')
+    if(steps&&!steps.includes(closing))throw Error('Check the proposed decision.')
     if(![opening,closing].every(t=>typeof t==='string'&&t.length>12&&t.length<600&&/^I would /i.test(t)))throw Error('Invalid writing response.')
     // Never invent a named contact in a proposed conversation.
     if([opening,closing].some(t=>/\b(?:ask|tell|contact|call|meet|speak to|talk to|work with|walk) [A-Z][a-z]+\b/.test(t)))
       throw Error('Use a role rather than a personal name.')
     const {role,lead,bullets,answers}=basis
     return {resume:bullets.map(e=>'• '+e.text).join('\n'),
-      coverLetter:['Dear '+role.company+' hiring team,',opening,narrative(ctx,lead),closing,'Sincerely,\n[NAME]'].join('\n\n'),
+      coverLetter:['Dear '+role.company+' hiring team,',opening,steps?decisionText(lead):narrative(ctx,lead),closing,'Sincerely,\n[NAME]'].join('\n\n'),
       answers:answers.map(x=>x.text), notes:{letterIds:[lead.id],answerIds:answers.map(x=>[x.id]),gaps:reviewNotes(ctx.strategy.questions)}}
   }
+  const letterTask=role=>businessFocus(role)?
+    direction+' Use an anonymous example. Never supply an account name, number, placeholder or initials. Compare one type of record against another. Select the follow-up that best explains how the finding would change your recommendation.':direction
   const write=async request=>{
     const {role,strategy,evidence,style}=request
     const find=id=>evidence.find(e=>e.id===id)
@@ -82,20 +100,26 @@ export async function localWorkshop(ctx,generate,signal,status=(_message)=>{}){
       const ranked=q.ids.map(find).filter(e=>e?.firstPerson)
       const source=ranked.find(e=>!answers.some(a=>a.id===e.id))||ranked[0]
       if(!source)throw Error('No supported answer.')
-      const result=await run('Drafting a professional answer…','Write a concise first-person response. Preserve the entire source.firstPerson wording unless a shorter exact excerpt works better. Never repeat the question as personal experience. Do not infer a problem, outcome or result. Never claim a change without explicit evidence.',{question:q.label,limit:q.limit,source},object({answer:str}))
+      // A confirmed result can still be followed by a plausible but invented
+      // consequence. For these questions keep the full checked source together.
+      if(outcomeQuestion(q.label)){
+        answers.push({id:source.id,text:decisionText(source),source})
+        continue
+      }
+      const result=await run('Drafting a professional answer…','Answer the business question directly. Keep the actual alternatives and criteria, the people involved, and any documented result together. Keep team attribution and every numerical qualifier. A goal, workload or project size is not evidence of success. Preserve the entire source.firstPerson wording unless a shorter exact excerpt works better. Never repeat the question as personal experience. Do not infer a problem, outcome or result. Never claim a change without explicit evidence.',{question:q.label,limit:q.limit,source},object({answer:str}))
       const text=result.answer===source.firstPerson?narrative(ctx,source):result.answer
       answers.push({id:source.id,text,source})
     }
     basis={role,lead,bullets,answers,style}
-    return assemble(await run('Drafting a letter…',direction,{role:writingBrief(role),style},copy))
+    return assemble(await run('Drafting a letter…',letterTask(role),{role:writingBrief(role),style},letterFormat))
   }
   const critique=async({role,draft,questions,evidence})=>{
-    const result=await run('Reviewing the draft…','Critique the letter and answers. Identify one concrete improvement in the proposed actions and any missed questions or factual risks. Keep it brief.',{role:brief(role),letter:draft.coverLetter,answers:draft.answers,questions,evidence:evidence.filter(e=>[basis.lead,...basis.answers].some(x=>x.id===e.id))},object({feedback:{type:'string',maxLength:440}}))
+    const result=await run('Reviewing the draft…','Critique the letter and answers. Explain which decision the proposed check should change. Flag outcomes claimed from plans or scale alone. Identify one concrete improvement in the proposed actions and any missed questions or factual risks. Keep it brief.',{role:brief(role),letter:draft.coverLetter,answers:draft.answers,questions,evidence:evidence.filter(e=>[basis.lead,...basis.answers].some(x=>x.id===e.id))},object({feedback:{type:'string',maxLength:440}}))
     return result.feedback
   }
   const revise=async({first,feedback})=>{
     const {role,style}=basis
-    return assemble(await run('Revising the letter…',direction+' Revise the proposed steps in light of the critique. Return opening and closing only.',{role:writingBrief(role),style,opening:first.coverLetter.split('\n\n')[1],feedback:feedback.slice(0,500)},copy))
+    return assemble(await run('Revising the letter…',letterTask(role)+' Revise the proposed steps in light of the critique. Return opening and closing only.',{role:writingBrief(role),style,opening:first.coverLetter.split('\n\n')[1],feedback:feedback.slice(0,500)},letterFormat))
   }
   const correct=async({passages})=>{
     // Restore only complete, prechecked approved wording for flagged answers.
@@ -104,7 +128,7 @@ export async function localWorkshop(ctx,generate,signal,status=(_message)=>{}){
     for(const p of passages){
       if(p.part==='letter'){
         const {role}=basis
-        const replacement=await run('Correcting flagged prose…',direction+' Avoid any unsupported claims flagged in checks.',{role:writingBrief(role),checks:p.checks},copy)
+        const replacement=await run('Correcting flagged prose…',letterTask(role)+' Avoid any unsupported claims flagged in checks.',{role:writingBrief(role),checks:p.checks},letterFormat)
         fixes.push({part:p.part,text:assemble(replacement).coverLetter})
       }else fixes.push({part:p.part,text:p.sources[0]?.firstPerson})
     }

@@ -1,3 +1,4 @@
+import {businessFocus,businessFit,decisionBonus,topics} from './decisions.mjs'
 import {focusOf,relevance} from './selection.mjs'
 // Local retrieval only. A match means "inspect this source", never "qualified".
 // Neither the prompt nor a story cue can introduce a new fact into the profile.
@@ -30,7 +31,8 @@ const aliases = new Map([
   ['launch','launched','launching'], ['own','owned','ownership','owning'],
   ['manage','managed','managing'], ['migrate','migrated','migration'],
   ['implement','implemented','implementation'], ['document','documentation','documented'],
-  ['forecast','forecasts','forecasted','forecasting'], ['api','apis']
+  ['forecast','forecasts','forecasted','forecasting'], ['coordinate','coordinated','coordinating','coordination'],
+  ['price','pricing','repricing','prices'], ['weigh','weighing','weighed'], ['api','apis']
 ].flatMap(group=>group.map(term=>[term,group[0]])))
 
 function terms(text){
@@ -85,7 +87,7 @@ function ranker(profile,hints){
     return {item,direct,topics}
   })
   const weight=w=>Math.log1p(rows.length/counts.get(w))
-  return (text,previous)=>{
+  return (text,previous,question=false)=>{
     const query=terms(text)
     // Do not infer years, threshold results or credentials from topic matches.
     if(/\b(?:years?|certifi\w*|licensed?|degrees?|direct reports?)\b|\d+\s*%/i.test(text))return []
@@ -99,7 +101,7 @@ function ranker(profile,hints){
       if(!hits.some(w=>!weak.has(w)))continue
       if(hits.length===1 && query.size>=4 && !technical.has(hits[0]))continue
       const bonus=Math.min(2,intersect(query,topics).length)*0.1
-      const score=hits.reduce((total,w)=>total+weight(w),0)+bonus
+      const score=hits.reduce((total,w)=>total+weight(w),0)+bonus+(question?decisionBonus(text,item.text):0)
       matches.push({id:item.id,score:previous.has(item.id)?score*0.9:score})
     }
     return matches.sort((a,b)=>b.score-a.score).map(row=>row.id)
@@ -111,8 +113,8 @@ export function planStrategy({profile,job,questions=[],hints={}}){
   if(descriptionKind(job)!=='full')throw Error('Use the full job description to plan an application.')
   const rank=ranker(profile,hints)
   const first=new Set(), others=new Set(), gaps=new Set()
-  function choose(text){
-    const ids=rank(text,first)
+  function choose(text,question=false){
+    const ids=rank(text,first,question)
     if(!ids.length)gaps.add(text)
     else first.add(ids[0])
     for(const id of ids.slice(1))others.add(id)
@@ -131,12 +133,22 @@ export function planStrategy({profile,job,questions=[],hints={}}){
     first.add(ids[0])
     if(ids[1])others.add(ids[1])
   }
+  const area=businessFocus(job)
+  if(area){
+    const ids=profile.items.filter(i=>businessFit(area,i)>=10)
+      .sort((a,b)=>businessFit(area,b)-businessFit(area,a)).slice(0,2).map(i=>i.id)
+    if(ids.length){
+      priorities.unshift({text:topics[area]+' · related experience only',ids,related:true})
+      first.add(ids[0])
+      if(ids[1])others.add(ids[1])
+    }
+  }
   const professional=questions.filter(q=>typeof q?.label==='string' && q.label.trim() &&
     !q.label.match(contact) && !unsafe.test(q.label) && !q.choices?.length &&
     ['text','textarea'].includes(q.kind??'textarea') && editableQuestion(q))
   const answers=professional.map(({label,limit})=>{
     const motivation=/^why (?:do you want to (?:join us|work (?:here|with us|for us))|are you interested in (?:this|our) (?:role|position|company))[?.! ]*$/i.test(label.trim())
-    const ids=motivation?[...new Set(priorities.flatMap(p=>p.ids.slice(0,1)))].slice(0,2):choose(label)
+    const ids=motivation?[...new Set(priorities.flatMap(p=>p.ids.slice(0,1)))].slice(0,2):choose(label,true)
     const query=terms(label)
     const directQuestion=kind==='reporting'?/\b(?:report|dashboard|analytics solution)\b/i.test(label)&&/\b(?:built|developed|created|designed)\b/i.test(label):
       kind==='rollout'?/\b(?:onboarding|implementation|rollout|migration)\b/i.test(label)&&/\b(?:project|priorities|readiness|customers)\b/i.test(label):false
