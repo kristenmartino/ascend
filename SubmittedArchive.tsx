@@ -34,7 +34,8 @@ function Submission({row:r,hub,ui,close,open}:any){
       <p>{[r.source,r.location,r.applied?dateLabel(r.applied):'Date unavailable',r.status].filter(Boolean).join(' · ')}</p>
       <small>{r.evidence}{r.version?' · Version '+r.version:''}</small>
       {r.actorConflict?<p className={s.warn}>Conflicting submission records. Verify who applied.</p>:
-        !r.job?.externalSubmission&&<p>Applied by {r.appliedBy||'Unknown'}{r.recordedBy?' · Self-reported':''}</p>}
+        !r.job?.externalSubmission&&<p>Applied by {r.appliedBy||'Unknown'}{!r.receivedDecision&&r.recordedBy?' · Self-reported':''}</p>}
+      {r.receivedDecision&&<p>Recorded by {r.recordedBy||'Unknown'}</p>}
       {r.ref&&<p>{r.ref}</p>}
       {r.receipt&&<p>{r.receipt.email} · {new Date(r.receipt.finishedAt).toLocaleString()}</p>}
     </div>
