@@ -229,3 +229,28 @@ test('a second citation cannot grant implementation credit on the wrong project'
   assert.deepEqual(run('I built dashboards for staffing.'),[])
   assert.deepEqual(run('I built dashboards for sales.'),[1])
 })
+
+test('future implementation steps stay separate from personal implementation history',()=>{
+  const item={id:'plan',text:'Mapped invoices and specified reporting requirements.',
+    limits:['Never "I built the models/ETL/dashboards" for this project'],others:'Engineers built ETL. Models and dashboards built by others.'}
+  const run=text=>checkPassage({profile:{jobs:[]},evidence:[item]},text,['plan']).issues
+  const plan='I would compare the source records before building dashboards.'
+  assert.deepEqual(run(plan),[])
+  assert.deepEqual(run('I specified reporting requirements. '+plan),[])
+  assert.deepEqual(run('I’d check the inputs before creating the model.'),[])
+  assert.deepEqual(run('I would reconcile invoice counts before creating a dashboard.'),[])
+  assert.deepEqual(run('I would confirm data ownership before implementing ETL.'),[])
+  assert.deepEqual(run(plan+' I built the dashboards.'),[2])
+  for(const when of ['back then','in those days','at the time','throughout that job','as last time','every Friday']){
+    const habit='I would check source records '+when+' before building dashboards.'
+    assert.deepEqual(run(habit),[1],habit)
+  }
+  for(const bad of ['I built the dashboards.','I would check the dashboards I built.',
+    'I would draw on my experience building dashboards.','I would repeat last year’s work creating the model.',
+    'I would compare the source records before building dashboards, as I did previously.',
+    'I would rely on years of building dashboards before creating the model.',
+    'I would compare the source records before building dashboards, just like last time.',
+    'I would compare the source records before building dashboards, as at my previous job.']){
+    assert.ok(run(bad).length,bad)
+  }
+})
