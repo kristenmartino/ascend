@@ -149,3 +149,68 @@ test('the adapter keeps private URLs out of durable title and status fields', ()
   assert.deepEqual(batch.rejected.map(r => r.reason), ['url_in_text', 'url_in_text', 'url_in_text']);
   assert.doesNotMatch(JSON.stringify(batch.rejected), /temporary/);
 });
+
+test('opened link expires: generic sign-in allows one scoped refresh, then one manual check', () => {
+  const otherKey = roleKeyOf(memberId, employerId, 'R2');
+  const start = step(initial, { ...receipt, requisitionId: 'R2', applicationEmail: second,
+    candidateHomeLink: url.replace('A1', 'A2') }).state;
+  const other = structuredClone(start.roles[otherKey]);
+  const accountId = start.roles[roleKey].accountId;
+  const links = { [roleKey]: url };
+  const opened = step(start, empty, links);
+  assert.equal(opened.navigation[0].linkKind, 'application_specific');
+  const probe = { kind: 'link_check', requisitionId, email: first, result: 'expired' };
+  const expired = step(opened.state, probe);
+  assert.equal(expired.navigation.length, 1);
+  assert.equal(expired.navigation[0].linkKind, 'generic_fallback');
+  assert.equal(expired.navigation[0].requiresUserAcceptance, true);
+  assert.equal(expired.navigation[0].accountId, accountId);
+  assert.equal(expired.navigation[0].url, portalOrigin + '/jobs/userHome');
+  const repeated = step(expired.state, probe);
+  assert.deepEqual(repeated.navigation, []);
+  const login = { kind: 'login', via: 'generic', result: 'success', email: first };
+  const signed = step(repeated.state, login);
+  const refresh = step(signed.state, { ...empty, attempt: 'initial' }, links);
+  assert.deepEqual(refresh.navigation.map(n => n.type), ['refresh_candidate_home']);
+  assert.equal(refresh.navigation[0].accountId, accountId);
+  assert.equal(refresh.navigation[0].requisitionId, requisitionId);
+  const again = step(refresh.state, empty, links);
+  assert.deepEqual(again.navigation, []);
+  const check = step(again.state, { ...empty, attempt: 'after_refresh' }, links);
+  assert.equal(check.state.roles[roleKey].tracking, 'match_unverified');
+  assert.deepEqual(check.suggestions.map(x => x.type), ['manual_check']);
+  assert.equal(check.suggestions[0].neverReapply, true);
+  assert.deepEqual(check.navigation, []);
+  for (const attempt of ['initial', 'after_specific_link', 'after_refresh']) {
+    const replay = step(check.state, { ...empty, attempt }, links);
+    assert.deepEqual(replay.navigation, []);
+    assert.deepEqual(replay.suggestions, []);
+    assert.deepEqual(replay.state.roles[otherKey], other);
+  }
+});
+
+test('a different mailbox cannot expire or resume the opened role', () => {
+  const start = step(initial, { ...receipt, requisitionId: 'R2', applicationEmail: second,
+    candidateHomeLink: url.replace('A1', 'A2') }).state;
+  const opened = step(start, empty, { [roleKey]: url });
+  const wrong = step(opened.state, { kind: 'link_check', requisitionId, email: second, result: 'expired' });
+  assert.deepEqual(wrong.navigation, []);
+  assert.deepEqual(wrong.state.roles, opened.state.roles);
+  const expired = step(opened.state, { kind: 'link_check', requisitionId, result: 'expired' });
+  const signed = step(expired.state, { kind: 'login', email: second, result: 'success', via: 'generic' });
+  const dashboard = step(signed.state, { ...empty, email: second });
+  assert.deepEqual(dashboard.state.roles[roleKey], expired.state.roles[roleKey]);
+  assert.ok(dashboard.navigation.every(n => n.accountId === start.roles[roleKeyOf(memberId, employerId, 'R2')].accountId));
+});
+
+test('expiration after a refresh or a halted redirect cannot reset that guard', () => {
+  const open = step(initial, empty, { [roleKey]: url });
+  const refreshed = step(open.state, { ...empty, attempt: 'after_specific_link' });
+  const halted = step(open.state, { kind: 'redirect', requisitionId, fromUrl: url, toUrl: portalOrigin + '/jobs' });
+  for (const [state, expected] of [[refreshed.state, 'refreshed'], [halted.state, 'halted']]) {
+    assert.equal(state.roles[roleKey].flowStep, expected);
+    const expired = step(state, { kind: 'link_check', requisitionId, result: 'expired' });
+    assert.equal(expired.state.roles[roleKey].flowStep, expected);
+    assert.deepEqual(step(expired.state, empty, { [roleKey]: url }).navigation, []);
+  }
+});

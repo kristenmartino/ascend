@@ -491,6 +491,9 @@ const HANDLERS = {
     if (!role) { fx.log('link_check_unknown_role', { requisitionId: obs.requisitionId ?? null }); return; }
     if (obs.result === 'expired' && role.hasSpecificLink) {
       role.hasSpecificLink = false;
+      // The opened link can no longer complete. Allow the generic dashboard's
+      // initial check without resetting an already used refresh or a halted flow.
+      if (role.flowStep === 'specific_link_opened') role.flowStep = 'none';
       fx.log('specific_link_expired', { requisitionId: role.requisitionId });
       fx.suggest('use_generic_portal', { requisitionId: role.requisitionId, linkKind: 'generic_fallback', accountId: role.accountId });
       fx.navigate({ type: 'open_url', url: safeCandidateHomeLink(config), linkKind: 'generic_fallback', requiresUserAcceptance: true, accountId: role.accountId });
