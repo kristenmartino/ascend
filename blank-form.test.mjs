@@ -52,7 +52,7 @@ test('refuse changed fields, choices, labels, markup, notice and bad responses',
   }
 })
 const entry={packet:{source:training.source,options,notice,draft:{destination:url,role,questions,resume:{sha256:training.pdf}}},
-  state:{revision:5,approval:{digest:'example'},answers:['Yes','No','Example','Fiction']}}
+  state:{revision:8,parentRevision:2,approval:{at:42,digest:'f'.repeat(64)},answers:['Yes','No','Example','Fiction']}}
 test('read current approval before and after, compare exact wording and only send the destination to lookup',async()=>{
   const original=structuredClone(entry)
   const seen=[]
@@ -63,7 +63,8 @@ test('read current approval before and after, compare exact wording and only sen
   assert.deepEqual(entry,original)
 })
 test('reject wrong version, conflict, revoked approval, changed review and mismatched result',async()=>{
-  for(const edit of [e=>e.state.revision++,e=>e.conflict={},e=>e.state.approval=null,e=>e.packet.source='old',
+  for(const edit of [e=>e.state.revision++,e=>e.state.revision=5,e=>e.state.revision=7,
+    e=>e.state.parentRevision=1,e=>delete e.state.approval.at,e=>e.state.approval.digest='bad',e=>e.conflict={},e=>e.state.approval=null,e=>e.packet.source='old',
     e=>e.state.answers[2]='',e=>e.packet.draft.resume.sha256='other']){
     const stale=structuredClone(entry)
     edit(stale)
@@ -78,4 +79,15 @@ test('reject wrong version, conflict, revoked approval, changed review and misma
   }
   for(const result of [{prompts:'different',checkedAt:42},{prompts},null])
     await assert.rejects(comparePublicForm(entry,async()=>entry,async()=>result))
+})
+test('withhold comparison when a choice or the notice changes during a check',async()=>{
+  for(const edit of [e=>e.packet.options[0].reverse(),e=>e.packet.notice+=' Updated']){
+    const changed=structuredClone(entry)
+    edit(changed)
+    let reads=0,requests=0
+    const current=async()=>reads++?changed:entry
+    await assert.rejects(comparePublicForm(entry,current,async()=>{requests++;return {prompts,checkedAt:42}}))
+    assert.equal(reads,2)
+    assert.equal(requests,1)
+  }
 })
