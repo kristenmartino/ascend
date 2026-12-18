@@ -5,7 +5,7 @@ import {prepare,project,cap} from './packet.mjs'
 import {askReview,reviewInput} from '../review-ai.mjs'
 import {sampleJobs,sampleProfile} from '../sample-data.mjs'
 import {prepare as workshop} from '../quality/package.mjs'
-import {writerPacket,reviewerPacket} from '../quality/desktop.mjs'
+import {instructions,writerPacket,reviewerPacket} from '../quality/desktop.mjs'
 import {plan} from './models.mjs'
 
 const actor='00000000-0000-4000-8000-000000000001',other=actor.slice(0,-1)+'2'
@@ -427,4 +427,27 @@ test('only Astra package drafting and critique get extra output inside the quote
     make('revision',{request:complex,first:{},feedback:'Review',task:'Revise',checks:[]})]){
     assert.equal(prepare(p).maxTokens,4096)
   }
+})
+
+test('long revisions retain every source, check and instruction under the existing byte cap',()=>{
+  const ctx=workshop({profile:sampleProfile,job:sampleJobs[0],questions:[]})
+  const route=plan({task:'package',persona:'revision',complex:false})
+  const request=writerPacket(ctx)
+  const original={request,first:{answers:[],coverLetter:'I checked orders.'},feedback:'Keep scope.',task:instructions.revise,checks:['Retain team credit.']}
+  const clean=x=>JSON.stringify(x,(k,v)=>k==='url'?undefined:v)
+  const packet=x=>project(route,clean(x))
+  const spare=32000-Buffer.byteLength(prepare(packet(original)).wire)
+  assert.ok(spare>500)
+  original.feedback+='x'.repeat(spare-100)
+  const compact=packet(original)
+  const {task,...retained}=JSON.parse(clean(original))
+  assert.deepEqual(compact.input,retained)
+  const spec=prepare(compact),body=JSON.parse(spec.wire)
+  assert.ok(body.input[0].content.includes(task))
+  assert.deepEqual(JSON.parse(body.input[1].content),retained)
+  assert.equal(Buffer.byteLength(spec.wire),31900)
+  assert.throws(()=>prepare({...compact,input:{...retained,task}}))
+  assert.throws(()=>prepare(packet({...original,feedback:original.feedback+'y'.repeat(101)})))
+  assert.equal(packet({...original,task:task+'!'}).input.task,task+'!')
+  assert.equal(project({...route,persona:'writer'},clean(original)).input.task,task)
 })
