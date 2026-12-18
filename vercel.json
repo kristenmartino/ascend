@@ -1,0 +1,7 @@
+{
+  "git": {
+    "deploymentEnabled": {
+      "scoring/68-track-scores": false
+    }
+  }
+}
