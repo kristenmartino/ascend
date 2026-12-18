@@ -1,6 +1,7 @@
 import {leadFamily} from './lead.mjs'
 
 const datePart=value=>!value?'Present':/^\d{4}-\d{2}$/.test(value)?value.slice(5)+'/'+value.slice(0,4):value
+export const datedTitle=job=>job.title+'  |  '+datePart(job.start)+' – '+datePart(job.end)
 const words=text=>' '+text.toLowerCase().replace(/[^\p{L}\p{N}+#]+/gu,' ').trim()+' '
 
 function skillLines({plan,role},selected){
@@ -38,7 +39,7 @@ export function verifiedResume(ctx,ids){
   const featured=jobs.find(j=>j.id===lead.job)
   const entry=(job,intro)=>{
     const rows=selected.filter(i=>i.job===job.id&&!(intro&&i===lead))
-    return [job.name,job.title+'  |  '+datePart(job.start)+' – '+datePart(job.end),
+    return [job.name,datedTitle(job),
       ...(intro?[intro]:[]),...rows.map(i=>'• '+i.text)].join('\n')
   }
   if(opening)sections.push(entry(featured,opening))

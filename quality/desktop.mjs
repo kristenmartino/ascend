@@ -3,7 +3,7 @@ import {restoreSource} from './restore.mjs'
 import {sampleCopy,sampleGuide,sampleRequest} from './sample-copy.mjs'
 import {correctionPacket,applyCorrection} from './correction.mjs'
 import {firstPerson} from './phrasing.mjs'
-import {verifiedResume} from './resume.mjs'
+import {datedTitle,verifiedResume} from './resume.mjs'
 import {auditPacket,auditIssues} from './audit.mjs'
 import {checkPassage,proposalReview} from './factual.mjs'
 // Offline handoff for a trusted writer. No model clients, uploads or saves.
@@ -97,6 +97,9 @@ export function reviewDraft(ctx,draft){
     }
   })
   const resumeIds=[]
+  const jobs=ctx.profile.jobs
+  const headingKey=s=>s.normalize('NFKC').trim().replace(/\s*\|\s*/g,'|')
+  const titleMatches=(j,key)=>j.title&&(key===headingKey(j.title)||key===headingKey(datedTitle(j)))
   let company,roles
   for(const raw of String(draft?.resume||'').split(/[\r\n\u2028\u2029]/)){
     const line=raw.normalize('NFKC').trim()
@@ -104,20 +107,22 @@ export function reviewDraft(ctx,draft){
     if(!marker.test(line)){
       // A company heading can cover multiple positions. Never assign all
       // bullets to the first job. The exact source ID determines the dated role.
-      const headings=ctx.profile.jobs.filter(j=>line===j.name||line.startsWith(j.name+' ')||line.startsWith(j.name+'|'))
+      const key=headingKey(line)
+      const headings=jobs.filter(j=>key===j.name||key.startsWith(j.name+' ')||key.startsWith(j.name+'|'))
       if(headings.length){
         const name=headings.reduce((a,j)=>j.name.length>a.length?j.name:a,'')
         company=headings.filter(j=>j.name===name)
-        roles=company.length===1||line===name?company:company.filter(j=>line===name+' | '+j.title)
-      }else if(company?.length>1){
-        // A title on a separate line restricts the company heading too.
-        const named=j=>j.title&&(line===j.title||line.startsWith(j.title+' |'))
-        if(ctx.profile.jobs.some(named))roles=company.filter(named)
+        const suffix=key.slice(name.length)
+        roles=!suffix?company:suffix.startsWith('|')?company.filter(j=>titleMatches(j,suffix.slice(1))):[]
+      }else if(jobs.some(j=>j.title&&(key===headingKey(j.title)||key.startsWith(headingKey(j.title)+'|')))){
+        // A separate title binds even at a single-role employer. If the dates
+        // are present, require the same range as the verified résumé.
+        roles=(company??jobs).filter(j=>titleMatches(j,key))
       }
       continue
     }
     const text=line.replace(marker,'')
-    const matches=ctx.evidence.filter(e=>e.text.trim().normalize('NFKC')===text&&(!roles||roles.some(j=>j.id===e.job&&j.name===e.employer)))
+    const matches=ctx.evidence.filter(e=>e.text.trim().normalize('NFKC')===text&&(roles??jobs).some(j=>j.id===e.job&&j.name===e.employer))
     if(matches.length!==1||resumeIds.includes(matches[0].id))flags.push('Check résumé text and employer · '+line)
     else resumeIds.push(matches[0].id)
   }
