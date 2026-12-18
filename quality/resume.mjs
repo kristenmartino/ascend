@@ -24,7 +24,14 @@ export function verifiedResume(ctx,ids){
   if(preferred>0)selected.unshift(...selected.splice(preferred,1))
   const lead=selected[0]
   const jobs=profile.jobs.filter(j=>selected.some(i=>i.job===j.id))
-  const sections=[profile.contact,plan.family.name.toUpperCase()]
+  // A family label can be a different job title. Use a subject heading for
+  // analyst postings, specializing only when the selected work supports it.
+  const analyst=plan.family.name==='BI Developer'&&/\b(?:BI|business intelligence) analyst\b/i.test(ctx.role.title)
+  const revenue=analyst&&/\brevenue\b/i.test(ctx.role.description)&&selected.some(i=>
+    i.job!=='EMP-INDEPENDENT'&&/\b(?:revenue reporting|bookings and revenue)\b/i.test(i.text)&&
+    /\breport(?:ing|s)\b/i.test(i.text)&&!/\b(?:no|never|not|simulated|synthetic)\b/i.test(i.text))
+  const heading=analyst?(revenue?'Business Intelligence and Revenue Reporting':'Business Intelligence'):plan.family.name
+  const sections=[profile.contact,heading.toUpperCase()]
   const {opening}=leadFamily(plan.family,lead)
   // Feature the complete role, including dates, rather than repeating
   // an employer or leaving a dated entry without any work beneath it.

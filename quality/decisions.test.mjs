@@ -217,3 +217,19 @@ test('editorial warnings flag repeated answer prose and metric methods without a
  assert.doesNotMatch(coverageNote(label,answer,'I would check the source records.'),/repeats/)
  assert.equal(coverageNote('Which metrics did you define?',answer),'')
 })
+
+test('package letter leaves method in the answer and keeps necessary qualifications',()=>{
+ const role=job('Business Intelligence Analyst','Use SQL for revenue reporting. Analyze conversion to guide marketing spend.')
+ const make=(detail,limit=650)=>{
+   const item={...row('sales','Managed a project that gave Sales a shared view of revenue. I wrote SQL to map accounts'+detail+'.'),contribution:'personal'}
+   const ctx=prepare({profile:{...profile,items:[...profile.items,item]},job:role,allowedIds:['sales','reports'],
+     questions:[{label:'Describe a project where you used SQL for revenue reporting.',limit}]})
+   return renderPackage(ctx,{lead:'sales',support:'reports',answers:['sales'],approach:'I would compare sales records before recommending a change in spending.'})
+ }
+ const p=make('')
+ assert.match(p.answers[0].text,/I wrote SQL to map accounts/)
+ assert.match(p.coverLetter,/gave Sales a shared view/)
+ assert.doesNotMatch(p.coverLetter,/I wrote SQL to map accounts/)
+ assert.match(make(' in a pilot').coverLetter,/map accounts in a pilot/)
+ assert.match(make('',12).coverLetter,/map accounts/)
+})

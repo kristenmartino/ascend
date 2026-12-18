@@ -1,7 +1,7 @@
 import {decisionScenario} from './decisions.mjs'
 import {checkPassage} from './factual.mjs'
 import {verifiedResume} from './resume.mjs'
-import {scenario,coverageNote,narrative} from './editorial.mjs'
+import {scenario,coverageNote,narrative,letterProof} from './editorial.mjs'
 import {focusOf,previewPlan} from './selection.mjs'
 import {leadFamily} from './lead.mjs'
 // A preview is never a workspace version. Only the local renderer sees contact data.
@@ -183,7 +183,6 @@ export function renderPackage(ctx,choice=null){
   const angle=scenario(role)||decision(role)
   const hook=angle?angle[0]:reason
   const next=prose?.approach||angle?.[1]||close
-  const coverLetter=['Dear '+role.company+' hiring team,',hook,line(lead),support&&line(support,index.get(lead).job===index.get(support).job),next,'Sincerely,\n'+profile.name].filter(Boolean).join('\n\n')
   const answers=strategy.questions.map(({label,ids:matches,limit},i)=>{
     const id=choice?.answers?.[i]??matches[0]
     if(!id)return {label,limit,text:'',ids:[],review:'Find a supported example before answering.'}
@@ -197,8 +196,13 @@ export function renderPackage(ctx,choice=null){
     if(text.length>limit)return {label,limit,text:'',ids:[],review:'A supported answer exceeds this field. Shorten it manually without losing scope.'}
     const review=partial(label)?'Check every subpart, especially the result. Separate examples may describe different projects.':
       motivation(label)?'Confirm the reason is personal and specific.':'Confirm the example directly answers the question.'
-    return {label,limit,text,ids:used,review:[coverageNote(label,text,coverLetter),review].filter(Boolean).join(' ')}
+    return {label,limit,text,ids:used,review}
   })
+  // Shorten only an exact, fully retained example in a single-source answer.
+  const complete=answers.filter(a=>a.ids.length===1&&a.text).map(a=>({id:a.ids[0],text:a.text}))
+  const proof=(id,continuation=false)=>letterProof(ctx,id,line(id,continuation),complete)
+  const coverLetter=['Dear '+role.company+' hiring team,',hook,proof(lead),support&&proof(support,index.get(lead).job===index.get(support).job),next,'Sincerely,\n'+profile.name].filter(Boolean).join('\n\n')
+  for(const a of answers)if(a.text)a.review=[coverageNote(a.label,a.text,coverLetter),a.review].filter(Boolean).join(' ')
   const checks=[...picked.checks,...strategy.gaps.map(x=>'No direct match · '+x)]
   if(!ctx.reference)checks.push('Add a dated employer source before making company-specific claims.')
   if(!prose)checks.push('Check the proposed opening and next step against the team’s actual priorities.')

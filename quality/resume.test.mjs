@@ -72,3 +72,19 @@ test('retain selected credentials, topics and course projects separate from work
     'EDUCATION & CREDENTIALS\nB.S., Information Systems\nSelected program\nSelected coursework — Queue theory'))
   assert.doesNotMatch(text,/Omitted/)
 })
+
+test('BI analyst heading avoids a different title and requires selected revenue evidence',()=>{
+  const profile=structuredClone(sampleProfile)
+  const ctx=prepare({profile,job})
+  ctx.role.title='Business Intelligence Analyst'
+  ctx.role.description='Help Finance check revenue reporting.'
+  const report=ctx.profile.items.find(i=>i.id==='report')
+  report.text='Built revenue reporting for Finance.'
+  const heading=ids=>verifiedResume(ctx,ids).split('\n\n')[1]
+  assert.equal(heading(['accuracy']),'BUSINESS INTELLIGENCE')
+  assert.equal(heading(['report','accuracy']),'BUSINESS INTELLIGENCE AND REVENUE REPORTING')
+  report.text='Built revenue reporting with synthetic data.'
+  assert.equal(heading(['report']),'BUSINESS INTELLIGENCE')
+  ctx.role.title='BI Developer'
+  assert.equal(heading(['report']),'BI DEVELOPER')
+})

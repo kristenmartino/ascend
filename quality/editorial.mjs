@@ -72,7 +72,11 @@ export function letterProof(ctx,id,text,answers){
   if(!decisionScenario(ctx.role)||!answers.some(a=>a.id===id&&a.text===text))return text
   const item=ctx.evidence.find(e=>e.id===id)
   if(item?.contribution!=='personal'||/\b(?:only|except|unless|but|however|without|no|not|never|planned|pilot|test|synthetic|simulated|estimated|partial|jointly|team effort|shared responsibility)\b|[%$\d]/i.test(text))return text
-  const lines=text.split(/(?<=\.) /)
+  // The preview can add the verified company name. Preserve it on any
+  // excerpt and leave every other introductory qualifier intact.
+  const name=item.employer?.replace(/, Inc\.$/,'')
+  const prefix=name&&text.startsWith('At '+name+', I ')?'At '+name+', ':''
+  const lines=text.slice(prefix.length).split(/(?<=\.) /)
   if(lines.length!==2||!lines.every(l=>/^I [^.!?;]+\.$/.test(l)))return text
   const [work,detail]=lines
   let excerpt
@@ -84,5 +88,6 @@ export function letterProof(ctx,id,text,answers){
   const transition=/^I (?:led|managed|coordinated) a project to (?:move|transition) (?:customer )?accounts to (?:approved )?payment providers(?:, coordinating with (?:sales|account|representatives|leadership|operations|and|[ /,])+ on (?:requirements|transition plans|requirements and transition plans))?\.$/i
   if(transition.test(work)&&/^I managed .*exceptions for /i.test(detail)&&outcome.test(detail)&&
     !/\b(?:it|the project|this|these|those|their|that work|the same|also)\b/i.test(detail))excerpt=detail
-  return excerpt&&!checkPassage(ctx,excerpt,[id]).issues.length?excerpt:text
+  const candidate=excerpt&&prefix+excerpt
+  return candidate&&!checkPassage(ctx,candidate,[id]).issues.length?candidate:text
 }
