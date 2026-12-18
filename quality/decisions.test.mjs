@@ -342,3 +342,29 @@ test('a local audit veto still withholds the edited package',async()=>{
  assert.equal(output.draft,null)
  assert.ok(output.flags.some(f=>/Missing a qualification/.test(f)))
 })
+
+test('indirect implementation claims stay held even when a permissive reviewer agrees',async()=>{
+ const {workshop}=await import('./desktop.mjs')
+ const {ctx,draft}=projectFixture()
+ for(const [text,allowed] of [
+   ['The reports were built by me.',false],
+   ['I specified the reports. I built them.',false],
+   ['I specified the reports; we implemented them.',false],
+   ['I documented the pipeline. It was developed by us.',false],
+   ['We created those reports.',false],
+   ['I specified the reports. I wrote SQL. I built them.',false],
+   ['I specified the reports. I also developed them.',false],
+   ['I wrote SQL and specified reporting.',true],
+   ['I specified the reports. Others built them.',true],
+   ['I specified the reports. I built a separate scheduling tool.',true]
+ ]){
+   const other={...ctx.evidence[0],id:'scheduler',text:'I built a separate scheduling tool.',others:'',limits:[]}
+   const example={...draft,answers:[text],notes:{...draft.notes,answerIds:[['monthly',other.id]]}}
+   const result=await workshop({...ctx,evidence:[...ctx.evidence,other]},{
+     write:()=>example,critique:()=> 'Check the implementation.',revise:()=>example,
+     audit:({passages})=>passages.map(({part,sources})=>({part,supported:true,complete:true,
+       reason:'Synthetic control.',citations:sources.map(({id,text})=>({id,quote:text}))}))
+   })
+   assert.equal(!!result.draft,allowed,text+' '+JSON.stringify(result.flags))
+ }
+})
