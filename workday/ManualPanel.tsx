@@ -48,10 +48,38 @@ export function ManualPanel({hub,row,model}:any){
   const link=useRef<HTMLInputElement>(null),email=useRef<HTMLInputElement>(null)
   const requisition=useRef<HTMLInputElement>(null),source=useRef<HTMLTextAreaElement>(null)
   const heading=useRef<HTMLHeadingElement>(null)
+  const primary=useRef<HTMLButtonElement>(null),original=useRef<HTMLButtonElement>(null)
+  const returnTo=useRef<'primary'|'original'|null>(null)
   const busy=!!hub.saving
+  // Keep keyboard traversal inside this archive dialog, including its Close
+  // button and any controls revealed by expanding the history or notes.
   useEffect(()=>{
-    if(mode!=='idle')heading.current?.focus()
-  },[mode])
+    const dialog=heading.current?.closest('dialog')
+    if(!dialog)return
+    function wrap(event:KeyboardEvent){
+      if(event.key!=='Tab'||event.ctrlKey||event.metaKey||event.altKey)return
+      const controls=Array.from(dialog.querySelectorAll<HTMLElement>(
+        'button,a[href],input,textarea,select,summary,[tabindex]'
+      )).filter(el=>!el.matches(':disabled,[tabindex="-1"]')&&el.getClientRects().length)
+      const first=controls[0],last=controls[controls.length-1]
+      if(!first||document.activeElement!==(event.shiftKey?first:last))return
+      event.preventDefault()
+      const destination=event.shiftKey?last:first
+      destination.focus()
+    }
+    dialog.addEventListener('keydown',wrap)
+    return ()=>dialog.removeEventListener('keydown',wrap)
+  },[])
+  useEffect(()=>{
+    if(mode!=='idle'){
+      if(mode!=='review')returnTo.current=mode==='original'?'original':'primary'
+      heading.current?.focus()
+    }else if(returnTo.current&&!busy){
+      const trigger=returnTo.current==='original'?original:primary
+      trigger.current?.focus()
+      returnTo.current=null
+    }
+  },[mode,busy])
   function changeMode(next:typeof mode){
     warn('');notify('');review(null);confirm(false);show(next)
   }
@@ -102,17 +130,17 @@ export function ManualPanel({hub,row,model}:any){
     {model.error?<p role="alert">{model.error}</p>:<>
       {!record&&mode==='idle'&&<div className={w.start}>
         <p>Check the status and tasks for this application in Candidate Home.</p>
-        <button className={s.btn} disabled={busy} type="button" onClick={()=>changeMode('setup')}>Connect Workday</button>
+        <button ref={primary} className={s.btn} disabled={busy} type="button" onClick={()=>changeMode('setup')}>Connect Workday</button>
       </div>}
       {record&&mode==='idle'&&<>
         <Result record={record}/>
         <small>Requisition {record.requisition} · {record.email}</small>
         <div className={s.row}>
-          <button type="button" className={s.primary} disabled={busy} onClick={()=>changeMode('check')}>Check status</button>
+          <button ref={primary} type="button" className={s.primary} disabled={busy} onClick={()=>changeMode('check')}>Check status</button>
           <a href={home} target="_blank" rel="noopener noreferrer">Candidate Home ↗</a>
         </div>
         <div className={w.utilities}>
-          <button type="button" className={s.link} disabled={busy} onClick={()=>changeMode('original')}>Use confirmation link</button>
+          <button ref={original} type="button" className={s.link} disabled={busy} onClick={()=>changeMode('original')}>Use confirmation link</button>
           {!record.needsRefresh&&<button type="button" className={s.link} disabled={busy} onClick={expired}>Sign-in expired</button>}
         </div>
         {record.history.length>0&&<details className={w.details}>

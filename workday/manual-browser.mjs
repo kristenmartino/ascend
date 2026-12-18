@@ -139,6 +139,25 @@ test('the packaged reader and submitted archive save only a reviewed private sta
     await p.setViewport({width:1280,height:900})
     await start()
     await click('Connect Workday')
+    await p.waitForFunction(()=>document.activeElement?.tagName==='H3')
+    for(const key of ['Tab','Shift+Tab']){
+      if(key==='Shift+Tab')await p.keyboard.down('Shift')
+      for(let n=0;n<11;n++){
+        await p.keyboard.press('Tab')
+        assert.ok(await p.evaluate(()=>document.hasFocus()&&!!document.activeElement.closest('dialog[open]')))
+      }
+      if(key==='Shift+Tab')await p.keyboard.up('Shift')
+    }
+    const keyboardCancel=async label=>{
+      await p.evaluate(()=>[...document.querySelectorAll('dialog button')].find(el=>el.textContent==='Cancel').focus())
+      await p.keyboard.press('Enter')
+      await p.waitForSelector('dialog button')
+      await p.waitForFunction(name=>document.activeElement?.textContent===name,{timeout:2000},label)
+    }
+    await keyboardCancel('Connect Workday')
+    assert.equal(writes.length,0)
+    await p.keyboard.press('Enter')
+    await p.waitForSelector('[name=workdayLink]')
     await fill('workdayLink',specific)
     await fill('workdayEmail',email)
     await fill('workdayRequisition','R123')
@@ -166,7 +185,9 @@ test('the packaged reader and submitted archive save only a reviewed private sta
     const plain='Fictional\n'+email+'\nMy Applications\nRequisition ID\tStatus\nR123\tInterview\nNo tasks'
     await check(plain.replace(email,'other@example.test'))
     await see('original application email')
-    await click('Cancel')
+    await keyboardCancel('Check status')
+    await click('Use confirmation link')
+    await keyboardCancel('Use confirmation link')
     await check(plain)
     await see('Review before saving')
     await click('Save check')
