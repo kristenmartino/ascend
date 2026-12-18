@@ -123,3 +123,20 @@ test('local proposals cannot directly address a fabricated contact',async()=>{
    {answer:'I managed migration cutover for 80 clients and coordinated readiness checks.'}:
    {opening:'I would ask Rowan to show me a reminder.',closing:'I would test one exception.'}),/personal name/)
 })
+
+test('reporting guidance never supplies a past campaign loss as the premise',async()=>{
+ const ctx=plan('Reporting Analyst','Compare campaign audiences with CRM reports.','Describe a report you built.')
+ const seen=[]
+ await localWorkshop(ctx,async({data,format})=>{
+   if(format.properties.answer)return {answer:'I built reports for staffing decisions.'}
+   if(format.properties.feedback)return {feedback:'Check the example.'}
+   if(format.properties.reason)return {factual:'uncertain',coverage:'incomplete',reason:'Hold.',id:'visual',quote:'Built reports'}
+   seen.push(JSON.parse(data).role)
+   return {opening:'I would compare the audience totals.',closing:'I would review any differences.'}
+ })
+ assert.ok(seen.length>=2)
+ for(const role of seen){
+   assert.match(role.topic,/Investigate why a campaign audience count differs/)
+   assert.equal(role.exercise,undefined)
+ }
+})

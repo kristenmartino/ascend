@@ -8,6 +8,9 @@ const str={type:'string'}
 const object=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false})
 const copy=object({opening:{type:'string',pattern:'^I would (ask|check|compare|test|trace|walk|start|map|review|take|show|follow) [^.!?]+[.]$'},closing:{type:'string',pattern:'^I would (use|show|ask|check|test|compare|trace|share|bring|give|repeat|work|record) [^.!?]+[.]$'}})
 function writingBrief(role){
+  // The reporting brief already supplies a conditional investigation.
+  // A second example can make a hypothetical loss sound like a past event.
+  if(focusOf(role)==='reporting')return brief(role)
   const example=scenario(role)
   return example?{...brief(role),exercise:example.join(' '),
     aim:'Use this hypothetical customer decision to make the letter specific. Describe a role, a concrete test and who acts on the result. Use job functions only, never a personal name. Do not propose a mock call, interview, role play or self-evaluation.'}:brief(role)
