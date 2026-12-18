@@ -7,22 +7,9 @@ const mail=/[a-z0-9_+.-]+@[a-z0-9.-]+\.[a-z]{2,}/ig
 export const emailIn=text=>String(text||'').match(mail)?.[0]||''
 export const validEmail=s=>typeof s==='string'&&s.length<=254&&!!s&&emailIn(s)===s&&!s.includes('..')
 const phonePattern=/(?:\+?1[ .-]?)?\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}\b/
-const normalize=s=>String(s||'').trim().toLowerCase()
-const brook='https://jobs.brooksource.com/jobs/job/'
-// Provider crosswalk from the public listing to the employer's canonical job.
-// Never use a title alone to infer which requisition should receive a résumé.
-const direct={
-  a1wcv000001eyypea0:{dice:'a98a9c57-ab79-4b95-951c-65653ba308eb',slug:'power-bi-developer-waukegan-illinois',number:'JN -112026-593681',title:'power bi developer'}
-}
+// Never infer an employer destination from a board listing or a previous attempt.
 export function destination(job){
-  const src=publicPosting(job.url)
-  const req=normalize(job.reqId)
-  const id=src?.provider==='dice'?Object.keys(direct).find(k=>direct[k].dice===src.id):req
-  const entry=id&&Object.hasOwn(direct,id)&&direct[id]
-  if(normalize(job.company)==='brooksource'&&entry&&entry.title===normalize(job.title)){
-    const url=brook+id+'-'+entry.slug+'/'
-    if((job.url===url||src?.provider==='dice')&&[id,entry.dice,''].includes(req))return {url,provider:'brooksource',number:entry.number}
-  }
+  const src=publicPosting(job?.url)
   if(src?.provider==='lever')return {url:src.url+'/apply',provider:'lever'}
   if(src?.provider==='greenhouse'&&src.host.startsWith('job-boards.'))return {url:src.url,provider:'greenhouse'}
   return null
