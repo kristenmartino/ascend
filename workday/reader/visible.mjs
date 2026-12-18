@@ -25,6 +25,6 @@ export function readVisible(host,site,requisition) {
     }
     lines.push('End of table')
   }
-  if (nodes(document,'p,span,[role="status"]').some(el=>/^(no (?:pending |outstanding )?tasks[.!]?|my tasks \(0\))$/i.test(label(el)))) lines.push('No tasks')
+  if (nodes(document,'p,span,[role="status"]').some(el=>/^(you have no tasks[.!]?|no (?:pending |outstanding )?tasks[.!]?|my tasks \(0\))$/i.test(label(el)))) lines.push('No tasks')
   return {email:[...emails][0],table:lines.join('\n')}
 }

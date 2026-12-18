@@ -147,12 +147,15 @@ function readCheck(raw,row,record,now) {
     return {statuses:packet.statuses,tasks,tasksVerified:packet.tasksVerified,at:packet.at}
   }
   const lines=text.split(/\r?\n/).map(fold)
-  requireCheck(lines.includes(fold(row.company)) && lines.some(l=>/^my applications(?: \(\d+\))?$/.test(l)),
+  const employer=lines.includes(fold(row.company)) ||
+    (cignaRequisition(row) && lines.includes('the cigna group careers'))
+  requireCheck(employer && lines.some(l=>/^my applications(?: \(\d+\))?$/.test(l)),
     'Include the employer name on its own line and the My Applications heading.')
   requireCheck(lines.includes(record.email) && visibleAccount(text)===record.email,'Sign in with the original application email and copy the matching account.')
   requireCheck(!/https?:\/\/|(?:password|verification code|sign in to|loading…|loading\.\.\.)/i.test(text),
     'Wait for the dashboard to load and omit links or credentials.')
-  return {...readRows(text,record.requisition),at:now}
+  // A trailing tab represents the empty Action cell in a copied Workday row.
+  return {...readRows(raw,record.requisition),at:now}
 }
 
 export function refreshManual(hub,row) {
