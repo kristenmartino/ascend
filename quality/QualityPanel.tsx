@@ -1,6 +1,8 @@
 import {useEffect,useRef,useState} from 'react'
 import {prepare,renderPackage} from './package.mjs'
-import {onDevice} from './on-device.mjs'
+import {useModels} from '../routing/ModelContext'
+import {selectModel} from '../routing/models.mjs'
+import {onDevice,routedPackage} from './on-device.mjs'
 import {styleOptions} from './library.mjs'
 import {instructions} from './desktop.mjs'
 import s from './Quality.module.css'
@@ -21,16 +23,20 @@ export default function QualityPanel({profile,job,ids,family,focus,sample,status
     active.current=null
     progress('')
   }
-  async function write(){
+  const models=useModels()
+  const packageRoute=(persona:string)=>selectModel(models,{task:'package',persona,complex:preview?.ctx?.strategy.questions.length>1}).route
+  const writer=packageRoute('writer'),critic=packageRoute('critic')
+  async function write(routed=false){
     if(active.current||!preview)return
     const controller=new AbortController()
     active.current=controller
     fail('');offer(null);progress('Checking device…')
     try{
-      const result=await onDevice(preview.ctx,(window as any).LanguageModel,controller.signal,progress)
-      if(!controller.signal.aborted)offer(result)
+      const result=routed?await routedPackage(preview.ctx,models,controller.signal,progress):
+        await onDevice(preview.ctx,(window as any).LanguageModel,controller.signal,progress)
+      if(!controller.signal.aborted)offer({...result,routed})
     }catch{
-      if(!controller.signal.aborted)fail('The device could not produce a checked package. Your original preview is unchanged.')
+      if(!controller.signal.aborted)fail('The selected models could not produce a checked package. Your original preview is unchanged.')
     }finally{if(active.current===controller)cancel()}
   }
   const revision=useRef(0)
@@ -116,10 +122,14 @@ export default function QualityPanel({profile,job,ids,family,focus,sample,status
       {status==='available'&&<>
         <p>Optional on-device review uses the posting, professional questions, employer note, selected examples, employment and education. Review all claims before use.</p>
         {stage?<button type="button" onClick={cancel}>Cancel · {stage}</button>:
-          <button type="button" onClick={write}>Draft, critique and revise on device</button>}
+          <button type="button" onClick={()=>write()}>Draft, critique and revise on device</button>}
+        {!stage&&writer.provider!=='browser'&&critic.provider!=='browser'&&<>
+          <p>Automatic selection uses {writer.label} for writing and {critic.label} for critique. The final factual audit runs on this device. Each hosted request requires your permission.</p>
+          <button type="button" onClick={()=>write(true)}>Review with automatic model selection</button>
+        </>}
       </>}
       {alternative&&<div className={s.priority}>
-        <h4>On-device revision · Human review required</h4>
+        <h4>{alternative.routed?'Routed revision':'On-device revision'} · Human review required</h4>
         {!alternative.draft?<p role="alert">Revision withheld. {alternative.flags.join(' · ')}</p>:<>
           {alternative.restored.length>0&&<p>Restored approved wording to preserve the original scope · {alternative.restored.join(', ')}</p>}
           {alternative.corrected.length>0&&<p>Rechecked after a focused correction · {alternative.corrected.join(', ')}</p>}

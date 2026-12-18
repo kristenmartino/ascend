@@ -1,3 +1,4 @@
+import {selectModel} from './routing/models.mjs'
 import {descriptionKind,summaryWarning} from './posting.mjs'
 // Pure, browser-side retrieval. Learn term weights from the private evidence
 // corpus and match a job to labelled examples, then diversify by employment.
@@ -230,7 +231,8 @@ export function validateProse(value,input){
   return {lead,support,approach}
 }
 export const languageOptions={expectedInputs:[{type:'text',languages:['en']}],expectedOutputs:[{type:'text',languages:['en']}]}
-export async function browserWrite(model,input,signal,progress){
+export async function browserWrite(source,input,signal,progress){
+  const {client:model}=selectModel(source,{task:'tailoring',persona:'writer'})
   const session=await model.create({...languageOptions,signal,initialPrompts:[{role:'system',content:instructions}],
     monitor:m=>m.addEventListener('downloadprogress',e=>progress('Downloading browser model · '+Math.round(e.loaded*100)+'%'))})
   try{

@@ -243,20 +243,33 @@ function personalApproval({actor,verb,object}){
     (verb==='signed'&&/^off\b/.test(object))||
     (/^(?:gave|granted)$/.test(verb)&&/^(?:final )?approval\b/.test(object)))
 }
-// Reversing two clauses can move the noun to the other verb and leave
-// "it" referring to the same object. Require the same chronological order,
-// actors, verbs, employers and explicit object before resolving that pronoun.
-function sameSequence(source,draft,original,proposed){
+// "Before A, B" means B happened first. "A before B" means A did.
+// Compare only unambiguous two-event pairs with the same actors and verbs.
+function firstEarlier(text){
+  const line=sentence(text)
+  const links=line.match(/\b(?:before|after)\b/g)
+  if(links?.length!==1||/\b(?:before|after) which\b/.test(line))return
+  const fronted=line.startsWith(links[0]+' ')
+  if(fronted&&!line.includes(','))return
+  return (links[0]==='before')!==fronted
+}
+function checkSequence(source,draft,original,proposed,issues){
   if(original.length!==2||proposed.length!==2)return false
-  const link=text=>normalize(text).match(/\b(?:before|after)\b/g)??[]
-  const a=link(source),b=link(draft)
-  if(a.length!==1||b.length!==1||a[0]===b[0])return false
+  const a=firstEarlier(source),b=firstEarlier(draft)
+  if(a==null||b==null)return false
+  const matches=(x,y)=>x.actor===y.actor&&x.verb===y.verb&&x.employer===y.employer
+  const same=original.every((x,i)=>matches(x,proposed[i]))
+  const reversed=original.every((x,i)=>matches(x,proposed[1-i]))
+  if(same===reversed)return false
+  if((a===b)!==same){
+    issues.add('a change in event order')
+    return false
+  }
+  // Resolve "it" only for reversed clauses with the same explicit object.
+  if(!reversed)return false
   if(!original[0].object||original[0].object==='it'||original[1].object!=='it'||
     proposed[0].object!==original[0].object||proposed[1].object!=='it')return false
-  return original.every(({actor,verb,employer},i)=>{
-    const other=proposed[1-i]
-    return actor===other.actor&&verb===other.verb&&employer===other.employer
-  })
+  return true
 }
 function checkAttribution(source,draft,profile,issues){
   // Fronted locations in the original can establish context even if no
@@ -266,7 +279,7 @@ function checkAttribution(source,draft,profile,issues){
     .map(name=>words(name).trim()).filter(Boolean).sort((a,b)=>b.length-a.length)
   const original=attribution(source,employers)
   const proposed=attribution(draft,employers)
-  if(sameSequence(source,draft,original,proposed)){
+  if(checkSequence(source,draft,original,proposed,issues)){
     original[1].object=original[0].object
     proposed[1].object=proposed[0].object
   }
@@ -332,7 +345,14 @@ function expandedGroup(source,draft){
   }
   return false
 }
+const taskRecords=/\b(?:task documentation|(?:(?:document|record)(?:ed|ing)?|log(?:ged|ging)?) (?:the )?tasks?)\b/i
+const simultaneous=/\b(?:simultaneous(?:ly)?|(?:in )?real[- ]time)\b/i
+const interpretation=/\b(?:interpret(?:ed|ing|ation|er)?)\b/i
 function checkScope(source,draft,issues){
+  if(taskRecords.test(draft)&&!taskRecords.test(source))
+    issues.add('a new task documentation responsibility')
+  if(interpretation.test(source)&&simultaneous.test(source)&&interpretation.test(draft)&&!simultaneous.test(draft))
+    issues.add('loss of the simultaneous interpretation qualifier')
   if(writtenOnly.test(source)&&!spoken.test(source)&&spoken.test(draft))
     issues.add('a spoken channel beyond written communication')
   if(examPrep.test(source)&&!attained.test(source)&&attained.test(draft))

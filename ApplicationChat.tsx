@@ -1,3 +1,5 @@
+import {useModels} from './routing/ModelContext'
+import {chatTask,selectModel} from './routing/models.mjs'
 import {claimIssue} from './claim-review.mjs'
 import {sections} from './resume-sections.mjs'
 import {useEffect,useMemo,useRef,useState} from 'react'
@@ -13,8 +15,10 @@ const starters=[
   ['Revise both documents','Propose specific improvements to both my résumé and cover letter based on this conversation and the job requirements. Explain each change.']
 ]
 export default function ApplicationChat({job,profile,setProfile,readPosting,check,threads,setThreads,disabled,onUse,stage}:any){
+  const models=useModels()
   const [open,toggle]=useState(false)
   const [input,write]=useState('')
+  const nextRoute=selectModel(models,chatTask(intent(input),input)).route
   const [status,statusTo]=useState('')
   const [error,setError]=useState({message:'',staging:false})
   function report(message:string,staging=false){
@@ -71,15 +75,17 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
     pending.current=ctrl
     statusTo('Checking on-device AI…');report('')
     try{
-      const model=(window as any).LanguageModel
+      const model=models
+      const {route,client}=selectModel(model,chatTask(intent(request),request))
       if(!asksPay(request,turns)&&intent(request)!=='rank'){
-        const available=await model?.availability(languageOptions)
+        const available=await client?.availability(languageOptions)
         if(!available||available==='unavailable')throw Error('Use Chrome with on-device AI enabled. Your drafts are unchanged.')
       }
       ctrl.signal.throwIfAborted()
       const reply=await chat({job,profile,questions,turns,request,model,readPosting,signal:ctrl.signal,progress:statusTo})
       ctrl.signal.throwIfAborted()
-      save([...turns,{...reply,snapshot}]);write('')
+      const method=reply.payLookup||reply.feedback?.startsWith('Posting excerpt')?'Posting lookup':route.label+' · '+route.persona
+      save([...turns,{...reply,method,snapshot}]);write('')
     }catch(e){
       if(!ctrl.signal.aborted)report(/^(Use Chrome|A section|This application)/.test(e.message)?e.message:'Could not complete this review. Try a shorter request or check on-device AI in Chrome.')
     }finally{pending.current=null;statusTo('')}
@@ -95,7 +101,7 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
     {open&&<section className={c.panel} aria-label="Application chat">
       <div className={c.bar}><b>{job.company} · {job.title}</b>
         {!!turns.length&&<button type="button" disabled={working} className={s.link} onClick={()=>{save([]);report('');write('')}}>Clear chat</button>}</div>
-      <small>On-device AI · Chat stays in this workspace until refresh or sign-out. Personal decisions are withheld. Nothing is sent to the employer.</small>
+      <small>{last?.method&&<>Last response · {last.method}. </>}Chat stays in this workspace until refresh or sign-out. Personal decisions are withheld. Nothing is sent to the employer.</small>
       <details><summary>Whole application · {areas.length} résumé sections · {contextRows.some(r=>r.field==='coverLetter'&&r.editable)?'Cover letter included':'No cover letter body available'}</summary>
         <p>{areas.join(' · ')||'No recognized résumé sections'}</p>
         <p>Ask about the entire application here. Proposed edits are shown one passage at a time so you can choose which to keep. Contact details are excluded.</p>
@@ -139,6 +145,7 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
       <div className={c.prompts}>{starters.map(([label,text])=><button type="button" key={label} disabled={working||disabled}
         onClick={()=>{write(text);prompt.current?.focus()}}>{label}</button>)}</div>
       <small>{asksPay(input,turns)?'Posting pay lookup · Discussion only':intent(input)==='edit'?'Edit suggestions · Review before saving':intent(input)==='rank'?'Project comparison · Discussion only':'Discussion only · Ask to rewrite or revise for suggested edits'}</small>
+      {input.trim()&&<small>{asksPay(input,turns)?'Posting lookup':nextRoute.label+' · '+nextRoute.persona}</small>}
       <div className={c.compose}>
         <textarea ref={prompt} aria-label="Application message" placeholder={last?'Ask a follow-up or refine the edits…':'Ask about the whole application…'}
           rows={3} maxLength={1800} value={input} disabled={working||disabled} onChange={e=>write(e.target.value)}

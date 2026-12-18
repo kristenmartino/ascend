@@ -1,3 +1,4 @@
+import {chatTask,selectModel} from './routing/models.mjs'
 import {claimIssue} from './claim-review.mjs'
 import {candidates,comparison,excerpts,rankSchema,projectSources,checkAttribution} from './project-comparison.mjs'
 import {resumeLines,sectionIssue,guidance,style} from './resume-sections.mjs'
@@ -170,6 +171,8 @@ export async function chat({job,profile,questions,turns,request,model,readPostin
   const context={company:job.company,title:job.title,request:clean(request),postingStatus:found.reviewUnavailable?'partial or unavailable':'full'}
   const conversation=turns.map(t=>[clean(t.request),clean(t.feedback),t.changes.map(c=>[clean(c.before),clean(c.after),c.decision])])
   const mode=intent(request)
+  const sourceModel=model
+  model=selectModel(sourceModel,chatTask(mode,request)).client
   if(mode==='rank'){
     progress('Comparing selected projects and alternatives…')
     const items=candidates(rows,p,found)
@@ -217,14 +220,15 @@ export async function chat({job,profile,questions,turns,request,model,readPostin
   const sectioned=result===null
   if(sectioned){
     const focus={...context,latest:clean(turns.at(-1)?.request),role:clean(found.description).slice(0,1100)}
-    let notes=await digest(model,focus,JSON.stringify(background),signal,progress)
+    const reader=selectModel(sourceModel,{task:'application',persona:'research'}).client
+    let notes=await digest(reader,focus,JSON.stringify(background),signal,progress)
     for(let i=0;i<3&&result===null;i++){
       progress('Comparing evidence and drafts…')
       result=await ask(current,notes)
-      if(result===null&&notes.length>3000)notes=await digest(model,focus,notes,signal,progress)
+      if(result===null&&notes.length>3000)notes=await digest(reader,focus,notes,signal,progress)
       else break
     }
-    if(result===null)result=await ask(await digest(model,focus,JSON.stringify(current),signal,progress),notes)
+    if(result===null)result=await ask(await digest(reader,focus,JSON.stringify(current),signal,progress),notes)
   }
   if(result===null)throw Error('This application exceeds the local model’s capacity.')
   const out=JSON.parse(result)

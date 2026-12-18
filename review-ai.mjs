@@ -1,3 +1,4 @@
+import {reviewTask,selectModel} from './routing/models.mjs'
 import {claimIssue} from './claim-review.mjs'
 import {resumeLines,sectionIssue,guidance,style} from './resume-sections.mjs'
 import {languageOptions} from './tailor.mjs'
@@ -233,12 +234,17 @@ async function sections(model,input,signal,progress,session){
   return reduced
 }
 
-export async function askReview(model,input,signal,progress){
+export async function askReview(source,input,signal,progress,field=undefined){
+  const task=reviewTask(input,field)
+  const {client:model,route}=selectModel(source,task)
   const result=await generateReview(model,input,signal,progress)
   if(!input.section||!result.draft)return result
   const row={section:input.section,text:input.current,prefix:input.prefix}
   const issue=sectionIssue(row,result.draft)
   if(!issue)return result
+  // A second generation was already part of the on-device flow. Never
+  // implicitly repeat a metered request.
+  if(route.provider!=='browser')return {...result,feedback:'Revision withheld. '+issue,draft:''}
   progress('Refining the résumé section…')
   try{
     const revised=await generateReview(model,{...input,correction:issue+' Retry the requested edit within these constraints.'},signal,progress)

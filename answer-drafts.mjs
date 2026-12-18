@@ -1,3 +1,4 @@
+import {selectModel} from './routing/models.mjs'
 import {accepts,privateStep} from './screening.mjs'
 import {publicPosting} from './posting.mjs'
 import {languageOptions} from './tailor.mjs'
@@ -77,6 +78,7 @@ function phrase(e){
 }
 async function pick(items,label,title,model,signal){
   if(items.length<2||!model)return null
+  model=selectModel(model,{task:'evidence',persona:'selector'}).client
   let session
   try{
     if(await model.availability(languageOptions)!=='available')return null
