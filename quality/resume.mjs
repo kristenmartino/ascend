@@ -93,3 +93,42 @@ export function verifiedResume(ctx,ids){
   if(education.length)sections.push('EDUCATION & CREDENTIALS\n'+education.join('\n'))
   return sections.join('\n\n')
 }
+
+// Look for missing employment beyond the span of the writer's examples.
+// Require a direct posting match, not a role-family bonus alone. Never
+// expand the selection, infer dates or add an ambiguous accomplishment.
+export function coverageExamples({profile,plan,evidence},ids){
+  const slots=Math.min(2,plan.selected.length-ids.length,7-ids.length)
+  if(slots<=0||ids.length<2)return []
+  const used=evidence.filter(e=>ids.includes(e.id))
+  const jobs=new Set(used.map(e=>e.job)),groups=new Set(ids.map(evidenceGroup))
+  const additions=[],considered=new Set()
+  const month=s=>typeof s==='string'&&/^\d{4}-(?:0[1-9]|1[0-2])$/.test(s)
+  const dated=profile.jobs.filter(j=>jobs.has(j.id))
+  if(dated.length!==jobs.size||!dated.length||dated.some(j=>!month(j.start)||
+    (j.end!==null&&(!month(j.end)||j.end<j.start))))return []
+  const earliest=dated.map(j=>j.start).sort()[0]
+  const addedJobs=[]
+  for(const item of [...plan.selected].sort((a,b)=>b.direct-a.direct)){
+    if(considered.has(item.job))continue
+    considered.add(item.job)
+    if(jobs.has(item.job)||item.job==='EMP-INDEPENDENT'||!Number.isFinite(item.direct)||item.direct<1||
+       groups.has(evidenceGroup(item.id)))continue
+    const job=profile.jobs.find(j=>j.id===item.job)
+    if(!job?.title||!job.name||!month(job.start)||!month(job.end)||job.start>job.end)continue
+    if(job.end>=earliest||addedJobs.some(j=>j.start<=job.end&&job.start<=j.end))continue
+    if(plan.selected.filter(x=>x.job===job.id&&x.direct===item.direct).length!==1)continue
+    const e=evidence.find(x=>x.id===item.id&&x.job===job.id&&x.employer===job.name&&x.text===item.text)
+    if(!e||!e.text.trim()||/[\r\n\u2028\u2029]/.test(e.text+job.name+job.title)||
+      /\b(?:simulation|synthetic|fictional|hypothetical|simulated)\b/i.test(e.text)||
+      (/customer-facing/i.test(e.text)&&e.limits?.some(l=>/internal.customer/i.test(l))&&!internalAudience(e)))continue
+    if(evidence.filter(x=>x.text.trim().normalize('NFKC')===e.text.trim().normalize('NFKC')).length!==1||
+       !profile.items.some(x=>x.id===e.id&&x.job===job.id&&x.text===e.text))continue
+    additions.push(e)
+    addedJobs.push(job)
+    jobs.add(job.id)
+    groups.add(evidenceGroup(e.id))
+    if(additions.length===slots)break
+  }
+  return additions
+}

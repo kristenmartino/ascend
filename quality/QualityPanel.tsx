@@ -138,6 +138,7 @@ export default function QualityPanel({profile,job,ids,family,focus,sample,status
         {!alternative.draft?<p role="alert">Revision withheld. {alternative.flags.join(' · ')}</p>:<>
           {alternative.restored.length>0&&<p>Restored approved wording to preserve the original scope · {alternative.restored.join(', ')}</p>}
           {alternative.corrected.length>0&&<p>Rechecked after a focused correction · {alternative.corrected.join(', ')}</p>}
+          {alternative.coverageIds?.length>0&&<p>Selected examples added for relevant earlier roles · {alternative.coverageIds.join(', ')}</p>}
           {alternative.timelineSource&&<p>One selected example fills in the work history between two roles · {alternative.timelineSource}</p>}
           {alternative.editorialChange&&<p>The letter focuses on the outcome. The method is in {alternative.editorialChange.part}.
             {alternative.editorialChange.omittedAttribution&&' The answer keeps your contribution and leaves the separate implementation credit in the source notes.'}</p>}
