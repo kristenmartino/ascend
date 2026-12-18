@@ -13,7 +13,17 @@ function attribution(job,v,external,receipt){
   if(external)return {appliedBy:v?'':name(external.appliedBy),recordedBy:name(external.recordedBy),actorConflict:!!v}
   const candidates=[v?.submittedBy,receipt?.by,job?.submittedAt&&job.submittedBy].map(name).filter(Boolean)
   const actorConflict=new Set(candidates).size>1
-  return {appliedBy:actorConflict?'':candidates[0]||'',recordedBy:receipt?'':name(v?.submittedBy),actorConflict}
+  // A manually verified receipt records two actions. Never borrow the sender
+  // or a newer job decision when the original recorder is missing.
+  const decision=v?.dispatch
+  const receivedDecision=decision?.state==='recorded'&&decision.reason==='received'
+  let recordedBy=receipt?'':name(v?.submittedBy)
+  if(receivedDecision){
+    const matches=name(decision.decisionId)&&Number.isSafeInteger(v.number)&&
+      decision.version===v.number&&decision.decidedAt===v.submittedAt
+    recordedBy=matches?name(decision.decidedBy):''
+  }
+  return {appliedBy:actorConflict?'':candidates[0]||'',recordedBy,receivedDecision,actorConflict}
 }
 const combine=values=>[...new Set(values.filter(Boolean))].join('\n\n')
 
@@ -31,7 +41,7 @@ export function archiveRows(hub){
     // Both keys can have independent private records, including notes
     // saved before linkage. Keep receipt fields separate from those copies.
     const extras=[...keys.map(k=>hub.get('n:submission:'+k)),h].filter(Boolean)
-    const {appliedBy,recordedBy,actorConflict}=attribution(job,v,external,receipt)
+    const {appliedBy,recordedBy,receivedDecision,actorConflict}=attribution(job,v,external,receipt)
     const privateReport=combine(keys.map(k=>hub.get('n:reported:'+k)?.text))
     const sharedReport=combine([external?.reportedResponses,v?.reportedResponses])
     const reported=combine([privateReport,sharedReport])
@@ -69,7 +79,7 @@ export function archiveRows(hub){
       contact,response,receipt?.email,appliedBy,recordedBy,...docs.map(d=>d[1])].join(' '))
     rows.push({key:x.key,historyKey:x.history?.key,linkConflict:x.linkConflict,job,company,title,source:x.source,applied,ref,url,location:x.location,
       status:x.label,version:v?.number,receipt,pairs,availability,evidence,answers,recorded,reported,contact,docs,
-      appliedBy,recordedBy,actorConflict,incomplete,sharedReport,privateReport,hasAnswers:!!response,response,index})
+      appliedBy,recordedBy,receivedDecision,actorConflict,incomplete,sharedReport,privateReport,hasAnswers:!!response,response,index})
   }
   return rows.sort((a,b)=>(b.applied||'').localeCompare(a.applied||''))
 }

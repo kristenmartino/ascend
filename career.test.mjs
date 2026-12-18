@@ -274,3 +274,36 @@ test('the shared archive attributes the exact submitted version independently of
   assert.equal(partial.availability,'Unavailable')
   assert.equal(partial.incomplete,true)
 })
+
+test('a received decision keeps its recorder separate from the sender on the submitted version',async()=>{
+  const {archiveRows,findSubmissions}=await import('./archive.mjs')
+  const at='2026-01-12T12:00:00Z',day='2026-01-12'
+  const dispatch={id:'run',version:2,state:'recorded',reason:'received',decisionId:'decision',decidedAt:at}
+  function view(sender,recorder,change={}){
+    const version={number:2,submittedAt:at,submittedBy:sender,approvedBy:'Reviewer',
+      dispatch:{...dispatch,by:sender,decidedBy:recorder,...change}}
+    const job={id:'one',title:'Analyst',company:'Example',status:'Applied',appliedOn:day,updatedBy:'Editor',
+      submittedAt:at,submittedBy:sender,dispatch:{...dispatch,decidedBy:'Other'},
+      versions:[version,{number:3,answers:'New draft'}]}
+    return archiveRows(joinCareer([],[job],{},day))[0]
+  }
+  for(const [sender,recorder] of [['Sender','Recorder'],['Sender','Sender'],['Sender',''],['','Recorder'],['','']]){
+    const row=view(sender,recorder)
+    assert.equal(row.appliedBy,sender)
+    assert.equal(row.recordedBy,recorder)
+    assert.equal(row.actorConflict,false)
+    assert.equal(row.answers,'')
+    assert.equal(row.receipt,null)
+    assert.equal(row.receivedDecision,true)
+    if(recorder)assert.equal(findSubmissions([row],recorder).length,1)
+  }
+  for(const change of [{version:1},{decisionId:''},{decidedAt:'earlier'},{decidedBy:'  '}]){
+    assert.equal(view('Sender','Recorder',change).recordedBy,'')
+  }
+  const confirmed=view('Sender','Recorder',{state:'confirmed'})
+  assert.equal(confirmed.recordedBy,'')
+  assert.equal(confirmed.appliedBy,'Sender')
+  const manual=view('Sender','Recorder',{reason:'questions',by:'Helper'})
+  assert.equal(manual.recordedBy,'Sender')
+  assert.equal(manual.appliedBy,'Sender')
+})
