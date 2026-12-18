@@ -9,3 +9,5 @@ next-env.d.ts
 *.env
 /pages/api/study.ts
 /pages/activity-sample.tsx
+
+/public/ascend-workday-reader.zip

@@ -15,6 +15,8 @@ export async function records(config,auth,change,request=fetch){
   rejectScreenChanges(change)
   const owner=auth?.user?.id
   if(!owner||!auth.access_token)throw Error('Please sign in again.')
+  if(change?.some(r=>r.key?.startsWith('v:workday1:')&&r.data?.owner!==owner))
+    throw Error('Refresh your private application before saving.')
   const headers={apikey:config.key,Authorization:'Bearer '+auth.access_token,'Content-Type':'application/json',Prefer:'return=representation'}
   const base=config.base+'/rest/v1/career_records?'
   const all=[]
