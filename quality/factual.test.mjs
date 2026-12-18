@@ -205,3 +205,27 @@ test('unknown adoption stays unknown even with a third-party subject',()=>{
     'Adoption was 0%.','Adoption was 15%.','I cannot verify whether the proposal was adopted, but it cut delays.'])
     assert.ok(run(suffix).issues.length,suffix)
 })
+
+test('report specifications do not grant delivery credit for work assigned to others',()=>{
+  const e={id:'brief',text:'Mapped payments and specified reporting requirements.',limits:['Never "I built the models/ETL/dashboards" for this project'],others:'Engineers built ETL. Models and dashboards specified by the analyst, built by others.'}
+  const run=(text,source=e)=>checkPassage({profile:{jobs:[]},evidence:[source]},text,[source.id]).issues
+  for(const text of ['I built the dashboards.','I developed a dashboard.','I created the data models.',
+    'I implemented the ETL.','I designed and built Power BI dashboards.','We built the models.',
+    'I specified reporting requirements and built the dashboards.','The dashboards were built by me.']){
+    assert.ok(run(text).length,text)
+  }
+  assert.deepEqual(run('I specified reporting requirements.'),[])
+  assert.deepEqual(run('I built the dashboards.',{id:'delivery',text:'Built the dashboards.',limits:[]}),[])
+  assert.deepEqual(run('I wrote SQL.',{...e,text:'Wrote SQL and specified dashboards.'}),[])
+})
+
+test('a second citation cannot grant implementation credit on the wrong project',()=>{
+  const scope={id:'scope',text:'Specified reporting for sales.',others:'Dashboards built by others.',limits:[]}
+  const other={id:'product',text:'Built a prototype to analyze sales data.',limits:[]}
+  const ctx={profile:{jobs:[]},evidence:[scope,other]}
+  const run=line=>checkPassage(ctx,line,['scope','product']).issues
+  assert.deepEqual(run('I built the dashboards for sales.'),[1])
+  other.text='Built dashboards for staffing.'
+  assert.deepEqual(run('I built dashboards for staffing.'),[])
+  assert.deepEqual(run('I built dashboards for sales.'),[1])
+})

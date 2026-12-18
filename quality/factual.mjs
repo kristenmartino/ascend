@@ -1,7 +1,7 @@
 import {adoptionUnknown,changesDecision} from './decision-scope.mjs'
 import {equivalent} from './restatement.mjs'
 import {authorityClaim,expandedAuthority} from './authority.mjs'
-import {attributionConflict,sameDatedAction} from './attribution.mjs'
+import {attributionConflict,sameDatedAction,implementationConflict} from './attribution.mjs'
 import {referencedGap,scopedAbsence,sameReview,sessionAverage,firstPerson,restatedRates,sameBounds,pairedDenial,separateDenial,nounList,withoutCredential,sameExclusion} from './phrasing.mjs'
 import {claimIssue} from '../claim-review.mjs'
 
@@ -188,6 +188,14 @@ export function checkPassage(ctx,text,ids){
     // A new outcome can have a third-party subject and no first-person verb.
     // A proposal with unknown adoption cannot substantiate uptake or rejection.
     const claim=tokens(line)
+    // Additional citations cannot turn someone else's work into a personal
+    // achievement. A separate, exact approved sentence can support itself.
+    if(sources.some(e=>implementationConflict(e,claim))&&!sources.some(e=>
+      (tokens(e.text)===claim||firstPerson(normalize(e.text))===line||exactOther(e,line))&&
+      sourceCheck(e,line,mentioned))){
+      issues.push(index+1)
+      continue
+    }
     if(/\b(?:adopted|rejected|implemented|adoption|took up|put into practice)\b/.test(claim)&&
       sources.some(adoptionUnknown)&&!sources.some(e=>!adoptionUnknown(e)&&
       tokens(e.text).split(/\. /).includes(claim)&&sourceCheck(e,line,mentioned))){

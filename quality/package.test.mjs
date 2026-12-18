@@ -320,3 +320,60 @@ test('a short field cannot trade the co-author or the condition for space',async
   assert.equal((await run(91,answer.replace('parts ',''))).draft,null)
   assert.equal((await run(91,answer.replace('Supervisors and ',''))).draft,null)
 })
+
+test('one company heading preserves separate dated roles only for unique exact bullets',async()=>{
+  const profile=structuredClone(sampleProfile)
+  const [current,earlier]=profile.jobs
+  earlier.name=current.name
+  const ctx=prepare({...input,profile})
+  const bullet=id=>'• '+ctx.evidence.find(e=>e.id===id).text
+  const run=resume=>workshop(ctx,{audit,write:()=>draft,critique:()=> 'Check each role.',revise:()=>({...draft,resume})})
+  const combined=current.name+'\n'+bullet('report')+'\n'+bullet('mapping')
+  const result=await run(combined)
+  assert.deepEqual(result.resumeIds,['report','mapping'])
+  const text=result.draft.resume
+  assert.ok(text.indexOf(current.title)<text.indexOf(bullet('report')))
+  assert.ok(text.indexOf(bullet('report'))<text.indexOf(earlier.title))
+  assert.ok(text.indexOf(earlier.title)<text.indexOf(bullet('mapping')))
+  assert.equal((await run(current.name+'\n'+earlier.title+'\n'+bullet('mapping'))).flags.length,0)
+  for(const bad of [current.name+'\n'+current.title+'\n'+bullet('mapping'),
+    current.name+' | '+current.title+'\n'+bullet('mapping'),combined+'\n'+bullet('report'),
+    combined+' with a 25% lift.',current.name+' | '+earlier.title+'\n'+bullet('report')]){
+    assert.equal((await run(bad)).draft,null)
+  }
+  ctx.evidence.find(e=>e.id==='mapping').text=ctx.evidence.find(e=>e.id==='report').text
+  assert.equal((await run(current.name+'\n'+bullet('report'))).draft,null)
+})
+
+test('role checks honor rendered title spacing and employer labels even without headings',async()=>{
+  const profile=structuredClone(sampleProfile)
+  const [current,earlier]=profile.jobs
+  earlier.name=current.name
+  const ctx=prepare({...input,profile})
+  const run=resume=>reviewDraft(ctx,{...draft,resume})
+  const bullet='• '+ctx.evidence.find(e=>e.id==='report').text
+  const reject=text=>{
+    const review=run(text)
+    assert.deepEqual(review.resumeIds,[])
+    assert.ok(review.flags.some(s=>s.includes('text and employer')))
+  }
+  const good=await workshop(ctx,{audit,write:()=>draft,critique:()=> 'Check roles.',revise:()=>draft})
+  const title=good.draft.resume.split('\n').find(l=>l.startsWith(current.title+'  |  '))
+  assert.ok(title)
+  for(const sep of ['  |  ',' | ','|','\t|\t','\u00a0|\u00a0']){
+    const heading=title.replace('  |  ',sep)
+    assert.deepEqual(run([current.name,heading,bullet].join('\n')).resumeIds,['report'])
+    reject([current.name,earlier.title+sep+'09/2020 – 04/2023',bullet].join('\n'))
+  }
+  reject([current.name,current.title+'  |  09/2020 – 04/2023',bullet].join('\n'))
+  const solo=prepare(input)
+  const stock=solo.profile.jobs
+  for(const sep of ['\n','  |  ']){
+    const review=reviewDraft(solo,{...draft,resume:stock[0].name+sep+stock[1].title+'\n'+bullet})
+    assert.deepEqual(review.resumeIds,[])
+  }
+  assert.deepEqual(run(bullet).resumeIds,['report'])
+  ctx.evidence.find(e=>e.id==='report').employer+=' East'
+  reject(bullet)
+  reject(current.name+'\n'+bullet)
+})
