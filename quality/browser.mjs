@@ -83,7 +83,7 @@ try{
       if(routing){
         const trace=await page.evaluate(()=>window.routingTrace)
         const sol=['openai','gpt-6.2-sol','medium']
-        const critic=['openai','gpt-6.3-astra','max']
+        const critic=['openai','gpt-6.3-astra','medium']
         assert.deepEqual(trace,width<500?[sol,critic,sol,sol]:[sol,critic,sol])
         console.log(width,'writer, critic, revision, optional correction',trace,'then local audit')
       }
