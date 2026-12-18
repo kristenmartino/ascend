@@ -1,0 +1,128 @@
+{
+  "legacy": {
+    "version": 1,
+    "portals": {
+      "[\"m-ava\",\"emp-northwind\"]": {
+        "memberId": "m-ava",
+        "employerId": "emp-northwind",
+        "portalVerified": false,
+        "setup": "offered",
+        "account": "unknown",
+        "invitationIds": [],
+        "invitationEmail": null,
+        "registrationOffered": false,
+        "lastLoginAt": null,
+        "lastDashboardAt": null,
+        "needsReview": false,
+        "reviewReasons": []
+      }
+    },
+    "roles": {
+      "[\"m-ava\",\"emp-northwind\",\"R5\"]": {
+        "memberId": "m-ava",
+        "employerId": "emp-northwind",
+        "requisitionId": "R5",
+        "applicationRef": null,
+        "applicationEmail": "first@example.test",
+        "jobTitle": null,
+        "receiptConfirmed": true,
+        "hasSpecificLink": false,
+        "tracking": "unverified",
+        "flowStep": "none",
+        "employerStatus": null,
+        "statusSource": null,
+        "statusObservedAt": null,
+        "lastSuccessfulCheckAt": null,
+        "ascendStage": null,
+        "unreviewedStatus": null,
+        "needsRefresh": false,
+        "refreshReason": null,
+        "needsReview": false,
+        "reviewReasons": [],
+        "manualStage": null,
+        "manualMatch": null,
+        "lastDashboardAt": null
+      }
+    },
+    "alerts": {},
+    "seenObservationIds": [
+      "[\"m-ava\",\"emp-northwind\",\"mail\",\"obs-1\"]"
+    ]
+  },
+  "shared": {
+    "version": 1,
+    "portals": {
+      "[\"m-ava\",\"emp-northwind\"]": {
+        "memberId": "m-ava",
+        "employerId": "emp-northwind",
+        "portalVerified": false,
+        "setup": "offered",
+        "account": "unknown",
+        "invitationIds": [],
+        "invitationEmail": null,
+        "registrationOffered": false,
+        "lastLoginAt": null,
+        "lastDashboardAt": null,
+        "needsReview": false,
+        "reviewReasons": []
+      }
+    },
+    "roles": {
+      "[\"m-ava\",\"emp-northwind\",\"R5\"]": {
+        "memberId": "m-ava",
+        "employerId": "emp-northwind",
+        "requisitionId": "R5",
+        "applicationRef": null,
+        "applicationEmail": "first@example.test",
+        "jobTitle": null,
+        "receiptConfirmed": true,
+        "hasSpecificLink": false,
+        "tracking": "unverified",
+        "flowStep": "none",
+        "employerStatus": null,
+        "statusSource": null,
+        "statusObservedAt": null,
+        "lastSuccessfulCheckAt": null,
+        "ascendStage": null,
+        "unreviewedStatus": null,
+        "needsRefresh": false,
+        "refreshReason": null,
+        "needsReview": false,
+        "reviewReasons": [],
+        "manualStage": null,
+        "manualMatch": null,
+        "lastDashboardAt": null
+      },
+      "[\"m-ava\",\"emp-northwind\",\"R6\"]": {
+        "memberId": "m-ava",
+        "employerId": "emp-northwind",
+        "requisitionId": "R6",
+        "applicationRef": null,
+        "applicationEmail": "second@example.test",
+        "jobTitle": null,
+        "receiptConfirmed": true,
+        "hasSpecificLink": false,
+        "tracking": "unverified",
+        "flowStep": "none",
+        "employerStatus": null,
+        "statusSource": null,
+        "statusObservedAt": null,
+        "lastSuccessfulCheckAt": null,
+        "ascendStage": null,
+        "unreviewedStatus": null,
+        "needsRefresh": false,
+        "refreshReason": null,
+        "needsReview": false,
+        "reviewReasons": [],
+        "manualStage": null,
+        "manualMatch": null,
+        "lastDashboardAt": null
+      }
+    },
+    "alerts": {},
+    "seenObservationIds": [
+      "[\"m-ava\",\"emp-northwind\",\"mail\",\"obs-1\"]",
+      "[\"m-ava\",\"emp-northwind\",\"mail\",\"second\"]"
+    ]
+  }
+}

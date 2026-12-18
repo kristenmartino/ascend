@@ -1,3 +1,4 @@
+import {safeUrl} from './workflow.mjs'
 import {submissionsPaused,pauseMessage} from './submission-pause.mjs'
 import {SavedAnswers} from './SavedAnswers'
 import {Questions} from './Questions'
@@ -17,6 +18,9 @@ export default function ApplyPanel({readPosting,job,profile,data,busy,dirty,appl
   const [email,change]=useState(()=>(locked&&run?.email)||data.applicationEmail||emailIn(profile?.contact)||emailIn(job.resume))
   const forms=useFormChecks(data,checkForm,profile,save)
   const route=direct?null:browserPath(job)
+  const priorManual=run?.state==='manual'||job.versions.some((v:any)=>v.dispatch?.state==='manual')
+  const personal=priorManual&&!locked&&!direct&&(!route||route.provider==='dice')
+  const listing=personal&&safeUrl(route?.url||job.url)
   const check=forms.report(job)
   const screen=needsScreen(direct)
   const row=(route||screen)&&reviewRow(data,job,email,check)
@@ -56,19 +60,24 @@ export default function ApplyPanel({readPosting,job,profile,data,busy,dirty,appl
   return <section className={s.sendPanel} aria-label="Application delivery">
     <div className={s.eyebrow}>Approved · Version {job.versions.at(-1)?.number}</div>
     <h3>{job.company} · {job.title}</h3>
-    {run&&!(screen&&recoverable(job))&&['manual','uncertain','running'].includes(run.state)&&<p className={s.caution} role="status">{run.state==='running'&&oldEnough?reasons.uncertain:reasons[run.reason||run.state]}</p>}
+    {run&&!personal&&!(screen&&recoverable(job))&&['manual','uncertain','running'].includes(run.state)&&<p className={s.caution} role="status">{run.state==='running'&&oldEnough?reasons.uncertain:reasons[run.reason||run.state]}</p>}
     {locked&&oldEnough&&<>
       <label className={s.confirm}><input type="checkbox" disabled={busy} checked={checked} onChange={e=>confirm(e.target.checked)}/>I verified that this application was not received.</label>
       <button className={s.btn} disabled={!checked||busy} onClick={unlock}>Clear submission hold</button>
     </>}
-    {target?<p>Destination · <a className={s.link} href={target.url} target="_blank" rel="noopener noreferrer">{new URL(target.url).hostname}</a></p>:
+    {personal?<div className={s.notice}>
+      <b>Check your previous attempt{route?' on Dice':''}</b>
+      <p>Continue personally only if you confirm the application was never received. If it was received, record it once in Submission.</p>
+      {route&&<p>{route.text}</p>}
+      {!dirty&&!busy&&docs&&listing&&<a className={s.link} href={listing} target="_blank" rel="noopener noreferrer">Open the saved {route?'Dice ':''}posting</a>}
+    </div>:locked?<p>Check for confirmation before continuing. Do not resend.</p>:target?<p>Destination · <a className={s.link} href={target.url} target="_blank" rel="noopener noreferrer">{new URL(target.url).hostname}</a></p>:
       (route||screen)&&!locked?<p>{row?.issue||route?.text}</p>:<p>Use the approved files to finish on the employer site.</p>}
     {screen&&!locked&&(!run||run.state!=='manual'||recoverable(job))&&<>
       {target&&<p>{row.issue}</p>}
       <SavedAnswers forms={forms} disabled={!!forms.reading||dirty||busy||sending}/>
       <Questions {...{readPosting,row,forms}} disabled={!!forms.reading||dirty||busy||sending} inspect={()=>forms.inspect?.([job])}/>
     </>}
-    {route&&!locked&&<FormAssist {...{job,route,check}} approved={!!docs} disabled={!!forms.reading||dirty||busy||sending}
+    {route&&!locked&&!personal&&<FormAssist {...{job,route,check}} approved={!!docs} disabled={!!forms.reading||dirty||busy||sending}
       running={!!forms.reading} inspect={forms.inspect&&run?.state!=='manual'?()=>forms.inspect([job]):null}/>}
     <label>Application email<input type="email" value={email} disabled={busy||locked} onChange={e=>change(e.target.value.trim())}/></label>
     {problem&&<p className={s.caution}>{problem}</p>}
@@ -90,7 +99,7 @@ export default function ApplyPanel({readPosting,job,profile,data,busy,dirty,appl
       {sending&&<p role="status">Waiting for the employer’s confirmation. Keep this window open.</p>}
     </div>}
     <div className={s.downloads}>
-      {!route&&!screen&&!target&&/^https?:\/\//i.test(job.url)&&<a className={s.link} target="_blank" rel="noopener noreferrer" href={job.url}>Open posting</a>}
+      {!personal&&!locked&&!route&&!screen&&!target&&/^https?:\/\//i.test(job.url)&&<a className={s.link} target="_blank" rel="noopener noreferrer" href={job.url}>Open posting</a>}
       <button className={s.link} disabled={busy} onClick={()=>move('Submission')}>Already applied? Mark as Applied</button>
     </div>
   </section>

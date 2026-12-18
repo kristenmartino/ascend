@@ -74,6 +74,16 @@ function identity(job) {
   const link=posting(job.url)
   const external=clean(job.externalId)
   const hard=[link && 'link:'+link, req && co && 'req:'+co+'|'+req,external && 'ext:'+(external.startsWith('ASC-OPP-')?'ascend':key(job.source))+'|'+external].filter(Boolean)
+  // Prior addresses identify an attempt even after its listing changes.
+  // They never select a new delivery target.
+  for (const version of [job,...(Array.isArray(job.versions)?job.versions:[])]) {
+    const dispatch=version?.dispatch
+    if (!dispatch?.url) continue
+    for (const value of [dispatch.url,version.url]) {
+      const address=posting(value)
+      if (address) hard.push('link:'+address)
+    }
+  }
   const pair=co+'|'+title
   if (!hard.length && job.importFingerprint) hard.push('file:'+job.importFingerprint)
   return {hard,pair}
@@ -125,6 +135,9 @@ export function saveJob(data,draft,actor,action='save',reportedResponses='',exte
     if(action!=='submit'||Date.now()-Date.parse(old.dispatch.at)<120000)throw Error('Check the application result on the Apply tab before editing or recording a submission.')
   }
   const job={...old,...draft,id:old?.id || newId(),versions:[...(old?.versions||[])]}
+  // Only the saved record can supply the active run and earlier versions.
+  if (old?.dispatch) job.dispatch=old.dispatch
+  else delete job.dispatch
   for (const k of ['company','title','reqId','url']) job[k]=clean(job[k])
   validateJob(job)
   if (action==='recordExternal'||!old || ['company','title','url','reqId'].some(k=>clean(old[k])!==job[k])) {
@@ -173,7 +186,15 @@ export function saveJob(data,draft,actor,action='save',reportedResponses='',exte
     job.appliedOn=''
     delete job.submittedAt
     delete job.submittedBy
-    if(changed&&job.dispatch)delete job.dispatch
+    if(changed&&job.dispatch){
+      if(job.dispatch.state==='manual'){
+        const i=job.versions.findIndex(v=>v.number===job.dispatch.version)
+        if(i<0||!job.dispatch.id||(job.versions[i].dispatch&&job.versions[i].dispatch.id!==job.dispatch.id))
+          throw Error('Check the previous manual attempt before editing.')
+        job.versions[i]={...job.versions[i],dispatch:{...job.dispatch}}
+      }
+      delete job.dispatch
+    }
     const fresh = () => ({...material(job),...(job.tailoring?{tailoring:job.tailoring}:{}),number:job.versions.length+1,at,by:actor})
     if (changed && (hasContent||last)) job.versions.push(fresh())
     if (action==='approve') {

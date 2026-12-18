@@ -1,3 +1,4 @@
+import {makeDestination,validRoutes} from './routing-fixture.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {saveJob,workspace,blankJob,weekCount,isSubmitted} from './workflow.mjs'
@@ -100,14 +101,67 @@ test('a changed reservation cannot be reconciled against another version',()=>{
   assert.throws(()=>finish(holding,{...run,id:'different'},{reason:'confirmed'}))
   assert.throws(()=>finish(data,run,{reason:'confirmed'}))
 })
-test('both verified public job IDs resolve to the same employer form, with no fallback for a different job',()=>{
-  const reqId='a98a9c57-ab79-4b95-951c-65653ba308eb'
-  const example={company:'Brooksource',title:'Power BI Developer',reqId,url:'https://www.dice.com/job-detail/'+reqId}
-  const target=destination(example)
-  assert.equal(target.provider,'brooksource')
-  assert.deepEqual(destination({...example,reqId:'a1Wcv000001EyYPEA0'}),target)
-  assert.equal(destination({...example,reqId:'unrelated'}),null)
-  assert.equal(destination({...example,url:example.url.replace('a98a9','a98b9'),reqId:'a1Wcv000001EyYPEA0'}),null)
+const sampleListing='00000000-0000-4000-8000-000000000047'
+const sampleRoute={key:'ex-req-0047',source:{provider:'dice',id:sampleListing},url:'https://careers.example.test/jobs/ex-req-0047/',
+  company:'Example Staffing',title:'Sample Analyst',provider:'example-ats',number:'EX-0047'}
+const listed={company:'Example Staffing',title:'Sample Analyst',reqId:'',url:'https://www.dice.com/job-detail/'+sampleListing}
+const canonical={...listed,url:sampleRoute.url,reqId:'ex-req-0047'}
+const expected={url:sampleRoute.url,provider:'example-ats',number:'EX-0047'}
+const leverUrl='https://jobs.lever.co/example/00000000-0000-4000-8000-0000000000aa'
+test('production routing has no crosswalk entries and ignores mappings carried on a job',()=>{
+  for(const j of [listed,canonical,{...listed,reqId:'ex-req-0047'},{...listed,routes:[sampleRoute],crosswalk:sampleRoute}])
+    assert.equal(destination(j),null)
+  assert.equal(makeDestination()(canonical),null)
+  assert.equal(makeDestination(undefined)(listed),null)
+})
+test('Lever and Greenhouse routing is unchanged',()=>{
+  for(const route of [destination,makeDestination([sampleRoute])]){
+    assert.deepEqual(route({...role}),{url:role.url,provider:'greenhouse'})
+    assert.deepEqual(route({...role,url:leverUrl}),{url:leverUrl+'/apply',provider:'lever'})
+    assert.deepEqual(route({...role,url:leverUrl+'/apply'}),{url:leverUrl+'/apply',provider:'lever'})
+    assert.equal(route({...role,url:'https://boards.greenhouse.io/example/jobs/123'}),null)
+    assert.equal(route({...role,url:'https://job-boards.greenhouse.io.unrelated.example/test/jobs/123'}),null)
+  }
+})
+test('a fictional crosswalk resolves only when listing, company, title and requisition agree',()=>{
+  const routed=makeDestination([sampleRoute])
+  for(const j of [listed,{...listed,reqId:'EX-REQ-0047'},{...listed,reqId:sampleListing},canonical,{...listed,company:' example staffing '}])
+    assert.deepEqual(routed(j),expected)
+  const wrong=[
+    {...listed,company:'Other Staffing'},                        // wrong company
+    {...listed,title:'Sample Analyst II'},                        // wrong title
+    {company:'Other Staffing',title:'Sample Analyst',url:'https://example.org/jobs/1'}, // title alone
+    {...listed,reqId:'ex-req-0048'},                              // wrong requisition
+    {...canonical,reqId:''},                                      // canonical page needs the requisition
+    {...canonical,reqId:sampleListing},
+    {...listed,url:listed.url.replace('047','048')},              // altered listing
+    {...canonical,url:sampleRoute.url+'?ref=1'},                  // altered destination
+    {...canonical,url:sampleRoute.url.replace('https:','http:')},
+    {...canonical,url:sampleRoute.url.replace('0047/','0048/')},
+    {...canonical,url:'https://careers.example.test.attacker.example/jobs/ex-req-0047/'}
+  ]
+  for(const j of wrong)assert.equal(routed(j),null,JSON.stringify(j))
+})
+test('missing or inconsistent configuration disables the crosswalk entirely',()=>{
+  const second={...sampleRoute,key:'ex-req-0048',source:{provider:'dice',id:'00000000-0000-4000-8000-000000000048'},url:'https://careers.example.test/jobs/ex-req-0048/'}
+  const bad=[undefined,null,{},'[]',[null],[{...sampleRoute,source:undefined}],
+    [sampleRoute,{...second,key:'ex-req-0047'}],                  // duplicate requisition
+    [sampleRoute,{...second,source:sampleRoute.source}],         // duplicate listing
+    [sampleRoute,{...second,url:sampleRoute.url}],               // duplicate destination
+    [{...sampleRoute,url:'http://careers.example.test/jobs/ex-req-0047/'}],
+    [{...sampleRoute,url:sampleRoute.url+'?ref=1'}],
+    [{...sampleRoute,url:'https://user@careers.example.test/jobs/ex-req-0047/'}],
+    [{...sampleRoute,url:'https://job-boards.greenhouse.io/example/jobs/123'}],
+    [{...sampleRoute,provider:'greenhouse'}],[{...sampleRoute,provider:'lever'}],
+    [{...sampleRoute,title:''}],[{...sampleRoute,company:' '}],[{...sampleRoute,number:''}],[{...sampleRoute,key:'../x'}],
+    Array.from({length:21},(_,i)=>({...sampleRoute,key:'k'+i}))]
+  for(const config of bad){
+    assert.equal(validRoutes(config),null)
+    assert.equal(makeDestination(config)(listed),null)
+    assert.deepEqual(makeDestination(config)({...role}),{url:role.url,provider:'greenhouse'})
+  }
+  assert.deepEqual(validRoutes([]),[])
+  assert.ok(Object.isFrozen(validRoutes([sampleRoute])[0]))
 })
 test('only a confirmed delivery freezes verified fields and answers with the version',async()=>{
   const {archiveRows,findSubmissions}=await import('./archive.mjs')
