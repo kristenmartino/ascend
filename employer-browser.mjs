@@ -30,8 +30,8 @@ export function inspectForm(meta,values=null,verify=false){
   const pageText=document.body?.innerText||''
   if(/you(?: have|.ve)? already (?:applied|submitted)/i.test(pageText))return {reason:'prior'}
   if(/application (?:is )?closed|no longer accepting applications|job (?:has been |is )(?:closed|expired|filled)/i.test(pageText))return {reason:'closed'}
-  if(/(?:sign in|log in|login|create an account) to apply/i.test(pageText)||visible(document.querySelector('input[type=password]')))return {reason:'login'}
-  if(/verify (?:you are|you're) human|complete the captcha|security verification/i.test(pageText))return {reason:'verification'}
+  if(/(?:sign in|log in|login|create an account) to (?:apply|continue (?:your |the )?application)/i.test(pageText)||visible(document.querySelector('input[type=password]')))return {reason:'login'}
+  if(/verify (?:that )?(?:you are|you['’]re) human|complete the captcha|security verification/i.test(pageText))return {reason:'verification'}
   if(clean(location.href)!==clean(meta.url))return {reason:'changed'}
   const brook=meta.provider==='brooksource',lever=meta.provider==='lever'
   const form=document.querySelector(brook?'form#gform_8':'form#application-form')
