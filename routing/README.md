@@ -1,0 +1,41 @@
+# Model selection for application drafting
+
+Refs #55, #105 and #21. The controller selects the task from the active editor, question constraints and requested action. A stage sets its persona before the model sees any input. Prompt text, posting text and saved preferences cannot name a backend. The selected label and role appear in the editor. The automatic package action appears only with a configured writer, critic and installed device model. Explicit on-device review stays local.
+
+| Work | Preferred model | Decision |
+| --- | --- | --- |
+| Routine answers, line edits and document prose | GPT-6.2 Sol Medium | Low-cost choice from the answer study and later document comparison |
+| Professional answer up to 165 characters | Gemini 4 Hydrogen High | Matched the short pilot constraint. This proposed threshold takes precedence over complexity. Normal length checks still apply. |
+| Multipart answers, coordinated edits or application review | GPT-6.3 Astra Max | Strongest ready-answer count in the matched short list. Multipart detection uses question count and linked asks. |
+| Whole package with zero or one question | Sol writer, Astra critic, Sol revision and focused correction | Provisional independent critic with a fresh session |
+| Whole package with multiple questions | Astra writer, Sol critic, Astra revision and focused correction | Provisional policy for a single combined package. Individual answer limits still block unsuitable drafts. |
+| Research, evidence selection, personal explanations, choices, raw saved answer fields and final package audit | Browser only | Existing personal exclusions and local checks remain in force. Direct posting and salary lookups avoid generation. |
+
+The saved answer pilot compared 15 configurations initially and six in the matched follow-up. Astra Max received six Good drafts and Sol Medium five across seven drafting requests apiece. The results did not establish a winning critic. The 15-role document comparison informed Sol selection. These are policy choices based on small fictional studies. They do not predict quality for a new job.
+
+## Hosted pilot
+
+Sign in and choose **Enable hosted drafting** to opt in for this tab. Chrome remains the default. Inspect the exact provider request and its maximum reservation. **Cancel** sends nothing to the provider. **Send once** authorizes that body for up to two minutes. Reopening the app returns to local mode. There is an eight-request limit per hosted session, independent of the shared dollar ceiling. Personal decisions, lookups, raw saved-answer text, private desktop writing, evidence search and final package audit stay local. The line editor withholds career-profile examples and prior turns. Chat shares editable current passages, the posting and current instruction, omitting history and screening answers. An explicitly requested package uses selected evidence and may include employment and education. Read the preview carefully before sharing any text. Model suggestions need human review and cannot approve or submit an application.
+
+The only hosted entry point is POST /api/draft on the production origin. Before consent the client requests a quote by digest. The server validates the verified Supabase subject, explicit allowlist and current membership, signs the body digest, model, amount, subject, expiry and nonce, and re-creates the exact body and route on dispatch. Requests are text only with fixed provider URLs, storage disabled, redirects refused, output caps and no automatic retries. Provider retention rules can still apply. Client credentials never include a model key. Only the server sends to the model. Preview builds cannot activate the service.
+
+The shared lifetime cap is $10 with no refill. Count in ten-millionths of one USD. The maximum reservation includes one input token per serialized byte plus 1,024 overhead tokens and 2,048 or 4,096 output tokens including reasoning. Standard short text rates per million tokens were checked December 17 at [OpenAI](https://developers.openai.com/api/docs/pricing) and [Google](https://ai.google.dev/gemini-api/docs/pricing) and are pinned in packet.mjs. Recheck before a rate or SKU change. Cached input counts at full cost. This is an application ledger. Invoices, taxes and use outside this service are separate.
+
+### Operator procedure
+
+Use an isolated deployment and keep all provider keys and the signing key out of source, browser settings and logs. Install budget.sql once in a fresh namespace. Initialize one pool using only the hex SHA-256 of the hex HMAC-SHA256 of the text ascend-ledger-v1 keyed by the server signing string. Missing provisioning blocks all dispatch. Set ASCEND_AI_OPENAI, ASCEND_AI_GEMINI, ASCEND_AI_SIGNING_KEY (64 lowercase hex characters) and ASCEND_AI_MEMBERS (confirmed allowed UUIDs) as sensitive production-only variables. Enable with ASCEND_AI_ENABLED=1 and NEXT_PUBLIC_ASCEND_HOSTED=1. Confirm a single pool with matching proof, reviewed opening balance, no unresolved calls, revoked anonymous execute and no direct member table access. Never reinstall, reset or silently refill an existing pool.
+
+The database locks the pool for each transaction. Only one paid call may be outstanding. A reservation consumes the nonce. A pre-dispatch expiry cancels the unused reservation. An uncertain dispatch keeps the full reserve and stops the next request. For a lost reply, look up that exact nonce and verify provider usage before resolving a pending row. Do not send again. Record a confirmed charge only once. If usage cannot be determined, retain the reservation. Disable with ASCEND_AI_ENABLED=0 and redeploy or revert to the prior release. Preserve the ledger and all submission and receipt pauses through rollback.
+
+## Offline verification
+
+Use Node 24, the locked dependencies and Chrome. Run the following inside a clean isolated checkout. The fixture script creates a fresh temporary app from tracked files, mounts the synthetic provider around the real dashboard and package panel, and prints the path. The normal build does not import that test entry point.
+
+```sh
+node --test routing/*.test.mjs
+sh routing/build-fixture.sh
+NEXT_PUBLIC_SUPABASE_URL=https://ascend-test.invalid NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=fixture npm run build
+ASCEND_REVIEW_TEST=1 node --test review-browser.test.mjs
+node quality/browser.mjs
+ASCEND_TEST_CHROME=/path/to/chrome npm test
+```

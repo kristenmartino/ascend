@@ -5,6 +5,7 @@ import {readFile} from 'node:fs/promises'
 import assert from 'node:assert/strict'
 assert.equal(submissionHold,true)
 for(const member of ['one','two'])assert.equal(submissionsPaused({member,automatedSubmissionsPaused:false}),true)
+const routing=process.env.ASCEND_TEST_ROUTING==='1'
 const browser=await launchBrowser()
 try{
   for(const width of [1200,860,390]){
@@ -77,8 +78,15 @@ try{
       assert.doesNotMatch(text,/Draft, critique and revise on device|On-device revision/)
       assert.deepEqual(await page.evaluate(()=>window.trialPrompts),[])
     }else{
-      await click('Draft, critique and revise on device')
-      await page.waitForFunction(()=>document.body.innerText.includes('On-device revision'))
+      await click(routing?'Review with automatic model selection':'Draft, critique and revise on device')
+      await page.waitForFunction(title=>document.body.innerText.includes(title),{},routing?'Routed revision':'On-device revision')
+      if(routing){
+        const trace=await page.evaluate(()=>window.routingTrace)
+        const sol=['openai','gpt-6.2-sol','medium']
+        const critic=['openai','gpt-6.3-astra','max']
+        assert.deepEqual(trace,width<500?[sol,critic,sol,sol]:[sol,critic,sol])
+        console.log(width,'writer, critic, revision, optional correction',trace,'then local audit')
+      }
       assert.match(await page.$eval(preview,e=>e.textContent),/I used SQL to investigate discrepancies/)
       const requests=await page.evaluate(()=>window.trialPrompts)
       assert.equal(requests.length,width<500?5:4)

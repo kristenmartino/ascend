@@ -1,3 +1,5 @@
+import {useModels} from './routing/ModelContext'
+import {reviewTask,selectModel} from './routing/models.mjs'
 import {guidance,sections} from './resume-sections.mjs'
 import {useEffect,useMemo,useRef,useState} from 'react'
 import {lookupKind,directReply,resolvePosting,payPassages,askReview,passages,reviewInput,reviewMode,revise} from './review-ai.mjs'
@@ -31,6 +33,7 @@ export default function ReviewAI(props:any){
   </div>
 }
 function Conversation({readPosting,job,profile,field,q,label,value,part,mode,onUse,disabled,stage}:any){
+  const models=useModels()
   const [turns,setTurns]=useState<Turn[]>([])
   const [question,write]=useState('')
   const [draft,edit]=useState('')
@@ -40,19 +43,20 @@ function Conversation({readPosting,job,profile,field,q,label,value,part,mode,onU
   const [used,setUsed]=useState(false)
   const pending=useRef<AbortController|null>(null)
   const prompt=useRef<HTMLTextAreaElement>(null)
-  useEffect(()=>{
-    let active=true
-    const model=(window as any).LanguageModel
-    Promise.resolve().then(()=>model?.availability(languageOptions)).then(v=>{
-      if(active)setStatus(v||'unavailable')
-    }).catch(()=>{if(active)setStatus('unavailable')})
-    return ()=>{active=false;pending.current?.abort()}
-  },[])
   const [resolved,setResolved]=useState<any>(null)
   const role=resolved?.original===job?resolved.role:job
   const base=useMemo(()=>reviewInput({job:role,profile,q,label,part,text:part.text,request:'',turns}),[role,profile,q,label,part,turns])
   const input={...base,request:question}
   const lookup=lookupKind(input)
+  const {route:routing,client}=selectModel(models,reviewTask(input,field))
+  const backend=routing.provider
+  useEffect(()=>{
+    let active=true
+    Promise.resolve().then(()=>backend==='browser'?client?.availability(languageOptions):'available').then(v=>{
+      if(active)setStatus(v||'unavailable')
+    }).catch(()=>{if(active)setStatus('unavailable')})
+    return ()=>{active=false;pending.current?.abort()}
+  },[models,backend])
   const payQuestion=/salary|compensation|\bpay\b/i.test(q?.label||'')
   const last=turns.at(-1)
   const changed=last&&last.original!==value
@@ -76,7 +80,7 @@ function Conversation({readPosting,job,profile,field,q,label,value,part,mode,onU
       if(ctrl.signal.aborted)return
       setResolved({original:job,role:found})
       const full=reviewInput({job:found,profile,q,label,part,text:part.text,request,turns})
-      const result=direct?directReply(direct,found):await askReview((window as any).LanguageModel,full,ctrl.signal,update)
+      const result=direct?directReply(direct,found):await askReview(models,full,ctrl.signal,update,field)
       if(ctrl.signal.aborted)return
       if(!direct)setStatus('available')
       setTurns(old=>[...old,{...result,source:full.source,request:request.trim(),original:value}].slice(-6))
@@ -91,7 +95,7 @@ function Conversation({readPosting,job,profile,field,q,label,value,part,mode,onU
   }
   return <>
     <div className={c.bar}><b>{field?label:explain?'Understand this question':'Review this answer'}</b>
-      <small>{status==='checking'?'Checking AI…':available?'On-device AI · Chat stays in this tab':'On-device AI unavailable'}</small>
+      <small>{status==='checking'?'Checking AI…':available?lookup?'Posting lookup · No model':routing.label+' · '+routing.persona:'On-device AI unavailable'}</small>
     </div>
     {part.section&&<small>{guidance(part.section)}</small>}
     {status==='unavailable'&&<p>Open Ascend in a browser with built-in AI, such as a supported desktop version of Chrome. You can still edit and save your answers here.</p>}

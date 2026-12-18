@@ -8,6 +8,7 @@ import {submissionHold} from './submission-pause.mjs'
 import {workspace,blankJob,saveJob,today} from './workflow.mjs'
 
 test('review, edit, save, reopen, and stage an AI revision without applying',{skip:process.env.ASCEND_REVIEW_TEST!=='1'},async()=>{
+  const routed=process.env.ASCEND_TEST_ROUTING==='1'
   const origin='https://ascend-test.invalid'
   const actor='alex@example.org'
   const role={...blankJob(),company:'Northwind',title:'Analyst',url:'https://job-boards.greenhouse.io/example/jobs/12345',
@@ -42,7 +43,7 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
         return json([snapshot])
       }
       if(path==='/api/check-form')return json({screen:true,digest:'a'.repeat(64),at:Date.now(),questions:[
-        {key:'project',label:'Describe a Power BI project',kind:'textarea',choices:[],limit:200}]})
+        {key:'project',label:'Describe a Power BI project',kind:'textarea',choices:[],limit:routed?165:200}]})
       if(path==='/api/apply')errors.push('Unexpected attempt to submit')
       if(path==='/api/study')return json({})
       return json([])
@@ -60,6 +61,15 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
         }})
       }})
     })
+    const routes=async (...expected)=>{
+      if(!routed)return
+      const actual=await p.evaluate(()=>window.routingTrace)
+      assert.deepEqual(actual,expected)
+      console.log('Intercepted dispatch',actual)
+    }
+    const sol=['openai','gpt-6.2-sol','medium']
+    const astra=['openai','gpt-6.3-astra','max']
+    const strict=['google','gemini-4-hydrogen','high']
     const click=async name=>{
       const el=await p.waitForFunction(prefix=>[...document.querySelectorAll('button,summary')].find(e=>
         e.getClientRects().length&&!e.disabled&&e.textContent.trim().startsWith(prefix)),{},name)
@@ -95,7 +105,7 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
       await button.evaluate(b=>b.click())
     }
     await click('Chat about this application')
-    await p.type('article textarea[aria-label="Application message"]','Revise my résumé')
+    await p.type('article textarea[aria-label="Application message"]',routed?'Revise both documents':'Revise my résumé')
     await click('Ask about application')
     await p.waitForFunction(()=>document.querySelector('article')?.innerText.includes('Suggested changes (1)'))
     const correctChat=async scope=>{
@@ -114,6 +124,7 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
       await p.type(after,'• Created weekly sales reports.')
       assert.equal(await p.$eval(panel,e=>e.innerText.includes('without first-person pronouns')),false)
     }
+    await routes(astra)
     await correctChat('article')
     await click('Review Application')
     await p.waitForFunction(()=>document.querySelector('dialog[open]')?.innerText.includes('Already applied? Mark as Applied'))
@@ -140,6 +151,7 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
       await p.setViewport({width,height:880})
       assert.equal(await p.evaluate(()=>document.body.scrollWidth),width)
     }
+    await routes(astra,strict,strict)
     await click('Use answer')
     assert.equal(await value(answer),'I reconciled sales for stores.')
     await click('Save all answers')
@@ -203,6 +215,7 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
     assert.match(await value('dialog textarea[aria-label="Résumé"]'),/Created weekly sales reports/)
     await p.waitForFunction(()=>document.querySelector('dialog')?.innerText.includes('Application context changed'))
     assert.equal(snapshot.data.jobs[0].resume,role.resume)
+    await routes(sol,sol)
     assert.equal(snapshot.revision,5)
     assert.deepEqual(errors,[])
   }finally{await browser.close()}

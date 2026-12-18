@@ -1517,3 +1517,31 @@ test('#46 preserve employer attribution without commas or a connected profile',(
     assert.deepEqual({role,rows},snapshot)
   }
 })
+
+test('both editors preserve event order, duties and interpretation mode in saved device edits',()=>{
+  for(const [field,before,good,bad,reason] of [
+    ['coverLetter','I operated the equipment after the rental technician installed it.',
+      ['The rental technician installed the equipment before I operated it.',
+       'After the rental technician installed the equipment, I operated it.'],
+      ['Before the rental technician installed the equipment, I operated it.',
+       'I operated the equipment before the rental technician installed it.'],/event order/],
+    ['coverLetter','I assisted with binding 3 journals in a workshop exercise.',
+      ['In a workshop exercise, I assisted with binding 3 journals.'],
+      ['Participated in a workshop exercise, assisting with binding 3 journals while supporting the team in accurate task documentation.'],/task documentation/],
+    ['resume','• Provided simultaneous interpretation for clients at an international conference.',
+      ['• Interpreted for clients during an international conference using simultaneous interpretation.'],
+      ['• Interpreted for international conference clients.'],/simultaneous interpretation/]
+  ]){
+    const role={...job,description:'Work with the team and document tasks accurately.',
+      [field]:field==='resume'?job.resume+'\n'+before:before}
+    const rows=documents(role),part=rows.find(r=>r.text===before&&r.editable)
+    assert.ok(part)
+    const line=after=>revise(role[field],part,after,null,role)
+    const chat=after=>stageChanges(role,rows,[{id:part.id,after}])[field]
+    for(const edit of [line,chat]){
+      for(const after of good)assert.equal(edit(after),role[field].replace(before,after))
+      for(const after of bad)assert.throws(()=>edit(after),reason)
+      assert.ok(role[field].endsWith(before))
+    }
+  }
+})

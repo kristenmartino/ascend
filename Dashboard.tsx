@@ -1,3 +1,4 @@
+import Hosted from './routing/Hosted'
 import {QuestionAccess,type QuestionAction} from './QuestionAccess'
 import {privateReview} from './private-review.mjs'
 import {records,localRecords} from './career-store.mjs'
@@ -292,6 +293,14 @@ export default function Home() {
     if(isLocal()) location.reload()
   }
 
+  const workspaceView=snapshot?<QuestionAccess.Provider value={snapshot.preview?null:questions}><Workspace key={refreshId} data={snapshot.data} actor={snapshot.actor} preview={snapshot.preview}
+      privatePanel={!snapshot.preview&&reviewOwner&&session.current?.user.id===reviewOwner?
+        <SignedMaterials key={reviewOwner} access={materialsAccess} issue={importIssue}/>:null}
+      careerAccess={careerAccess} studyLinks={studyLinks} planHistory={planHistory} owner={session.current?.user.id||"preview"}
+      planAccess={process.env.NEXT_PUBLIC_ASCEND_PLANNER==='0'?undefined:planAccess}
+      checkForm={snapshot.preview?undefined:checkForm}
+      applySelected={snapshot.preview?undefined:applySelected}
+      applyNow={snapshot.preview?undefined:applyNow} readPosting={snapshot.preview?undefined:readPosting} busy={busy} error={error} save={sync} refresh={()=>sync()} lock={lock}/></QuestionAccess.Provider>:null
   return <>
     <Head>
       <title>Ascend · Applications, answer drafts and day planner</title>
@@ -301,14 +310,8 @@ export default function Home() {
       <meta name="viewport" content="width=device-width, initial-scale=1"/>
     </Head>
     <style jsx global>{`body{margin:0}`}</style>
-    {snapshot ? <QuestionAccess.Provider value={snapshot.preview?null:questions}><Workspace key={refreshId} data={snapshot.data} actor={snapshot.actor} preview={snapshot.preview}
-      privatePanel={!snapshot.preview&&reviewOwner&&session.current?.user.id===reviewOwner?
-        <SignedMaterials key={reviewOwner} access={materialsAccess} issue={importIssue}/>:null}
-      careerAccess={careerAccess} studyLinks={studyLinks} planHistory={planHistory} owner={session.current?.user.id||"preview"}
-      planAccess={process.env.NEXT_PUBLIC_ASCEND_PLANNER==='0'?undefined:planAccess}
-      checkForm={snapshot.preview?undefined:checkForm}
-      applySelected={snapshot.preview?undefined:applySelected}
-      applyNow={snapshot.preview?undefined:applyNow} readPosting={snapshot.preview?undefined:readPosting} busy={busy} error={error} save={sync} refresh={()=>sync()} lock={lock}/></QuestionAccess.Provider>
+    {snapshot ? !snapshot.preview&&process.env.NEXT_PUBLIC_ASCEND_HOSTED==='1'?
+      <Hosted key={refreshId} session={activeSession} actor={session.current!.user.id}>{workspaceView}</Hosted>:workspaceView
       : <SignIn login={login} busy={busy} error={error} configured={configured}/>}
   </>
 }
