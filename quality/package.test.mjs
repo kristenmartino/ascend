@@ -377,3 +377,23 @@ test('role checks honor rendered title spacing and employer labels even without 
   reject(bullet)
   reject(current.name+'\n'+bullet)
 })
+
+test('restore only a selected intervening role with a unique approved bullet',async()=>{
+  const {interveningExample}=await import('./resume.mjs')
+  const evidence=sampleProfile.items.slice(0,3).map(e=>({...e,employer:sampleProfile.jobs.find(j=>j.id===e.job).name}))
+  const middle={id:'bridge',name:'Example Credit',title:'Analyst',start:'2021-05',end:'2022-08'}
+  const item={id:'bridge-report',job:'bridge',employer:middle.name,text:'Wrote monthly reports for operations.'}
+  const jobs=[sampleProfile.jobs[0],middle,{...sampleProfile.jobs[1],end:'2020-12'}]
+  const ctx={evidence:[...evidence,item],profile:{jobs,items:[...evidence,item]},plan:{selected:[...evidence,item]}}
+  const ids=['report','launch']
+  assert.equal(interveningExample(ctx,ids)?.id,item.id)
+  assert.equal(interveningExample(ctx,['report']),undefined)
+  assert.equal(interveningExample(ctx,[...ids,item.id]),undefined)
+  assert.equal(interveningExample({...ctx,plan:{selected:evidence}},ids),undefined)
+  assert.equal(interveningExample({...ctx,evidence},ids),undefined)
+  for(const change of [{start:'2019-01'},{end:'2024-01'},{start:'2023-01'},{end:null},{start:''},{title:''}]){
+    const copy=structuredClone(ctx)
+    Object.assign(copy.profile.jobs[1],change)
+    assert.equal(interveningExample(copy,ids),undefined)
+  }
+})

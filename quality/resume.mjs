@@ -1,3 +1,4 @@
+import {evidenceGroup} from '../tailor.mjs'
 import {leadFamily} from './lead.mjs'
 
 const datePart=value=>!value?'Present':/^\d{4}-\d{2}$/.test(value)?value.slice(5)+'/'+value.slice(0,4):value
@@ -14,6 +15,33 @@ function skillLines({plan,role},selected){
   const labels=group=>[...new Set(skills.filter(s=>portfolio(s)===group).map(s=>s.label))].join('  •  ')
   const projects=labels(true)
   return [labels(false),projects&&'Portfolio projects — '+projects].filter(Boolean)
+}
+
+// Add at most one previously selected example between two dated roles.
+// No inferred dates, unselected history, duplicate accomplishments or
+// replacement of the writer's lead. The caller checks the full résumé again.
+export function interveningExample({evidence,profile,plan},ids){
+  if(ids.length>=plan.selected.length)return
+  const jobs=new Set(evidence.filter(e=>ids.includes(e.id)).map(e=>e.job))
+  const groups=new Set(ids.map(evidenceGroup))
+  const month=s=>typeof s==='string'&&/^\d{4}-(?:0[1-9]|1[0-2])$/.test(s)
+  const dated=profile.jobs.filter(j=>jobs.has(j.id)&&month(j.start)&&
+    (j.end===null||month(j.end)&&j.start<=j.end))
+  if(dated.length<2)return
+  const candidates=[]
+  for(const job of profile.jobs){
+    if(jobs.has(job.id)||!job.title||!month(job.start)||!month(job.end)||job.start>job.end)continue
+    if(!dated.some(j=>j.end&&j.end<job.start)||!dated.some(j=>job.end<j.start)||
+       dated.some(j=>j.start<=job.end&&(!j.end||j.end>=job.start)))continue
+    const examples=plan.selected.filter(e=>e.job===job.id)
+    if(examples.length!==1)continue
+    const [selected]=examples
+    const item=evidence.find(e=>e.job===job.id&&e.employer===job.name&&e.id===selected.id&&e.text===selected.text)
+    if(!item||groups.has(evidenceGroup(item.id))||/[\r\n\u2028\u2029]/.test(item.text))continue
+    if(!profile.items.some(e=>e.id===item.id&&e.job===item.job&&e.text===item.text))continue
+    if(evidence.filter(e=>e.text===item.text).length===1)candidates.push(item)
+  }
+  if(candidates.length===1)return candidates[0]
 }
 
 // Rebuild from reviewed IDs only. Preserve the profile timeline and use the

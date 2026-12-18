@@ -54,6 +54,11 @@ export function sameDatedAction(source,claim){
 export function implementationConflict(e,claim){
   const build=/\b(?:built|developed|implemented|created|constructed|deployed|programmed|coded|building|developing|implementing|creating)\b/
   if(!build.test(claim))return false
+  // If the record explicitly separates the specification from delivery,
+  // swapping in a different deliverable cannot establish who built it.
+  // Exact approved statements remain subject to the caller's source check.
+  if(/\bspecified by (?:her|him|them), built by others\b/i.test(e.others||'')&&
+     /\bbuilt (?:the )?(?:[a-z]+ ){0,3}(?:reports?|dashboards?|models?|etl|pipelines?)\b/.test(claim))return true
   const restrictions=[e.others,...(e.limits||[])].filter(s=>typeof s==='string')
     .flatMap(s=>s.toLowerCase().split(/[.;]/))
     .filter(s=>/\b(?:never|did not|didn't|no credit for|built by others|implemented by others|other (?:engineers|members|teams)|engineers built|developers built)\b/.test(s))

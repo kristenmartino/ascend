@@ -83,11 +83,59 @@ export function letterProof(ctx,id,text,answers){
   const outcome=/\b(?:gave|enabled|allowed|allowing|prevented|resolved|restored)\b/i
   // Only omit a standalone technical method or project introduction.
   // Unknown scope, location, partner and timing phrases stay in place.
-  const method=/^I (?:defined (?:cross-system )?data mappings, )?wrote SQL(?: to (?:map|check|compare) (?:accounts|records)|, and specified (?:Power BI )?reporting)?\.$/
+  const method=/^I (?:defined (?:cross-system )?data mappings, )?wrote SQL(?: to (?:map|check|compare) (?:accounts|records)|,? and specified (?:Power BI )?reporting)?\.$/
   if(outcome.test(work)&&method.test(detail))excerpt=work
   const transition=/^I (?:led|managed|coordinated) a project to (?:move|transition) (?:customer )?accounts to (?:approved )?payment providers(?:, coordinating with (?:sales|account|representatives|leadership|operations|and|[ /,])+ on (?:requirements|transition plans|requirements and transition plans))?\.$/i
   if(transition.test(work)&&/^I managed .*exceptions for /i.test(detail)&&outcome.test(detail)&&
     !/\b(?:it|the project|this|these|those|their|that work|the same|also)\b/i.test(detail))excerpt=detail
   const candidate=excerpt&&prefix+excerpt
   return candidate&&!checkPassage(ctx,candidate,[id]).issues.length?candidate:text
+}
+
+// The provider may append the internal division of labor to an otherwise
+// complete answer. Accept no approximation of that note. In particular,
+// changing who built even one artifact must leave the original flag intact.
+function matchesCreditNote(source,tail){
+  if(typeof source.others!=='string'||source.others.length>300||
+    source.limits?.some(s=>/\b(?:must|include|disclose|credit|attribute|mention|required|always|state|explain)\b/i.test(s)))return false
+  const credit=/^([A-Z][A-Za-z -]+) built (?:the )?([A-Za-z -]+); ([a-z -]+) specified by (?:her|him|them), built by others\.$/.exec(source.others)
+  if(!credit||/\b(?:I|we|my|our|me|us)\b/i.test(credit[1]))return false
+  const [,who,work,deliverables]=credit
+  return tail===who+' built the '+work+'. Others built the '+deliverables+' I specified.'
+}
+
+// Coordinate only a complete, already checked example shared verbatim by
+// a letter and a single project answer. Never cut down a mixed paragraph,
+// an explicit request for team credit, or a source with a scoped method.
+export function coordinateProof(ctx,draft,request,review){
+  if(review.flags.length!==review.repairs.length||!draft.notes?.letterIds?.length)return
+  const paragraphs=draft.coverLetter.split('\n\n')
+  for(const [i,question] of ctx.strategy.questions.entries()){
+    const part='answer '+(i+1)
+    if(review.repairs.some(r=>r.part!==part))continue
+    if(!/^Describe a project (?:where|in which) you used SQL (?:for|to) [a-z ,.-]+[.?]$/i.test(question.label)||
+      /\b(?:who|other|team|ownership|role|contribut\w*|collaborat\w*|responsib\w*|implement\w*|build\w*|built|else|and (?:how|describe|explain|what|why|which))\b/i.test(question.label))continue
+    const ids=draft.notes.answerIds[i]
+    if(ids.length!==1||!draft.notes.letterIds.includes(ids[0]))continue
+    const e=request.evidence.find(s=>s.id===ids[0])
+    const full=e?.firstPerson
+    if(!full||full.length>900||e.contribution!=='personal'||paragraphs.filter(p=>p===full).length!==1)continue
+    const answer=draft.answers[i]
+    if(!answer.startsWith(full))continue
+    const tail=answer.slice(full.length)
+    if(tail&&(!/^\s/.test(tail)||!matchesCreditNote(e,tail.trim())))continue
+    const proof=letterProof(ctx,e.id,full,[{id:e.id,text:full}])
+    if(proof===full||!full.startsWith(proof+' I '))continue
+    const project=/^I managed (a (?:[A-Z]+-sponsored )?project) that gave ([A-Z][A-Za-z ,&-]+) (a (?:consistent|shared) view of [a-z ,&-]+)\.$/.exec(proof)
+    if(!project||/\b(?:only|excluding|except|rather|before|after|during|under|limited|pending|subject|assuming|until|if|when|might|could|may|proposed|intended|potential)\b/i.test(proof))continue
+    const [,scope,audience,result]=project
+    const method=full.slice(proof.length+1)
+    if(!/\bwrote SQL\b/.test(method)||tail&&!/\bspecified (?:Power BI )?reporting\./.test(method))continue
+    const revised='On '+scope+' I managed, '+method+' The result was '+result+' for '+audience+'.'
+    if(revised.length>question.limit||checkPassage(ctx,revised,ids).issues.length)continue
+    paragraphs[paragraphs.indexOf(full)]=proof
+    draft.coverLetter=paragraphs.join('\n\n')
+    draft.answers[i]=revised
+    return {part,omittedAttribution:!!tail}
+  }
 }
