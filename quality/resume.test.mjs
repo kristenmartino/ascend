@@ -88,3 +88,23 @@ test('BI analyst heading avoids a different title and requires selected revenue 
   ctx.role.title='BI Developer'
   assert.equal(heading(['report']),'BI DEVELOPER')
 })
+
+test('a checked job priority leads a simulation without adding sources or overriding a choice',()=>{
+  const profile=structuredClone(sampleProfile)
+  profile.jobs.unshift({id:'EMP-INDEPENDENT',name:'Independent projects',title:'Portfolio',start:'2025-05'})
+  const demo=profile.items.find(i=>i.id==='accuracy')
+  demo.job='EMP-INDEPENDENT'
+  demo.text='Simulation with synthetic data: '+demo.text
+  const ctx=prepare({profile,job})
+  ctx.strategy.priorities=[{ids:['launch']},{ids:['report']}]
+  const ids=Object.freeze(['accuracy','report','launch','mapping'])
+  const text=verifiedResume(ctx,ids)
+  assert.deepEqual(bullets(text),[source('launch'),source('mapping'),demo.text,source('report')])
+  assert.equal(text.split(demo.text).length,2)
+  assert.match(text,/Example Logistics[\s\S]+ADDITIONAL EXPERIENCE[\s\S]+Independent projects/)
+  assert.ok(verifiedResume(ctx,['accuracy','mapping']).includes('Independent project — '+demo.text))
+  ctx.strategy.preferredId='accuracy'
+  assert.ok(verifiedResume(ctx,ids).includes('Independent project — '+demo.text))
+  ctx.strategy.preferredId='report'
+  assert.equal(bullets(verifiedResume(ctx,ids))[0],source('report'))
+})
