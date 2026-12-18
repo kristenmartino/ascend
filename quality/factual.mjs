@@ -123,6 +123,15 @@ function conflicts(e,line){
   if(/\b(?:sample|subset)\b/.test(prior)&&/\ball (?!of the sample)\w+/.test(asserted)&&!prior.includes(asserted.match(/\ball \w+/)[0]))return true
   return false
 }
+// "Would" can also describe a past habit. Admit only a complete proposed
+// data check, leaving extra clauses, time markers and prior work for review.
+function proposedDataCheck(line,claim){
+  const parts=claim.split(' before ')
+  if(parts.length!==2||!proposedOnly(line))return false
+  const check=/^i(?: would|'d) (?:check|compare|confirm|reconcile|review|validate|verify) (?:(?:the|each|every) )?(?:(?:source|invoice|sales|customer|data|booking) )?(?:records?|inputs?|fields?|counts?|totals?|figures?|data|ownership)$/
+  const step=/^(?:building|developing|creating|implementing) (?:a |an |the )?(?:dashboards?|models?|etl|pipelines?)$/
+  return check.test(parts[0])&&step.test(parts[1])
+}
 function exactOther(e,line){
   if(/\b(?:I|we|my|our)\b/i.test(line))return false
   return [e.others,...(e.limits||[])].some(s=>typeof s==='string'&&normalize(s)===line)
@@ -190,7 +199,7 @@ export function checkPassage(ctx,text,ids){
     const claim=tokens(line)
     // Additional citations cannot turn someone else's work into a personal
     // achievement. A separate, exact approved sentence can support itself.
-    if(sources.some(e=>implementationConflict(e,claim))&&!sources.some(e=>
+    if(sources.some(e=>implementationConflict(e,claim))&&!proposedDataCheck(line,claim)&&!sources.some(e=>
       (tokens(e.text)===claim||firstPerson(normalize(e.text))===line||exactOther(e,line))&&
       sourceCheck(e,line,mentioned))){
       issues.push(index+1)
