@@ -38,7 +38,7 @@ export function reuseAnswers(report,bank,job=null){
   let added=0
   out.questions.forEach((q,i)=>{
     const k=reusableKey(q,job)
-    if(k&&!out.answers[i]&&accepts(q,bank[k])){out.answers[i]=bank[k];added++}
+    if(k&&!report.edited?.[i]&&!out.answers[i]&&accepts(q,bank[k])){out.answers[i]=bank[k];added++}
   })
   return {report:out,added}
 }

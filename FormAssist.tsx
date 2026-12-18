@@ -1,6 +1,6 @@
 import {draftAnswers} from './answer-drafts.mjs'
 import {reusableKey,reuseAnswers,screenTime} from './screening.mjs'
-import {answerIndex,restoreAnswers,withAnswers} from './answer-memory.mjs'
+import {answerIndex,restoreAnswers,withAnswers,sessionPreference,recheckValues,sponsorConflict} from './answer-memory.mjs'
 import {useState,useRef,useEffect,useMemo} from 'react'
 import {planForm,fieldNames,handoff,validCheck,assistedFillTask} from './assist.mjs'
 import s from './Workspace.module.css'
@@ -43,27 +43,50 @@ export function FormAssist({job,route,check,inspect,disabled,running,eligible=fa
 }
 export function useFormChecks(data,checkForm,profile:any=null,save=null){
   const saved=useMemo(()=>answerIndex(data),[data.answerBook])
+  const [reviewed,setReviewed]=useState(new Map<string,string>())
+  const ambiguous=(data.answerBook?.length||0)!==saved.size
+  const approvedBook=useMemo(()=>{
+    const result=new Map()
+    if(!ambiguous)for(const [id,entry] of saved as Map<string,any>){
+      if(reviewed.get(id)===JSON.stringify(entry)&&sessionPreference(entry)&&
+        !(id.startsWith('common:sponsor')&&sponsorConflict(saved)))result.set(id,entry)
+    }
+    return result
+  },[saved,reviewed,ambiguous])
+  function enable(entries){
+    setReviewed(old=>{
+      const next=new Map(old)
+      for(const entry of entries)if(sessionPreference(entry))next.set(entry.id,JSON.stringify(entry))
+      return next
+    })
+  }
   useEffect(()=>{
-    if(!saved.size)return
+    if(!approvedBook.size)return
     setReports(previous=>{
       const next={...previous}
       for(const job of data.jobs){
         const id=key(job)
-        if(next[id]?.screen)next[id]=restoreAnswers(job,next[id],saved)
+        if(next[id]?.screen)next[id]=restoreAnswers(job,next[id],approvedBook)
       }
       return next
     })
-  },[saved])
+  },[approvedBook])
   async function persist(plan){
-    if(!save||!plan.changes.size)return false
+    if(ambiguous||!save||!plan.changes.size)return false
     const ok=await save(withAnswers(data,plan))
-    if(ok&&!plan.manual)rememberInTab({})
+    if(ok&&!plan.manual){
+      rememberInTab({})
+      enable(plan.changes.values())
+    }
     return ok
   }
   async function forget(id){
-    if(!save||!saved.has(id))return false
+    if(ambiguous||!save||!saved.has(id))return false
     const ok=await save({...data,answerBook:data.answerBook.filter(item=>item.id!==id)})
-    if(ok&&!id.startsWith('draft:'))rememberInTab({})
+    if(ok){
+      setReviewed(old=>{const next=new Map(old);next.delete(id);return next})
+      if(!id.startsWith('draft:'))rememberInTab({})
+    }
     return ok
   }
   const [bank,rememberInTab]=useState<any>({})
@@ -105,11 +128,9 @@ export function useFormChecks(data,checkForm,profile:any=null,save=null){
           const info=onlyDrafts?report(job):await checkForm(job.id,job.versions.at(-1).number,signal)
           if(info?.screen){
             const previous=reports[key(job)]?.screen?reports[key(job)]:recent.current.get(scope(job))
-            const same=previous?.digest===info.digest
-            value={...info,confirmed:false,answers:same?previous.answers:info.questions.map(()=>''),
-              origins:same?previous.origins:{},edited:same?previous.edited:{},restored:same?previous.restored:{}}
+            value=recheckValues(previous,info)
             if(!info.liveTitle&&!info.reason){
-              value=restoreAnswers(job,value,saved)
+              value=restoreAnswers(job,value,approvedBook)
               value=await draftAnswers(job,value,source,(window as any).LanguageModel,signal).catch(()=>value)
             }
           }else if(onlyDrafts)continue
@@ -138,5 +159,5 @@ export function useFormChecks(data,checkForm,profile:any=null,save=null){
       update(job,{...next,origins,confirmed:false})
     }
   }
-  return {report,reading,profile,saved,persist,forget,inspect:checkForm?inspect:null,cancel:()=>active.current?.abort(),bank,remember,update,reuse}
+  return {report,reading,profile,saved,ambiguous,approvedBook,enable,persist,forget,inspect:checkForm?inspect:null,cancel:()=>active.current?.abort(),bank,remember,update,reuse}
 }
