@@ -11,6 +11,7 @@ import Workspace from './Workspace'
 import SignIn from './SignIn'
 import SignedMaterials from './SignedMaterials'
 import {matchesRecipient} from './signed-materials.mjs'
+import {comparePublicForm} from './public-comparison.mjs'
 import {privateMaterials} from './signed-materials-store.mjs'
 
 const base = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, '')
@@ -118,6 +119,21 @@ export default function Home() {
     const auth=await activeSession()
     const active=()=>generation.current===start&&session.current===auth&&auth.user.id===reviewOwner
     if(!snapshot||snapshot.preview||!active())throw Error('Reopen your account.')
+    if(action==='comparePublicForm'){
+      const checkedAt=await comparePublicForm(change,
+        ()=>privateMaterials({base,key},auth,active,'read',undefined),
+        async url=>{
+          if(!active())throw Error('Review changed')
+          const res=await fetch('/api/posting',{method:'POST',cache:'no-store',redirect:'error',
+            credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(15000),
+            headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token},
+            body:JSON.stringify({kind:'blank-form',url})})
+          if(!res.ok||!active())throw Error('Form unavailable')
+          return res.json()
+        })
+      if(!active())throw Error('Review changed')
+      return {checkedAt}
+    }
     const saved=await privateMaterials({base,key},auth,active,action,change)
     if(!active())throw Error('Reopen your account.')
     if(saved)setImportIssue(false)
