@@ -38,6 +38,12 @@ export function journal(base,apiKey,token,request=fetch,timeout=()=>4000,member=
   let pending,clock,expires
   function delivery(member_id){
     if(!apiKey||!token||apiKey===token||!member_id||member_id!==member())fail()
+    if(typeof token==='object'){
+      if(!uuid(member_id)||!['delivery','recovery'].includes(token.mode)||
+         !Number.isSafeInteger(token.expires)||token.expires<=Date.now()||typeof token.call!=='function')fail()
+      expires=token.expires
+      return token.mode==='delivery'
+    }
     // Gateway authenticates the signature. Fail closed on role confusion before transmission.
     let claims
     if(typeof token!=='string'||!/^[-A-Za-z0-9_]+\.[-A-Za-z0-9_]+\.[-A-Za-z0-9_]+$/.test(token))fail()
@@ -52,6 +58,7 @@ export function journal(base,apiKey,token,request=fetch,timeout=()=>4000,member=
   async function call(operation,body){
     delivery(body.member_id)
     try{
+      if(typeof token==='object')return await token.call(operation,body,timeout())
       const response=await request(base+'/rest/v1/rpc/'+operation,{
         method:'POST',cache:'no-store',redirect:'error',
         headers:{apikey:apiKey,Authorization:'Bearer '+token,'Content-Type':'application/json'},

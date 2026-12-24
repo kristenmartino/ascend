@@ -1,0 +1,67 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {connection} from './journal-connection.mjs'
+import {journal} from './attempt-journal.mjs'
+import {randomUUID} from 'node:crypto'
+const project='x'.repeat(20),base='https://'+project+'.supabase.co'
+const conf=(mode,change={})=>JSON.stringify({project,role:'ascend_'+mode+'_runtime',host:'aws-0-test.pooler.supabase.com',expires:Date.now()+3e5,password:'x'.repeat(43),...change})
+function stub(mode,settings={}){
+ const seen=[]
+ let closed=false
+ const channel=connection(base,mode,conf(mode),options=>{
+   assert.equal(options.ssl.rejectUnauthorized,true)
+   assert.match(options.ssl.ca,/BEGIN CERTIFICATE/)
+   assert.equal(options.ssl.servername,options.host)
+   assert.equal(options.prepare,false)
+   const role='ascend_'+mode+'_runtime'
+   const sql=async()=>[{login:role,acting:settings.wrong?'anonymous':role}]
+   sql.unsafe=async(q,args)=>{seen.push({q,args});return settings.rows??[]}
+   return {begin:async f=>f(sql),end:async()=>{closed=true}}
+ })
+ return {channel,seen,closed:()=>closed}
+}
+test('role, project, TLS host and expiry are fixed before connection',()=>{
+ for(const change of [{role:'ascend_recovery_runtime'},{project:'y'.repeat(20)},{host:'aws-0-test.pooler.supabase.com.invalid'},{expires:Date.now()+1000}])
+   assert.throws(()=>connection(base,'delivery',conf('delivery',change)))
+})
+test('each server calls its own procedures and binds values only',async()=>{
+ const member_id=randomUUID(),target='untrusted text'
+ for(const mode of ['delivery','recovery']){
+   const {channel,seen}=stub(mode)
+   const op=mode+'_head'
+   await assert.rejects(channel.call(mode==='delivery'?'recovery_head':'delivery_head',{member_id,target},100))
+   await assert.rejects(channel.call(op,{member_id,target,extra:true},100))
+   await assert.rejects(channel.call('constructor',{member_id,target},100))
+   await channel.call(op,{member_id,target},100)
+   assert.equal(seen.length,1)
+   assert.deepEqual(seen[0].args,[member_id,target])
+   assert.ok(!seen[0].q.includes(target))
+   assert.ok(seen[0].q.includes('public.'+op+'($1::uuid,$2::text)'))
+   await channel.close()
+   await assert.rejects(channel.call(op,{member_id,target},100))
+ }
+})
+test('role mismatch or multiple rows stop before acceptance and close the channel',async()=>{
+ for(const settings of [{wrong:true},{rows:[{},{}]}]){
+   const {channel,seen,closed}=stub('delivery',settings)
+   await assert.rejects(channel.call('delivery_pin',{member_id:randomUUID()},100))
+   assert.equal(seen.length,settings.wrong?0:1)
+   assert.ok(closed())
+ }
+})
+test('recovery cannot reserve or dispatch, native channel never falls back to HTTP',async()=>{
+ const owner=randomUUID()
+ for(const mode of ['delivery','recovery']){
+   const {channel,seen}=stub(mode)
+   let requests=0
+   const log=journal(base,'fixture',channel,()=>{requests++},()=>500,()=>owner)
+   assert.equal(log.recovery(),mode==='recovery')
+   if(mode==='recovery')await assert.rejects(log.pin())
+   await log.head('https://example.invalid')
+   assert.equal(seen.length,1)
+   assert.equal(seen[0].args[0],owner)
+   assert.equal(requests,0)
+   assert.equal(log.canPost(),false)
+   await channel.close()
+ }
+})

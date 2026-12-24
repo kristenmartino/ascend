@@ -156,6 +156,15 @@ function comboState(id,action){
   if(action==='selected'){
     const control=el.closest('.select__control')||el.parentElement?.parentElement
     const chosen=control?.querySelector('.select__single-value,[class*="singleValue"],[class*="single-value"]')
+    // Greenhouse renders only a flag and the shared +1 prefix after selection.
+    // Require the same country as the reviewed label, never infer it from +1.
+    if(id==='country'&&chosen?.innerText.trim()==='+1'){
+      const flags=chosen.querySelectorAll('.iti__flag')
+      if(flags.length!==1||!flags[0].matches('.iti__us')||!flags[0].getClientRects().length||
+        getComputedStyle(flags[0]).visibility!=='visible'||el.value||el.getAttribute('aria-expanded')!=='false'||
+        el.getAttribute('aria-invalid')==='true')return null
+      return 'United States +1'
+    }
     return (chosen?.innerText||control?.innerText||el.value||'').replace(/\s+/g,' ').trim()
   }
   const box=document.getElementById(el.getAttribute('aria-controls'))
