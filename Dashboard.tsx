@@ -2,6 +2,8 @@ import {canRecover,resolution} from './recovery-policy.mjs'
 import {accountHistory} from './history/session.mjs'
 import {requireClear,requireReview} from './history-check.mjs'
 import {requireDraftInspection} from './draft-review.mjs'
+import {reviewAccess,protectedChange,outcome} from './reconcile.mjs'
+import {readHistory,bindHistory} from './history/prior.mjs'
 import {singleApproval} from './delivery.mjs'
 import Hosted from './routing/Hosted'
 import {QuestionAccess,type QuestionAction} from './QuestionAccess'
@@ -298,10 +300,22 @@ export default function Home() {
     return history
   }
 
-  async function sync(next?:any) {
+  async function personal(job:any,change?:any){
+    const start=generation.current
+    const auth=await activeSession()
+    const active=()=>start===generation.current&&session.current===auth&&auth.user.email===snapshot?.actor
+    if(!active()||!snapshot||snapshot.preview||writing.current||change?.use||
+      job&&!snapshot.data.jobs.includes(job))throw Error('Refresh and reopen this role.')
+    const record=await reviewAccess({base,key},auth,active,job,change)
+    if(!active())throw Error('Sign in again.')
+    return record
+  }
+
+  async function sync(next?:any,proof?:any) {
     return run(async()=>{
       if(!snapshot) throw Error('Sign in again.')
       if(next) validateSave(snapshot.data,next)
+      const held=next&&protectedChange(snapshot.data,next,snapshot.actor,proof)
       if(snapshot.preview){
         const previous=local()
         if(!next) return previous
@@ -310,6 +324,25 @@ export default function Home() {
         return local()
       }
       const auth=await activeSession()
+      if(held){
+        const start=generation.current
+        const current=()=>start===generation.current&&session.current===auth&&auth.user.email===snapshot.actor
+        const fresh=await shared(auth)
+        if(!current()||fresh.revision!==snapshot.revision)throw Error('Workspace changed. Refresh and review again.')
+        const owner=auth.user.id
+        const items=await readHistory(base,key,'Bearer '+auth.access_token,owner)
+        bindHistory(fresh.data,{owner,session:crypto.randomUUID(),revision:fresh.revision,items,current,complete:true})
+        const job=fresh.data.jobs.find(j=>j.id===held.job.id)
+        requireDraftInspection(fresh.data,job,auth.user.email,job.versions.at(-1).number)
+        const note=await reviewAccess({base,key},auth,current,job,undefined)
+        if(!current()||proof.revision!==note.revision||outcome(note.data)!==(held.approving?'not-received':'received')||
+          note.data?.entries[0].at!==proof.at)throw Error('Evidence changed. Reopen the draft.')
+        protectedChange(snapshot.data,next,snapshot.actor,proof)
+        // Spend the review first. An uncertain workspace response cannot open another review.
+        if(held.approving)await reviewAccess({base,key},auth,current,job,{revision:proof.revision,use:proof.check.at})
+        if(!current())throw Error('Sign in again.')
+        protectedChange(snapshot.data,next,snapshot.actor,proof)
+      }
       return checked(auth,next?{data:next,revision:snapshot.revision}:undefined)
     }, !next)
   }
@@ -335,6 +368,7 @@ export default function Home() {
         (props:any)=><SignedMaterials {...props} key={reviewOwner} access={materialsAccess} issue={importIssue}/>:null}
       careerAccess={careerAccess} studyLinks={studyLinks} planHistory={planHistory} owner={session.current?.user.id||"preview"}
       planAccess={process.env.NEXT_PUBLIC_ASCEND_PLANNER==='0'?undefined:planAccess}
+      personal={snapshot.preview?undefined:personal}
       checkForm={snapshot.preview?undefined:checkForm}
       applySelected={snapshot.preview?undefined:applySelected}
       recoverAttempt={snapshot.preview?undefined:recoverAttempt}

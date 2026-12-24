@@ -1,5 +1,5 @@
 // Dedicated screening records must not enter the general career hub or imports.
-const privateScreen=key=>typeof key==='string'&&(key.startsWith('v:screen1:')||key.startsWith('v:materials1:'))
+const privateScreen=key=>typeof key==='string'&&(key.startsWith('v:screen1:')||key.startsWith('v:materials1:')||key.startsWith('v:review2:'))
 function rejectScreenChanges(change){
   if(change?.some(r=>privateScreen(r?.key)))throw Error('Use the private question review.')
 }
@@ -36,6 +36,7 @@ export async function records(config,auth,change,request=fetch){
     if(!change){
       params.set('record_key','not.like.v:screen1:*')
       params.append('record_key','not.like.v:materials1:*')
+      params.append('record_key','not.like.v:review2:*')
       params.set('order','record_key.asc')
       params.set('limit','500')
       params.set('offset',String(all.length))
