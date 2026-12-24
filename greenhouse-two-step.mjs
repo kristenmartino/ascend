@@ -71,6 +71,12 @@ function confirmation(){
   const text=el.innerText.replace(/\s+/g,' ').trim()
   return /^(?:thank you for (?:applying|your application)[.!]? ?)?(?:your application (?:was |has been )?(?:successfully )?(?:received|submitted)|we(?: have|['’]ve) received your application|application (?:received|submitted))[.!]?$/i.test(text)
 }
+// The approved version may keep a letter even when the reviewed form
+// accepts only a résumé. Limit the copy passed to the browser.
+export function twoStepDocuments(target,docs){
+  if(target?.provider!=='greenhouse'||target.screen?.letter!==false||!docs?.resume)return null
+  return {...docs,coverLetter:''}
+}
 export function twoStepShape(){
   const form=document.querySelector('form#application-form')
   return !!form&&form.method==='get'&&form.action===location.href&&!form.target&&
