@@ -1,10 +1,10 @@
 // A reviewer's account of employer evidence is never a journal decision or a retry.
-import {heldDraft,requireDraftInspection,requireDraftReview} from './draft-review.mjs'
+import {heldDraft,requirePriorChecks,requireDraftReview} from './draft-review.mjs'
 import {privateRecord} from './review-store.mjs'
 import {publicPosting} from './posting.mjs'
 import {emailIn,validEmail} from './delivery.mjs'
 import {fields} from './standing.mjs'
-import {isSubmitted} from './workflow.mjs'
+import {isSubmitted,today} from './workflow.mjs'
 import {currentProof} from './screening.mjs'
 
 const stop='Check the earlier attempt, exact posting and evidence before approving.'
@@ -28,9 +28,21 @@ export function preferences(record){
 export const isManual=run=>run?.state==='manual'&&['questions','changed'].includes(run.reason)
 export const previousAttempt=j=>isManual(j?.dispatch)||!!j?.versions?.some(v=>isManual(v.dispatch))
 export const previouslyReviewed=j=>j.versions.slice(j.dispatch.version).some(v=>v.approvedAt||v.approvedBy)
+// Receipt-only access after a renewed approval. Do not extend heldDraft,
+// which would also enable another inspection or review.
+export function renewal(job){
+  if(!isManual(job?.dispatch)||!['Approved','Preparing','Saved'].includes(job.status)||
+    !heldDraft({...job,status:'Preparing'}))return null
+  const versions=job.versions.slice(job.dispatch.version).filter(v=>v.approvedBy||v.approvedAt)
+  const v=versions[0]
+  if(versions.length!==1||v.approvedBy!==job.dispatch.by||v.reviewedForm?.version!==v.number||
+    v.reviewedForm.jobId!==job.id||!(Date.parse(v.approvedAt)>=Date.parse(job.dispatch.finishedAt))||
+    ['company','title','reqId','url'].some(k=>v[k]!==job[k]))return null
+  return v
+}
 export function attempt(job,actor){
   const r=job?.dispatch
-  requireValid(heldDraft(job)&&r.by===actor&&actor&&job.reqId&&String(job.reqId)===publicPosting(job.url)?.id&&
+  requireValid((heldDraft(job)||renewal(job))&&r.by===actor&&actor&&job.reqId&&String(job.reqId)===publicPosting(job.url)?.id&&
     validEmail(r.email)&&Date.parse(r.at)<=Date.parse(r.finishedAt)&&Date.parse(r.finishedAt)<=Date.now())
   const version=job.versions[r.version-1]
   requireValid(Date.parse(version.approvedAt)<=Date.parse(r.at))
@@ -50,6 +62,8 @@ export function evidence(job,item){
       (item.result==='received'||item.source!==sources[2])&&plain(item.reference,120)&&
       /^[a-zA-Z0-9][a-zA-Z0-9._/-]{2,119}$/.test(item.reference)&&
       !/^(none|unknown|n\/?a|missing|no[-_.]?(mail|email|receipt|record|match)|not[-_.]?found)$/i.test(item.reference))
+    const version=renewal(job)
+    if(version&&item.result==='received')requireValid(item.date>=today(new Date(version.approvedAt)))
     requireValid(/^\d{4}-\d{2}-\d{2}$/.test(item.date)&&Number.isFinite(Date.parse(item.date))&&
       new Date(item.date).toISOString().slice(0,10)===item.date&&item.date<=new Date(item.at).toISOString().slice(0,10)&&
       (item.result==='received'||item.date>=new Date(job.dispatch.finishedAt).toISOString().slice(0,10)))
@@ -59,17 +73,25 @@ export function evidence(job,item){
 
 export function outcome(data){
   if(!data)return 'unknown'
+  if(data.used&&data.entries.length===2&&data.entries[1].result==='received')return 'received'
   const results=new Set(data.entries.map(e=>e.result))
   if(results.size!==1||results.has('conflict'))return 'conflict'
   return data.used?'used':data.entries[0].result
 }
 export function reviewData(job,scope,data){
   requireValid(exact(data,['type','scope','entries','used'])&&data.type==='attempt-v1'&&data.scope===scope&&
-    Array.isArray(data.entries)&&data.entries.length>=1&&data.entries.length<=2)
+    Array.isArray(data.entries)&&data.entries.length>=1&&data.entries.length<=3)
   data.entries.forEach(e=>evidence(job,e))
   requireValid(!data.used||Number.isSafeInteger(data.used)&&data.used>=data.entries[0].at&&data.used<=Date.now())
   requireValid(data.used===null||data.entries[0].result==='not-received'&&!!data.used)
-  if(data.entries.length===2)requireValid(data.entries[1].result==='conflict'&&data.entries[1].at>=data.entries[0].at)
+  const second=data.entries[1]
+  if(second?.result==='received'){
+    const approved=renewal(job)
+    requireValid(approved&&data.used&&second.at>=Math.max(data.used,Date.parse(approved.approvedAt))&&
+      second.date>=today(new Date(approved.approvedAt)))
+  }else if(second)requireValid(second.result==='conflict'&&second.at>=data.entries[0].at)
+  const third=data.entries[2]
+  if(third)requireValid(second.result==='received'&&third.result==='conflict'&&third.at>=second.at)
   return data
 }
 export async function reviewAccess(config,auth,current,job,change,request=fetch){
@@ -88,7 +110,10 @@ export async function reviewAccess(config,auth,current,job,change,request=fetch)
       return {...data,used:Date.now()}
     }
     const next=evidence(job,{...change.entry,at:Date.now()})
-    requireValid(!data||next.result==='conflict'&&outcome(data)!=='conflict')
+    const state=outcome(data)
+    if(renewal(job))requireValid(next.result!=='not-received')
+    requireValid(!data||next.result==='conflict'&&state!=='conflict'||
+      state==='used'&&next.result==='received'&&renewal(job))
     return {type:'attempt-v1',scope,entries:[...(data?.entries||[]),next],used:data?.used??null}
   }
   return privateRecord(config,auth,current,name,decode,change&&{revision:change.revision,update},request)
@@ -108,7 +133,7 @@ export function protectedChange(data,next,actor,proof){
     if(!approving&&!recording)continue
     requireValid(!held&&proof?.original===old&&proof.revision>0&&recording!==approving)
     attempt(old,actor)
-    requireDraftInspection(data,old,actor,old.versions.at(-1).number)
+    requirePriorChecks(data,old,actor,old.versions.at(-1).number)
     const unchanged=['id','url','title','company','reqId'].every(k=>old[k]===j[k])
     requireValid(unchanged&&JSON.stringify(old.versions[old.dispatch.version-1])===
       JSON.stringify(j.versions[old.dispatch.version-1]))
@@ -120,7 +145,14 @@ export function protectedChange(data,next,actor,proof){
         emailIn(j.resume)?.toLowerCase()===old.dispatch.email.toLowerCase()&&
         proof.check.at>proof.at&&currentProof(proof.review.row.preview.screen))
       requireDraftReview(data,old,proof.draft,proof.check,actor,proof.review)
-    }else requireValid(j.externalSubmission?.recordedBy===actor&&j.dispatch?.id===old.dispatch.id&&j.dispatch.state==='recorded')
+    }else{
+      requireValid(j.appliedOn<=proof.date,'The application date must be on or before the receipt date.')
+      requireValid(j.externalSubmission?.recordedBy===actor&&j.dispatch?.id===old.dispatch.id&&j.dispatch.state==='recorded'&&
+        JSON.stringify(old.versions)===JSON.stringify(j.versions))
+      const reviewed=renewal(old)
+      if(reviewed)requireValid(j.appliedOn>=today(new Date(reviewed.approvedAt)),
+        'Check the application date against the renewed approval and receipt.')
+    }
     held={job:old,approving}
   }
   requireValid(!proof||held)

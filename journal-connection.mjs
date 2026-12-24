@@ -7,6 +7,7 @@ const ca="-----BEGIN CERTIFICATE-----\nMIIDxDCCAqygAwIBAgIUbLxMod62P2ktCiAkxnKJw
 const operations={
   delivery:{
     delivery_pin:'',delivery_start:'attempt',delivery_head:'target',
+    reserve_rechecked:'expected proposed entry pin',rechecked_current:'attempt',
     reserve_delivery:'expected proposed entry pin',authorize_delivery:'attempt evidence',
     delivery_result:'entry',project_reserved:'expected proposed evidence'
   },
@@ -63,7 +64,7 @@ export function connection(base,mode,config,connect=postgres){
       const args=keys.map(k=>types[k]==='jsonb'?JSON.stringify(body[k]):body[k])
       const slots=keys.map((k,i)=>'$'+(i+1)+'::'+types[k]).join(',')
       // Every identifier and cast comes from the allowlist. All data is bound.
-      const statement='select to_jsonb(r) as value from public.'+operation+'('+slots+') r limit 2'
+      const statement='select to_jsonb(r) as value from (select * from public.'+operation+'('+slots+')) r limit 2'
       return run(async sql=>{
         const rows=await sql.unsafe(statement,args)
         if(!Array.isArray(rows)||rows.length>1)refuse()

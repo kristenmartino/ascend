@@ -80,11 +80,16 @@ export function journal(base,apiKey,token,request=fetch,timeout=()=>4000,member=
       if(!uuid(row?.pin))fail()
       return row.pin
     },
-    async reserve(member_id,expected,proposed,event,pin){
+    async eligible(attempt){
+      const member_id=member()
+      if(!delivery(member_id)||typeof token!=='object'||!uuid(attempt)||!canFinish())return false
+      return (await call('rechecked_current',{member_id,attempt}))?.eligible===true
+    },
+    async reserve(member_id,expected,proposed,event,pin,rechecked=false){
       if(!delivery(member_id)||!canFinish()||!uuid(pin)||!Number.isSafeInteger(expected)||event?.kind!=='start')fail()
       try{if(!await reviewed(proposed,event))fail()}catch{fail()}
       const entry={...event,destination:key(event.destination)}
-      const row=await call('reserve_delivery',{member_id,expected,proposed,entry,pin})
+      const row=await call(rechecked?'reserve_rechecked':'reserve_delivery',{member_id,expected,proposed,entry,pin})
       if(!row)return null
       if(!sameEvent(row,entry))fail()
       pending=plain(row)
