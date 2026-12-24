@@ -1,3 +1,5 @@
+import {useEvidence,EarlierAttempt,PersonalPreferences} from './PersonalReview'
+import {previousAttempt} from './reconcile.mjs'
 import {hasAttempt} from './attempt-hold.mjs'
 import {bindReview} from './approved-answers.mjs'
 import {steps,ReviewSteps,useDraftFlow,DraftQuestions,DraftPreview} from './DraftFlow'
@@ -67,7 +69,7 @@ const pageSize = 20
 const filters = {q:'', stage:'', source:'', track:'', sort:'Priority'}
 const tabNames = ['Today','Pipeline','Review']
 
-export default function Workspace({recoverAttempt,data,careerAccess,actor,preview,busy,error,save,refresh,lock,readPosting,applyNow,planAccess,studyLinks,planHistory,owner,applySelected,checkForm,privatePanel}:any) {
+export default function Workspace({personal,recoverAttempt,data,careerAccess,actor,preview,busy,error,save,refresh,lock,readPosting,applyNow,planAccess,studyLinks,planHistory,owner,applySelected,checkForm,privatePanel}:any) {
   const tabs = careerAccess ? ['Today',...(planAccess?['Planner','Activity']:[]),'Applications','Network','Insights','Review'] : planAccess ? ['Today','Planner','Activity','Pipeline','Review'] : tabNames
   const [preparing,prepare]=useState(false)
   const lockedUI=busy||preparing
@@ -328,7 +330,7 @@ export default function Workspace({recoverAttempt,data,careerAccess,actor,previe
     {modal==='links' && <JobLinks {...props} Dialog={Dialog} hasHistory={!!careerAccess} hub={hub} readPosting={readPosting}
       viewQueue={ids=>{if(go('Review')){setModal('');focusLinks(ids)}}}/>}
     {modal==='import' && <Import {...props}/>}
-    {modal==='role' && <Role {...props} threads={threads} setThreads={setThreads} revision={revision} checkForm={checkForm} readPosting={readPosting} profile={profile} setProfile={setProfile} original={role} applyNow={applyNow} initialTab={revision?'Materials':role?.status==='Approved'?'Apply':view==='Review'?'Materials':'Role'}/>}
+    {modal==='role' && <Role {...props} personal={personal} threads={threads} setThreads={setThreads} revision={revision} checkForm={checkForm} readPosting={readPosting} profile={profile} setProfile={setProfile} original={role} applyNow={applyNow} initialTab={revision?'Materials':role?.status==='Approved'?'Apply':view==='Review'?'Materials':'Role'}/>}
   </div>
 }
 
@@ -475,7 +477,7 @@ function Posting({url}) {
   return href?<a className={s.link} href={href} target="_blank" rel="noopener noreferrer">Open posting <Icon name="out" size={15}/></a>:null
 }
 
-function Role({recoverAttempt,threads,setThreads,revision,data,actor,busy,error,save,close,done,original,initialTab,profile,setProfile,readPosting,applyNow,checkForm}:any) {
+function Role({personal,recoverAttempt,threads,setThreads,revision,data,actor,busy,error,save,close,done,original,initialTab,profile,setProfile,readPosting,applyNow,checkForm}:any) {
   const [job,edit]=useState<any>(()=>({
     ...blankJob(),...original,...revision,
     ...(revision&&original?.tailoring?{tailoring:{...original.tailoring,edited:true}}:{}),
@@ -506,6 +508,9 @@ function Role({recoverAttempt,threads,setThreads,revision,data,actor,busy,error,
   const questionTab=checkForm&&canSubmit&&!dirty&&last&&!submitted&&!original.dispatch&&!original.attemptIds?.length&&
     ['lever','greenhouse'].includes(destination(original)?.provider)
   const flow=useDraftFlow({original,job,data,actor,checkForm,profile})
+  const prior=previousAttempt(original)
+  const note=useEvidence(original,flow,actor,personal)
+  const mayRecord=!prior||flow.held&&flow.same&&note.status==='received'&&!note.waiting
   const tabs=flow.renewing?steps.slice(1):flow.active?[...steps,'Role',...(allowTailor?['Tailor']:[]),'Fit','Versions',...(canRecordExternal?['External submission']:[])]:['Role',...(allowTailor?['Tailor']:[]),'Materials',...(questionTab?['Employer questions']:[]),'Fit',...(versions.length?['Versions']:[]),...(canSubmit?lockedRun(original)?['Apply']:['Apply','Submission']:[]),...(canRecordExternal?['External submission']:[])]
   const [newMatch,match]=useState('')
   const top=useRef<HTMLDivElement>(null)
@@ -585,6 +590,7 @@ function Role({recoverAttempt,threads,setThreads,revision,data,actor,busy,error,
     (section===steps[0]||section===steps[1])&&materialsFallback(flow.check)
   async function commit(action='save'){
     if(pending||busy)return
+    if(prior&&(action==='recordExternal'&&!mayRecord||action==='approve'&&(!flow.held||note.reason)))return
     if(flow.renewing&&(action!=='approve'||!flow.same||dirty))return
     if(action==='materials'&&(!manualMaterials||!canApprove||!hasText(job)||flow.edited))return
     if(flow.active&&action==='approve'&&(!flow.rendered||section!==steps[2]||!currentProof(flow.screen)))return
@@ -610,7 +616,8 @@ function Role({recoverAttempt,threads,setThreads,revision,data,actor,busy,error,
       if(action==='approve'&&flow.active)requireDraftReview(data,original,draft,flow.check,actor,flow.review)
       let next=flow.renewing?renewedApproval(data,draft,actor,flow.check):saveJob(data,draft,actor,action==='materials'?'approve':action,action==='recordExternal'?externalReported:reported,externalAppliedBy)
       if(flow.active&&action==='approve')next=bindReview(next,job.id,flow.review)
-      if(await save(next)){
+      const proof=prior&&['approve','recordExternal'].includes(action)?{...note.proof,draft}:undefined
+      if(await save(next,proof)){
         if(action==='recordExternal')done('External application recorded','Pipeline')
         else if(action==='submit')done('Submission recorded','Pipeline')
         else if(action==='materials')done('Materials approved · Reopen for PDF downloads. Nothing sent.')
@@ -629,7 +636,7 @@ function Role({recoverAttempt,threads,setThreads,revision,data,actor,busy,error,
     return <label key={k}>{label}{rows?<textarea {...props} rows={rows}/>:<input {...props} required={['company','title'].includes(k)}/>}</label>
   }
   const statusOptions=submitted ? ['Applied','Interview','Offer','Closed'] : original?.status==='Approved' ? ['Approved','Closed'] : ['Saved','Preparing','Closed']
-  const canApprove=!submitted && job.status!=='Closed' && (!canSubmit||flow.renewing)
+  const canApprove=(!prior||flow.held&&!note.reason)&&!submitted && job.status!=='Closed' && (!canSubmit||flow.renewing)
   const posting=allowTailor&&(job.url||job.description||section==='Tailor')&&(partial||kind==='full'||section==='Tailor'||pending)&&
     <section className={s.posting} aria-label="Job posting">
       <div className={s.inline}>
@@ -663,7 +670,7 @@ function Role({recoverAttempt,threads,setThreads,revision,data,actor,busy,error,
        flow.held&&!flow.ready?<button className={s.btn} disabled={busy||pending||!flow.same} onClick={()=>commit()}>Save draft</button>:
        <>{!flow.renewing&&<button className={s.btn} disabled={busy||!flow.ready} onClick={()=>commit()}>Save draft</button>}
        <button className={s.primary} disabled={busy||!flow.rendered||!canApprove} onClick={()=>commit('approve')}>Approve only</button></>}
-    </>:section==='Employer questions'?<button className={s.btn} disabled={questionBusy} onClick={cancel}>Close questions</button>:section==='External submission'?<button className={s.primary} disabled={busy||pending||!confirmed||!date||!externalAppliedBy.trim()} onClick={()=>commit('recordExternal')}>Record external application</button>:section==='Apply'?<><button className={s.btn} disabled={busy} onClick={()=>move('Role')}>Role details</button>{questionTab&&<button className={s.primary} disabled={busy} onClick={()=>move('Employer questions')}>Review questions privately</button>}</>:section==='Tailor' ? <>{staged&&<button className={s.btn} disabled={busy||pending} onClick={()=>commit()}>Save role</button>}<button className={s.btn} disabled={busy||pending} onClick={()=>move('Materials')}>Back to materials</button></> : section==='Submission' ?
+    </>:section==='Employer questions'?<button className={s.btn} disabled={questionBusy} onClick={cancel}>Close questions</button>:section==='External submission'?<button className={s.primary} disabled={busy||pending||!mayRecord||!confirmed||!date||!externalAppliedBy.trim()} onClick={()=>commit('recordExternal')}>Record external application</button>:section==='Apply'?<><button className={s.btn} disabled={busy} onClick={()=>move('Role')}>Role details</button>{questionTab&&<button className={s.primary} disabled={busy} onClick={()=>move('Employer questions')}>Review questions privately</button>}</>:section==='Tailor' ? <>{staged&&<button className={s.btn} disabled={busy||pending} onClick={()=>commit()}>Save role</button>}<button className={s.btn} disabled={busy||pending} onClick={()=>move('Materials')}>Back to materials</button></> : section==='Submission' ?
       <button className={s.primary} disabled={busy||pending||!confirmed||!date||lockedRun(original)} onClick={()=>commit('submit')}>Mark as Applied</button> :
       <>
         <button className={section==='Materials'&&canApprove||canSubmit?s.btn:s.primary} disabled={busy||pending} onClick={()=>commit()}>{newMatch?'Save anyway':'Save'}</button>
@@ -679,6 +686,7 @@ function Role({recoverAttempt,threads,setThreads,revision,data,actor,busy,error,
       <strong>Review only · Previous attempt on file</strong>
       <p>Version {original.dispatch.version} stopped for {original.dispatch.reason==='changed'?'a changed posting or form':'employer questions'}. Saving or approving keeps that record. Ascend will not retry. Check for an earlier submission before taking any action.</p>
       {original.nextAction&&<p>{original.nextAction}</p>}
+      <EarlierAttempt {...{note,original,busy,move}}/>
     </div>}
     {manualMaterials&&canApprove&&<div className={s.notice}>
       <p>The employer form needs a manual step. You can approve the materials and reopen this role to download PDFs. The form stays unconfirmed and nothing is sent.</p>
@@ -722,6 +730,9 @@ function Role({recoverAttempt,threads,setThreads,revision,data,actor,busy,error,
     {['Materials','Tailor'].includes(section)&&posting}
     {allowTailor&&section==='Tailor'&&!pending&&<Tailor job={job} profile={profile} setProfile={setProfile} applicationEmail={data.applicationEmail}
       useDraft={delta=>{patch(delta);move('Materials')}}/>}
+    {flow.active&&personal&&(!prior||note.available)&&<div hidden={section!==steps[0]&&section!==steps[1]}>
+      <PersonalPreferences {...{flow,original,personal,busy}} questions={section===steps[1]}/>
+    </div>}
     {flow.active&&section===steps[1]&&<DraftQuestions {...{flow,original,readPosting,busy}}/>}
     {flow.active&&section===steps[2]&&<DraftPreview {...{flow,data}}/>}
     {section==='Materials'&& <>
@@ -776,6 +787,7 @@ function Role({recoverAttempt,threads,setThreads,revision,data,actor,busy,error,
     </details>)}
     {section==='External submission'&&canRecordExternal&&<>
       <h3>Record a completed external application</h3>
+      {!mayRecord&&<p className={s.caution}>Check the prior attempt and record positive employer evidence before using this option.</p>}
       <p>{job.company||'Employer'} · {job.title||'Role'}</p>
       <Posting url={job.url}/>
       <p>This records an application already completed outside Ascend. It does not send anything or mark any existing draft as submitted.</p>
