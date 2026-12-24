@@ -6,6 +6,7 @@ import {today} from './workflow.mjs'
 import {currentProof,accepts} from './screening.mjs'
 import {sponsorshipConflict} from './us-work.mjs'
 import {destination,singleApproval,reserve,finish,reasons} from './delivery.mjs'
+import {menuLayout} from './greenhouse-menus.mjs'
 import {append,journal} from './attempt-journal.mjs'
 
 const hold={status:409}
@@ -172,7 +173,7 @@ export async function deliver(store,input,actor,send){
   }
   return {status:409}
 }
-async function inspectReview(job,input,inspect,send){
+async function inspectReview(job,input,inspect,send,actor){
   const target=destination(job)
   const {company,title,reqId}=job
   const report=await inspect(target,{company,title,reqId,hasLetter:!!job.coverLetter})
@@ -183,21 +184,27 @@ async function inspectReview(job,input,inspect,send){
     report.questions.length!==proof.answers.length||!currentProof(proof))return {error:reasons.changed}
   if(!report.questions.every((q,i)=>typeof q?.label==='string'&&q.label.trim()&&accepts(q,proof.answers[i]))||
     sponsorshipConflict(report.questions,proof.answers,job))return {error:reasons.questions}
-  // A menu label alone cannot attest to a submitted value. Only the
-  // trusted browser implementation can require exact named multipart fields,
-  // all attachments and the absence of hidden or alternate values before POST.
-  if(report.literalMultipart===false)return {error:reasons.unverified}
+  // Only the fresh server inspection and sender can opt into this exact
+  // layout. Never infer capability from answers, client state or menu labels.
+  const twoStep=report.twoStepReady===true&&report.menusCheckedOffline===true&&
+    send.verifiesGreenhouseTwoStep===true&&menuLayout(target,report)
+  if((report.literalMultipart===false||report.twoStepReady===true)&&!twoStep)return {error:reasons.unverified}
+  // singleApproval already matched the stored answer set. Require its
+  // approving member to be the authenticated applicant for this transport.
+  if(twoStep&&(job.versions.at(-1).approvedBy!==actor||
+    !isDeepStrictEqual(report.questions.map(q=>q.kind),['dial','city','textarea','textarea','text','combo'])||
+    proof.answers[0]!=='United States +1'||!['Yes','No'].includes(proof.answers[5])))return {error:reasons.changed}
   const names=new Set(['first_name','last_name','email','phone','resume','cover_letter'])
   for(const q of report.questions){
     if(typeof q.key!=='string'||!q.key.trim()||names.has(q.key))return {error:reasons.changed}
     names.add(q.key)
     if(!q.choices?.length&&['text','textarea','number','tel','email','url'].includes(q.kind))continue
-    if(target.provider!=='greenhouse'||send.verifiesLiteralMultipart!==true||
-       report.literalMultipart!==true||!['dial','city','combo','radio','select-one'].includes(q.kind)||
+    if(target.provider!=='greenhouse'||(!twoStep&&(send.verifiesLiteralMultipart!==true||
+       report.literalMultipart!==true))||!['dial','city','combo','radio','select-one'].includes(q.kind)||
        !Array.isArray(q.choices)||q.kind!=='city'&&!q.choices.length||
        new Set(q.choices).size!==q.choices.length)return {error:reasons.unsupported}
   }
-  return {labels:report.questions.map(q=>q.label)}
+  return {twoStep,labels:report.questions.map(q=>q.label)}
 }
 
 function validReceipt(outcome,snapshot,labels){
@@ -257,11 +264,12 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
     contact:{first:docs.first,last:docs.last,email:docs.email,phone:docs.phone}}
   if(input.retryRunId||input.decisionId||original.dispatch||original.attemptIds?.length||
      await store.log.head(run.url)||!budget.canSend())return hold
-  let labels
+  let labels,twoStep
   {
-    const review=await withinBrowserBudget(budget,42000,()=>inspectReview(original,input,inspect,send),{error:reasons.preflight})
+    const review=await withinBrowserBudget(budget,42000,()=>inspectReview(original,input,inspect,send,actor),{error:reasons.preflight})
     if(review.error)return {status:422,error:review.error}
     labels=review.labels
+    twoStep=review.twoStep
     if(!budget.canSend())return hold
   }
   const entry={destination:run.url,seq:1,event_id:crypto.randomUUID(),run_id:run.id,kind:'start',payload:snapshot}
@@ -269,8 +277,8 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
     .catch(()=>{throw Error('Receipt storage unavailable')})
   if(!start||start.run_id!==run.id||start.kind!=='start'||start.event_id!==entry.event_id||start.seq!==1)return hold
   let active=true,stopped=false,blocked=false,requested=false,authorized=false
-  const guard=async()=>{
-    if(!active||!budget.canSend()||requested||blocked||stopped)throw Error('Delivery held')
+  const recheck=async()=>{
+    if(!active||!budget.canSend()||blocked||stopped||store.held)throw Error('Delivery held')
     const current=await store.read()
     const job=current?.data.jobs.find(j=>j.id===input.id)
     if(current?.data&&workspacePaused(current.data)){stopped=true;throw Error(pauseMessage)}
@@ -282,8 +290,15 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
        (await store.log.head(run.url))?.event_id!==start.event_id||!await check(current,job,run.id)||
        !budget.canSend()){blocked=true;throw Error('Application changed')}
   }
+  const guard=async()=>{
+    if(requested)throw Error('Delivery held')
+    await recheck()
+  }
   // Even a driver that missed the final check cannot open the POST gate.
-  guard.budget={...budget,canSend:()=>active&&authorized&&budget.canSend()&&currentProof(input.screen)&&store.log.canPost()===true}
+  let checking=false,applicationReady=false
+  const current=()=>active&&authorized&&!blocked&&!stopped&&!store.held&&budget.canSend()&&
+    currentProof(input.screen)&&store.candidate(owner)&&store.log.canPost()===true
+  guard.budget={...budget,canSend:()=>current()&&!checking}
   guard.final=async()=>{
     await guard()
     if(await store.account()!==actor||!store.candidate(owner)||!budget.canSend()||
@@ -293,18 +308,32 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
       throw Error('Delivery held')
     authorized=true
   }
+  // Upload and application share one irreversible dispatch. Re-read the
+  // original reservation, actor, history and workspace after upload. A lost
+  // check consumes this gate and leaves the attempt uncertain, never retried.
+  if(twoStep)guard.beforeApplication=async()=>{
+    if(checking||applicationReady||!current()){blocked=true;throw Error('Delivery held')}
+    checking=true
+    const originalStart=await store.log.start(run.id)
+    if(!isDeepStrictEqual(originalStart,start)||await store.account()!==actor)throw Error('Delivery held')
+    await recheck()
+    if(!current())throw Error('Delivery held')
+    applicationReady=true
+    checking=false
+  }
   let outcome
   try{
     // Refuse even browser preparation if a prior attempt appeared after reservation.
     await guard()
-    const execute=()=>send(structuredClone({target,docs}),guard)
+    const execute=()=>send(structuredClone(twoStep?{target,docs,twoStep:true}:{target,docs}),guard)
     outcome=!budget.canSend()?{reason:'unavailable'}:
       await withinBrowserBudget(budget,24500,execute,{reason:'uncertain'})
   }catch{outcome={reason:'uncertain'}}
   finally{active=false}
   {
     if(outcome?.reason==='confirmed'){
-      if(!authorized||!validReceipt(outcome,snapshot,labels))outcome={reason:'uncertain'}
+      if(!authorized||!validReceipt(outcome,snapshot,labels)||
+        twoStep&&(!applicationReady||blocked||outcome.receiptVerified!==true||outcome.contact.length!==4))outcome={reason:'uncertain'}
     }else if(requested)outcome={reason:'uncertain'}
     else if(stopped||blocked)outcome={reason:stopped?'paused':'preflight'}
     else{

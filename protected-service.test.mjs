@@ -103,7 +103,7 @@ async function fixture(fault=''){
   const sync=(extra={})=>reconcile(session(),{id,intent:'sync-receipt',runId:state.events[0].run_id,...extra},actor)
   const resolve=(decision,extra={})=>reconcile(session('ascend_recovery'),{id,intent:'resolve-attempt',runId:state.events[0].run_id,
     revision:state.row.revision,version:1,decision,...extra},actor,Date.now()+150000)
-  return {state,input,run,sync,resolve}
+  return {state,input,run,sync,resolve,session}
 }
 test('held factory and legacy entry cannot submit or access the network',async()=>{
   assert.equal(submissionHold,true)
@@ -262,4 +262,86 @@ test('six reviewed answers on an unverified Greenhouse layout stop before reserv
   assert.equal(inspections,2)
   assert.equal(reservations+sends,0)
   assert.deepEqual(job.versions[0].reviewedForm.answers,answers)
+})
+
+// Keep the real destination out of the fixture. Only this fresh service import
+// pins the synthetic URL. The default service must still reject that URL.
+async function fictionalService(){
+  const {registerHooks}=await import('node:module')
+  const {createHash}=await import('node:crypto')
+  const hash=createHash('sha256').update(role.url).digest('hex')
+  const entry=new URL('./application-service.mjs?fictional',import.meta.url).href
+  const menus=new URL('./greenhouse-menus.mjs',import.meta.url).href
+  const hook=registerHooks({
+    resolve(id,context,next){
+      if(context.parentURL===entry&&id==='./greenhouse-menus.mjs'){
+        const code="import {menuLayout as layout} from '"+menus+"';export const menuLayout=(t,r)=>layout(t,r,'"+hash+"')"
+        return {shortCircuit:true,url:'data:text/javascript,'+encodeURIComponent(code)}
+      }
+      return next(id,context)
+    }
+  })
+  try{return (await import(entry)).deliverSingle}finally{hook.deregister()}
+}
+test('two-step transport requires a pinned inspection, two checks and an affirmative receipt',async t=>{
+  const {reviewedQuestions:digest}=await import('./greenhouse-menus.mjs')
+  const deliverFixture=await fictionalService()
+  const before=['other board','old approval','wrong reviewer','menu only','unverified menus','no capable sender','client flag']
+  const between=['pause','history','version','account','start','expired','duplicate gate','skip gate']
+  for(const fault of [...before,...between,'no evidence','missing phone','lost response','confirmed']){
+    await t.test(fault,async()=>{
+      const {input,state,session}=await fixture(),store=session()
+      const job=state.row.data.jobs[0]
+      const answers=['United States +1','Fiction City, FL','Process','SQL','Sample','Yes']
+      const questions=['dial','city','textarea','textarea','text','combo'].map((kind,i)=>({
+        key:'field_'+i,label:'Fictional field '+i,kind,choices:i===0?[answers[0]]:i===5?['Yes','No']:[]
+      }))
+      Object.assign(job.versions[0].reviewedForm,{digest,answers:[...answers]})
+      if(fault==='wrong reviewer')job.versions[0].approvedBy='helper@example.invalid'
+      const approved=await singleApproval(job,{...input,screen:{...input.screen,digest,answers}})
+      if(fault==='old approval')delete job.versions[0].reviewedForm
+      if(fault==='client flag')approved.twoStepReady=true
+      const inspect=async()=>({screen:true,letter:false,at:Date.now(),questions,digest,literalMultipart:false,
+        menusCheckedOffline:fault!=='unverified menus',twoStepReady:fault!=='menu only'})
+      let uploads=0,posts=0
+      const send=async({twoStep,docs},guard)=>{
+        if(!twoStep)throw Error('Expected a guarded upload')
+        await guard.final()
+        if(!guard.budget.canSend())throw Error('Upload held')
+        uploads++
+        if(fault==='pause')state.row.data.automatedSubmissionsPaused=true
+        if(fault==='history')state.fault='history'
+        if(fault==='version')state.row.data.jobs[0].versions[0].reviewedForm.answers[1]='Other, FL'
+        if(fault==='account')store.account=async()=>'different@example.invalid'
+        if(fault==='start')store.log.start=async()=>null
+        if(fault==='expired')state.now=46000
+        if(fault!=='skip gate'){
+          await guard.beforeApplication()
+          if(fault==='duplicate gate')await guard.beforeApplication()
+          if(!guard.budget.canSend())throw Error('Application held')
+          posts++
+        }
+        if(fault==='lost response')throw Error('Unconfirmed')
+        return {reason:'confirmed',receiptVerified:fault!=='no evidence',letter:false,
+          contact:fault==='missing phone'?contact:[...contact,{question:'Phone',answer:docs.phone}],
+          responses:questions.map((q,i)=>({question:q.label,answer:answers[i]}))}
+      }
+      send.verifiesGreenhouseTwoStep=fault!=='no capable sender'
+      const service=fault==='other board'?deliverSingle:deliverFixture
+      const run=()=>service(store,approved,actor,send,requestBudget(()=>state.now),owner,inspect)
+      const result=await run()
+      if(before.includes(fault)){
+        assert.equal(result.status,fault==='client flag'?400:fault==='old approval'?409:422)
+        assert.equal(state.events.length+uploads+posts,0)
+        return
+      }
+      assert.equal(uploads,1)
+      assert.equal(posts,between.includes(fault)?0:1)
+      assert.equal(state.events[1].payload.outcome.reason,fault==='confirmed'?'confirmed':'uncertain')
+      assert.equal(weekCount(state.row.data.jobs),Number(fault==='confirmed'))
+      assert.notEqual((await run()).status,200)
+      assert.equal(state.authorizations,1)
+      assert.equal(uploads,1)
+    })
+  }
 })

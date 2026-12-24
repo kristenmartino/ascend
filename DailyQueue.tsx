@@ -1,4 +1,4 @@
-import {manualFinish} from './review-transport.mjs'
+import {manualFinish,twoStepReview} from './review-transport.mjs'
 import {orderedCandidates} from './job-links.mjs'
 import {submissionsPaused,pauseMessage} from './submission-pause.mjs'
 import ApplicationChat from './ApplicationChat'
@@ -75,7 +75,7 @@ function ReviewItem({threads,setThreads,setProfile,readPosting,row,checked,toggl
   const caution=!!row.checks.length||!!note
   return <article className={q.item} data-selected={checked}>
     <div className={q.itemHead}>
-      <input type="checkbox" checked={checked} disabled={manual||paused||disabled||!row.input}
+      <input type="checkbox" checked={checked} disabled={manual||twoStepReview(row.check)||paused||disabled||!row.input}
         aria-label={'Select '+job.company+' · '+job.title} onChange={toggle}/>
       <div className={q.name}><b>{job.title}</b><span>{job.company}{version?' · v'+version:''} · {descriptionKind(job)==='full'?'Full posting':'Check posting'}</span></div>
       <span className={q.pill} data-kind={checkable?'check':''} data-good={!manual&&!paused&&!!row.input||isSubmitted(job)}>{label}</span>
@@ -173,7 +173,7 @@ export default function DailyQueue({linkIds,threads,setThreads,data,actor,profil
     try{await forms.inspect(jobs)}
     finally{prepare(false);running.current=false}
   }
-  const ready=rows.filter(r=>r.input&&!manualFinish(r.target,r.check))
+  const ready=rows.filter(r=>r.input&&!twoStepReview(r.check)&&!manualFinish(r.target,r.check))
   useEffect(()=>{
     select(old=>{
       const keep=old.filter(sig=>rows.some(r=>r.input&&r.signature===sig))

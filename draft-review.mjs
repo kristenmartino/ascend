@@ -98,15 +98,37 @@ export function answerText(job,check){
     check.answers[i].split('\n').map(line=>'  '+line).join('\n'))
   return (prefix?prefix+'\n\n':'')+marker+'\n'+entries.join('\n\n')
 }
+// Only an untouched materials-only approval may enter this path. Reuse
+// the existing draft and approval transitions entirely in memory, so an
+// unchanged answer set still previews the exact next version and PDF name.
+export function canReviewAgain(job,check,actor){
+  const v=job?.versions?.at(-1)
+  return !!(job?.status==='Approved'&&actor&&v?.approvedBy===actor&&v.approvedAt&&!v.reviewedForm&&
+    !job.externalSubmission&&!job.historyDuplicate&&!job.priorFlag&&directDraft({...job,status:'Preparing'})&&
+    destination(job)?.provider==='greenhouse'&&check?.screen&&check.questions?.length&&
+    !check.liveTitle&&!check.reason&&!check.blocked&&!check.reviewOnly&&!check.preview&&
+    ['url','company','title','reqId','resume','coverLetter','answers'].every(k=>(job[k]??'')===(v[k]??'')))
+}
+export function renewedApproval(data,draft,actor,check){
+  const old=data.jobs.find(j=>j.id===draft.id)
+  if(!canReviewAgain(old,check,actor)||!screenStatus(check).proof||!check.confirmed||
+    identity(old)!==identity(draft)||old.versions.at(-1).number!==draft.versions.at(-1).number||
+    old.resume!==draft.resume||old.coverLetter!==draft.coverLetter||draft.answers!==answerText(old,check))
+    throw Error('Reopen this application and review the current version.')
+  requireClear(data,old)
+  const staged=saveJob(data,{...old,answers:draft.answers,status:'Preparing'},actor)
+  return saveJob(staged,staged.jobs.find(j=>j.id===old.id),actor,'approve')
+}
 // Local projection only. Never expose the queue's send input to a click handler.
 export function previewDraft(data,original,job,check,actor){
-  if(!directDraft(original)||identity(job)!==identity(original)||job.status==='Closed'||
+  const renewing=canReviewAgain(original,check,actor)
+  if((!directDraft(original)&&!renewing)||identity(job)!==identity(original)||job.status==='Closed'||
     !!job.coverLetter!==!!original.coverLetter||
     check?.liveTitle||!check?.confirmed||!screenStatus(check).proof)return {issue:'Check the current questions and review each answer.'}
   try{
     const draft={...job,answers:answerText(original,check)}
     requireClear(data,draft)
-    const next=inheritHistory(data,saveJob(data,draft,actor))
+    const next=inheritHistory(data,renewing?renewedApproval(data,draft,actor,check):saveJob(data,draft,actor))
     const staged=next.jobs.find(j=>j.id===draft.id)
     const row=reviewRow(next,staged,emailIn(staged.resume),check)
     if(!row.input||!row.docs)return {issue:row.issue||'Review the posting and materials.'}

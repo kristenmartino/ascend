@@ -5,7 +5,7 @@ const destination='https://job-boards.greenhouse.io/fiction/jobs/100'
 const fixtureHash=createHash('sha256').update(destination).digest('hex')
 import {reviewedQuestions as digest,menuLayout,verifyMenusOffline} from './greenhouse-menus.mjs'
 import {reviewedUpload,matchesApplication} from './greenhouse-packet.mjs'
-import {manualFinish,reviewNotice} from './review-transport.mjs'
+import {manualFinish,reviewNotice,changedReview} from './review-transport.mjs'
 test('offline menu check cannot authorize Greenhouse dispatch or survive form changes',async()=>{
  const t={url:destination,provider:'greenhouse'}
  const r={digest,questions:Array(6),screen:true,letter:false,literalMultipart:false,menusCheckedOffline:true}
@@ -47,5 +47,16 @@ test('bind file bytes to one exact reference, six answers, city and contact',asy
  for(let i=0;i<6;i++){
    const answers=screen.answers.with(i,i===5?'No':'Other')
    assert(!matchesApplication({...args,screen:{...screen,answers}},url,{job_application:job},fixtureHash))
+ }
+})
+test('two-step review explains the separate upload only on the verified inspection',()=>{
+ const t={provider:'greenhouse'}
+ const check={screen:true,literalMultipart:false,letter:false,menusCheckedOffline:true,twoStepReady:true,questions:Array(6)}
+ assert(!manualFinish(t,check))
+ assert(changedReview({status:'Approved',versions:[{}]},check))
+ assert.match(reviewNotice(check),/Approval only saves this review/)
+ assert.match(reviewNotice(check),/matching confirmation page/)
+ for(const delta of [{twoStepReady:false},{menusCheckedOffline:false},{letter:true},{questions:[]},{reason:'changed'},{preview:true}]){
+   assert(manualFinish(t,{...check,...delta}))
  }
 })

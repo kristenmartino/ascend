@@ -1,5 +1,5 @@
-// Audit intercepted test requests only. These checks do not authorize a
-// request and are never evidence of an employer receipt.
+// Match the browser-generated upload and application before allowing either.
+// Matching content alone is never evidence of employer acceptance.
 import {boardMatches,reviewedBoard,reviewedQuestions} from './greenhouse-menus.mjs'
 import {currentProof} from './screening.mjs'
 const uploadOrigin='https://grnhse-prod-jben-us-east-1.s3.amazonaws.com'

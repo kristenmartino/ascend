@@ -2,7 +2,7 @@ import {useEffect,useMemo,useState} from 'react'
 import {useFormChecks} from './FormAssist'
 import {Questions} from './Questions'
 import {Packet} from './FinalView'
-import {directDraft,identity,previewDraft} from './draft-review.mjs'
+import {canReviewAgain,directDraft,identity,previewDraft} from './draft-review.mjs'
 import {currentProof,screenStatus,screenTime} from './screening.mjs'
 import {destination} from './delivery.mjs'
 import {submissionsPaused} from './submission-pause.mjs'
@@ -15,9 +15,11 @@ export function ReviewSteps({tabs=steps,section,move,disabled,ready=true}:any){
 }
 
 export function useDraftFlow({original,job,data,actor,checkForm,profile}:any){
-  const active=!!checkForm&&directDraft(original)
+  const [renewal,setRenewal]=useState<any>(null)
+  const renewing=!!renewal
+  const active=!!checkForm&&(directDraft(original)||renewing)
   const forms=useFormChecks(data,checkForm,profile)
-  const same=active&&identity(original)===identity(job)&&job.status!=='Closed'&&
+  const same=active&&(!renewing||renewal.data===data&&renewal.actor===actor&&renewal.original===original)&&identity(original)===identity(job)&&job.status!=='Closed'&&
     Boolean(original.coverLetter)===Boolean(job.coverLetter)
   const saved=active?forms.report(original):null
   const check=same?saved:null
@@ -25,11 +27,11 @@ export function useDraftFlow({original,job,data,actor,checkForm,profile}:any){
   const [,tick]=useState(0)
   const [rendered,setRendered]=useState(null)
   useEffect(()=>{
-    if(!active)return
+    if(!active||renewing)return
     // Start only for the opened draft. Never fan out across the queue.
     const timer=setTimeout(()=>void forms.inspect([original]),0)
     return ()=>clearTimeout(timer)
-  },[active,original])
+  },[active,original,renewing])
   useEffect(()=>{
     if(!check?.screen||check.reason)return
     const left=check.at+screenTime-Date.now()
@@ -52,7 +54,12 @@ export function useDraftFlow({original,job,data,actor,checkForm,profile}:any){
     reading||!check?'Preparing questions and suggested answers from the public form…':
     check.reason||check.blocked||check.liveTitle?'The form needs attention. Review the saved materials and check the questions.':
     total?check.answers.filter(Boolean).length+' of '+total+' answers prepared. Review each suggestion before approval.':'No additional questions found.'
-  return {active,forms,same,check,reading,ready,review,edited,message,setRendered,rendered:ready&&rendered===review?.row,
+  return {active,renewing,beginReview:(value)=>{
+    if(!canReviewAgain(original,value,actor))return false
+    forms.update(original,{...value,confirmed:false})
+    setRenewal({data,actor,original})
+    return true
+  },forms,same,check,reading,ready,review,edited,message,setRendered,rendered:ready&&rendered===review?.row,
     canPreview:!!status.proof&&!reading&&same&&!check?.liveTitle,
     confirm:()=>forms.update(original,{...check,confirmed:true}),
     invalidate:()=>{if(check?.confirmed)forms.update(original,{...check,confirmed:false})}}

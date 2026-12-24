@@ -1,3 +1,5 @@
+import {attachTwoStep,driveTwoStep,twoStepShape,isSetup,setupFor} from './greenhouse-two-step.mjs'
+import {boardMatches} from './greenhouse-menus.mjs'
 import {verifyMenusOffline,localSuggestion} from './greenhouse-menus.mjs'
 import {priorReceipt,restrictDelivery,lockDelivery,receiptAfterClick} from './receipt-evidence.mjs'
 import {closeBrowser} from './delivery-budget.mjs'
@@ -65,7 +67,11 @@ export function inspectForm(meta,values=null,verify=false){
     form.noValidate||form.target||['formmethod','formtarget','formenctype','formnovalidate'].some(a=>submit.hasAttribute(a))))return {reason:'changed'}
   const caption=native?submit.value:submit.innerText
   if(!/^submit (your )?application$/i.test(caption.trim()))return {reason:'changed'}
-  if(!resume||resume.type!=='file'||resume.disabled||resume.form!==form)return {reason:'changed'}
+  // Greenhouse replaces the file input with the name after the storage response.
+  const replaced=!values&&!verify&&!meta.delivering&&meta.provider==='greenhouse'&&
+    typeof meta.uploadedName==='string'&&meta.uploadedName.endsWith('.pdf')&&
+    !resume&&!form.querySelector('input[type=file]')
+  if(!replaced&&(!resume||resume.type!=='file'||resume.disabled||resume.form!==form))return {reason:'changed'}
   if(brook&&form.querySelector('#input_8_4')?.value!=='Yes')return {reason:'questions'}
   const known=new Set([resume,cover,brook&&form.querySelector('#input_8_4')])
   for(const [key,selector] of Object.entries(fields)){
@@ -207,13 +213,15 @@ export async function drive(page,meta,docs,beforeSubmit,guard=async()=>{}){
 export async function inspectDirect(target,job,privateReview=false){
   return runDirect(target,job,null,null,privateReview===true)
 }
-export async function submitApplication({target,docs},guard){
+export async function submitApplication({target,docs,twoStep=false},guard){
+  if(twoStep===true&&!target.assist)return runDirect(target,docs,docs,guard,false,true)
   if(target.assist)return visitForm(launchBrowser,target,{company:docs.company,title:docs.title,reqId:target.reqId},docs,guard)
   return runDirect(target,docs,docs,guard)
 }
 // Server-only capability. Never read this from a client or a form report.
 submitApplication.verifiesLiteralMultipart=true
-async function runDirect(target,job,docs,guard,privateReview=false){
+submitApplication.verifiesGreenhouseTwoStep=true
+async function runDirect(target,job,docs,guard,privateReview=false,twoStep=false){
   let browser,attempted=false
   try{
     let mismatch=''
@@ -244,15 +252,24 @@ async function runDirect(target,job,docs,guard,privateReview=false){
           : staticHosts.includes(u.hostname)&&['script','stylesheet','font'].includes(req.resourceType()))
         : ok&&['GET','HEAD','OPTIONS'].includes(req.method())
     }
-    let sealed=false
-    if(docs)await restrictDelivery(page,target.url,read)
+    let sealed=false,gate,setupRequest,configured=false
+    const matching=target.provider==='greenhouse'&&boardMatches(target.url)
+    if(docs&&twoStep)gate=await attachTwoStep(page,target,guard)
+    else if(docs)await restrictDelivery(page,target.url,read)
     else{
       await page.setRequestInterception(true)
+      if(matching)page.on('response',async res=>{
+        if(res.request()===setupRequest)configured=!!await setupFor(res).catch(()=>null)
+      })
       page.on('request',req=>{
         if(sealed){
           const reply=localSuggestion(req,page)
           void (reply?req.respond(reply):req.abort()).catch(()=>{})
           return
+        }
+        if(matching&&!setupRequest&&req.frame()===page.mainFrame()&&isSetup(req)){
+          setupRequest=req
+          return void req.continue().catch(()=>{})
         }
         void (read(req)?req.continue():req.abort()).catch(()=>{})
       })
@@ -297,8 +314,10 @@ async function runDirect(target,job,docs,guard,privateReview=false){
       const literal=await page.evaluate(inspectForm,{...meta,delivering:true})
       const result={...report,letter:!!checked.letter,literalMultipart:!literal.reason}
       if(!privateReview&&await verifyMenusOffline(page,target,result,()=>{sealed=true}))result.menusCheckedOffline=true
+      if(result.menusCheckedOffline&&configured&&await page.evaluate(twoStepShape))result.twoStepReady=true
       return result
     }
+    if(gate)return await driveTwoStep(page,gate,{...target,title:docs.title,withLetter:!!docs.coverLetter,priorReceipt},docs,guard,inspectForm)
     return await drive(page,{...target,title:docs.title,withLetter:!!docs.coverLetter},docs,async()=>{
       if(!target.screen)await guard()
       attempted=true
