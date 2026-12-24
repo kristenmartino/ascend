@@ -1,0 +1,46 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {reviewedBoard as destination,reviewedQuestions as digest,menuLayout,verifyMenusOffline} from './greenhouse-menus.mjs'
+import {reviewedUpload,matchesApplication} from './greenhouse-packet.mjs'
+import {manualFinish,reviewNotice} from './review-transport.mjs'
+test('offline menu check cannot authorize Greenhouse dispatch or survive form changes',async()=>{
+ const t={url:destination,provider:'greenhouse'}
+ const r={digest,questions:Array(6),screen:true,letter:false,literalMultipart:false,menusCheckedOffline:true}
+ assert(menuLayout(t,r))
+ assert(manualFinish(t,r))
+ assert.match(reviewNotice(r),/offline/)
+ assert(!menuLayout(t,{...r,digest:'b'.repeat(64)}))
+ assert(!menuLayout({...t,url:destination+'1'},r))
+ let sealed=false
+ assert(!await verifyMenusOffline({url:()=>destination,setOfflineMode:async()=>{},evaluate:async()=>true},t,r,()=>{sealed=true}))
+ assert(sealed)
+})
+test('bind file bytes to one exact reference, six answers, city and contact',async()=>{
+ const origin='https://grnhse-prod-jben-us-east-1.s3.amazonaws.com'
+ const url='https://boards.greenhouse.io/evio/jobs/4747846005'
+ const fd=new FormData(), name='example.pdf',bytes=Buffer.from('%PDF-test')
+ fd.set('key','example')
+ fd.set('file',new Blob([bytes],{type:'application/pdf'}),name)
+ const attachment=await reviewedUpload(origin,fd,name,bytes)
+ assert(attachment)
+ assert.equal(await reviewedUpload(origin,fd,name,Buffer.from('%PDF-fail')),null)
+ const contact={first:'Alex',last:'Taylor',phone:'2025550100',email:'alex@example.org'}
+ const city={reviewed:'Orlando, FL',label:'Orlando, Florida, United States',latitude:28.5383,longitude:-81.3792}
+ const screen={digest,letter:false,at:Date.now(),answers:['United States +1',city.reviewed,'First','Second','https://example.org','Yes']}
+ const args={destination,screen,contact,city,attachment}
+ const answers_attributes=Object.fromEntries(['9206342005','9206343005','9206143005','9206145005'].map((question_id,priority)=>
+   [question_id,{question_id,priority,...(priority===3?{boolean_value:1}:{text_value:screen.answers[priority+2]})}]))
+ const job={first_name:contact.first,last_name:contact.last,email:contact.email,phone:'+1'+contact.phone,answers_attributes,
+    demographic_answers:[],data_compliance:{},attachments:{},from_job_board_renderer:true,employments:[],location:city.label,
+    latitude:String(city.latitude),longitude:String(city.longitude),resume_url:origin+'/example',resume_url_filename:name,
+    educations:[],mapped_url_token:null,appcast_click_id:null,time_zone:'UTC'}
+ const matches=(delta={},request=url)=>matchesApplication(args,request,{job_application:{...job,...delta}})
+ assert(matches())
+ for(const delta of [{email:'wrong'},{location:'Other'},{longitude:'0'},{resume_url:origin+'/other'},{resume_url_filename:'other.pdf'},
+   {extra:1},{answers_attributes:{}},{demographic_answers:['extra']}])assert(!matches(delta))
+ assert(!matches({},url+'1'))
+ for(let i=0;i<6;i++){
+   const answers=screen.answers.with(i,i===5?'No':'Other')
+   assert(!matchesApplication({...args,screen:{...screen,answers}},url,{job_application:job}))
+ }
+})

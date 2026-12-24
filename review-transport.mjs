@@ -9,3 +9,9 @@ export function changedReview(job,check){
   return !!(approved&&check?.screen&&(approved.digest!==check.digest||approved.letter!==check.letter||
     approved.answers?.length!==check.answers?.length||approved.answers?.some((a,i)=>a!==check.answers?.[i])))
 }
+
+export function reviewNotice(check){
+  return check?.menusCheckedOffline===true&&check?.literalMultipart===false
+    ? 'Manual finish required. Ascend tested the three dropdowns offline with sample answers. Greenhouse uploads your résumé separately. Approval saves your review without sending anything.'
+    : manualNotice
+}

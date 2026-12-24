@@ -5,6 +5,9 @@ import {deliverSingle,reconcile,workspaceStore} from '../../application-service.
 import {requestBudget} from '../../delivery-budget.mjs'
 import {submitApplication,inspectDirect} from '../../employer-browser.mjs'
 
+import {connection} from '../../journal-connection.mjs'
+import {matchesRecipient} from '../../signed-materials.mjs'
+
 export const config={api:{bodyParser:{sizeLimit:'4kb'}},maxDuration:90}
 
 export default async function handler(req:NextApiRequest,res:NextApiResponse){
@@ -26,14 +29,16 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse){
   const origin=process.env.ASCEND_APPLICATION_ORIGIN
   if(!origin||!origin.startsWith('https://')||req.headers.origin!==origin||
      req.headers['sec-fetch-site']!=='same-origin')return res.status(403).end()
-  const secret=recovery?process.env.ASCEND_RECOVERY_TOKEN:process.env.ASCEND_DELIVERY_TOKEN
-  if(!secret||secret===key||'Bearer '+secret===auth||
-     process.env.ASCEND_RECOVERY_TOKEN===process.env.ASCEND_DELIVERY_TOKEN)return res.status(503).end()
+  const delivery=process.env.ASCEND_DELIVERY_DB, recoveryDb=process.env.ASCEND_RECOVERY_DB
+  if(!delivery||!recoveryDb||delivery===recoveryDb)return res.status(503).end()
   const budget=requestBudget()
-  const store=workspaceStore(base,key,auth,fetch,secret,budget)
-  let actor
-  try{actor=await store.account()}catch{return res.status(401).end()}
+  let channel
   try{
+    channel=connection(base,recovery?'recovery':'delivery',recovery?recoveryDb:delivery)
+    const store=workspaceStore(base,key,auth,fetch,channel,budget)
+    let actor
+    try{actor=await store.account()}catch{return res.status(401).end()}
+    if(!await matchesRecipient(actor))return res.status(403).end()
     const data=(await store.read())?.data
     if(recovery?!canRecover(data):workspacePaused(data))return res.status(423).json({error:pauseMessage})
     // Reconciliation gets no browser or sender. Every call checks the original authenticated owner.
@@ -42,5 +47,5 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse){
     return res.status(result.status).json(result)
   }catch{
     return res.status(503).end()
-  }
+  }finally{await channel?.close()}
 }

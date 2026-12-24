@@ -1,3 +1,4 @@
+import {verifyMenusOffline,localSuggestion} from './greenhouse-menus.mjs'
 import {priorReceipt,restrictDelivery,lockDelivery,receiptAfterClick} from './receipt-evidence.mjs'
 import {closeBrowser} from './delivery-budget.mjs'
 import {leverPreview} from './lever-preview.mjs'
@@ -243,10 +244,18 @@ async function runDirect(target,job,docs,guard,privateReview=false){
           : staticHosts.includes(u.hostname)&&['script','stylesheet','font'].includes(req.resourceType()))
         : ok&&['GET','HEAD','OPTIONS'].includes(req.method())
     }
+    let sealed=false
     if(docs)await restrictDelivery(page,target.url,read)
     else{
       await page.setRequestInterception(true)
-      page.on('request',req=>{void (read(req)?req.continue():req.abort()).catch(()=>{})})
+      page.on('request',req=>{
+        if(sealed){
+          const reply=localSuggestion(req,page)
+          void (reply?req.respond(reply):req.abort()).catch(()=>{})
+          return
+        }
+        void (read(req)?req.continue():req.abort()).catch(()=>{})
+      })
     }
     const response=await page.goto(target.url,{waitUntil:'domcontentloaded',timeout:14000})
     if(response?.status()===410)return {reason:'closed'}
@@ -286,7 +295,9 @@ async function runDirect(target,job,docs,guard,privateReview=false){
       }
       if(mismatch)return {...report,blocked:'Live title differs from the saved role. Verify the posting in Role first.',liveTitle:mismatch}
       const literal=await page.evaluate(inspectForm,{...meta,delivering:true})
-      return {...report,letter:!!checked.letter,literalMultipart:!literal.reason}
+      const result={...report,letter:!!checked.letter,literalMultipart:!literal.reason}
+      if(!privateReview&&await verifyMenusOffline(page,target,result,()=>{sealed=true}))result.menusCheckedOffline=true
+      return result
     }
     return await drive(page,{...target,title:docs.title,withLetter:!!docs.coverLetter},docs,async()=>{
       if(!target.screen)await guard()
