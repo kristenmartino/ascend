@@ -318,3 +318,13 @@
 @media(max-width:1240px){.app .actor{display:none}}
 @media(max-width:1030px){.app .header .frame{flex-wrap:wrap;padding-top:11px;gap:6px}.app .nav{order:3;overflow-x:auto;width:100%;min-height:45px;gap:22px}}
 @media(max-width:550px){.app .nav{gap:16px}.app .nav button{font-size:13px}}
+
+.batchTools{margin:0 0 32px;border:1px solid var(--line);border-radius:14px;padding:16px;background:white}
+.batchTools>summary{cursor:pointer;font-weight:650;color:var(--pine)}
+.privateTools{font-size:13px;color:var(--muted);margin-bottom:12px}
+.app .wide:has([aria-label="Application review"]){width:min(1120px,96vw)}
+.wide .footer{flex-wrap:wrap}
+@media(max-width:620px){
+  .wide .footer{gap:6px;padding:10px}
+  .wide .footer button{font-size:12px;padding:8px;min-height:38px}
+}

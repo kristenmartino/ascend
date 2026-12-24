@@ -29,24 +29,33 @@ export default function FinalView({row,paused}:any){
   </div>
 }
 
-function Packet({row,paused}:any){
+export function Packet({row,paused,onRendered}:any){
   const {docs,input,check}=row
-  const [file,setFile]=useState<{url:string,name:string}|null>(null)
+  const [files,setFiles]=useState<any[]>([])
   const [failed,fail]=useState(false)
   useEffect(()=>{
-    let active=true,url=''
+    let active=true
+    const urls:string[]=[]
     async function render(){
       const {filename,makePdf}=await import('./application-pdf.mjs')
-      const bytes=await makePdf(docs,'resume')
-      if(!active||!currentProof(input.screen))return
-      url=URL.createObjectURL(new Blob([new Uint8Array(bytes)],{type:'application/pdf'}))
-      setFile({url,name:filename(docs,'resume')})
+      const parts=['resume']
+      if(check.letter&&docs.coverLetter)parts.push('coverLetter')
+      const next=[]
+      for(const kind of parts){
+        const bytes=await makePdf(docs,kind)
+        if(!active||!currentProof(input.screen))return
+        const url=URL.createObjectURL(new Blob([new Uint8Array(bytes)],{type:'application/pdf'}))
+        urls.push(url)
+        next.push({url,name:filename(docs,kind),kind})
+      }
+      setFiles(next)
+      onRendered?.(row)
     }
     render().catch(()=>{if(active)fail(true)})
-    return ()=>{active=false;if(url)URL.revokeObjectURL(url)}
+    return ()=>{active=false;urls.forEach(url=>URL.revokeObjectURL(url))}
   },[row])
-  if(failed)return <p className={q.warn} role="alert">The résumé PDF could not be prepared. Close the review and check your materials.</p>
-  if(!file)return <p role="status">Preparing the résumé PDF…</p>
+  if(failed)return <p className={q.warn} role="alert">The application PDF could not be prepared. Close the review and check your materials.</p>
+  if(!files.length)return <p role="status">Preparing the résumé PDF…</p>
   return <section aria-label="Application review" className={q.packet}>
     <header>
       <div><h3>{docs.title}</h3><p>{docs.company} · {docs.reqId&&<>Requisition {docs.reqId} · </>}Version {input.version}</p></div>
@@ -64,14 +73,15 @@ function Packet({row,paused}:any){
         </div>)}</dl>
       </div>
       <div>
-        <h4>Résumé only</h4>
+        {files.map(file=><div key={file.kind}>
+        <h4>{file.kind==='coverLetter'?'Cover letter':files.length===1?'Résumé only':'Résumé'}</h4>
         <a href={file.url} download={file.name}>{file.name}</a>
-        <object data={file.url} type="application/pdf" aria-label="Résumé PDF">
+        <object data={file.url} type="application/pdf" aria-label={file.kind==='coverLetter'?'Cover letter PDF':'Résumé PDF'}>
           <div className={q.transcript}>
-            <p>Résumé text · Download the PDF above to check the layout.</p>
-            <div>{docs.resume}</div>
+            <p>Download the PDF above to check the layout.</p>
+            <div>{docs[file.kind]}</div>
           </div>
-        </object>
+        </object></div>)}
       </div>
     </div>
   </section>

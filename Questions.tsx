@@ -9,7 +9,7 @@ import {formMessages} from './assist.mjs'
 import s from './Workspace.module.css'
 import q from './DailyQueue.module.css'
 
-export function Questions({readPosting,row,forms,disabled,inspect}:any){
+export function Questions({readPosting,row,forms,disabled,inspect,expanded=false}:any){
   const {job,check,target,version}=row
   const [copied,tell]=useState('')
   const busy=forms.reading===job.id
@@ -43,16 +43,16 @@ export function Questions({readPosting,row,forms,disabled,inspect}:any){
     </div>
     {check?.reason&&<p className={q.warn}>{formMessages[check.reason]||'Check the posting on the employer site.'}</p>}
     {drafts>0&&!check.confirmed&&<div className={q.draftLine}>{drafts} suggested {drafts===1?'answer':'answers'} · Review before confirming</div>}
-    {!!questions.length&&<details className={q.questions}>
+    {!!questions.length&&<details className={q.questions} open={expanded||undefined}>
       <summary>{check.confirmed?'Review confirmed answers':'Review questions'} · {questions.length-missing} of {questions.length} answered</summary>
-      <p>Review saved preferences before reuse. Written examples stay available for reference. Unsaved responses stay in this view. Confirming is separate from applying.</p>
+      {expanded?<p>Review application confirms these answers for the preview. They stay in this window until you save or approve the shared draft.</p>:<p>Review saved preferences before reuse. Written examples stay available for reference. Unsaved responses stay in this view. Confirming is separate from applying.</p>}
       {reuse&&<button className={s.btn} disabled={disabled} onClick={()=>forms.reuse(job)}>Use matching answers ({reused} saved in this view)</button>}
       {questions.map((f,i)=>{
         const value=check.answers[i]||''
         const common={'aria-label':f.label,value,disabled,onChange:e=>change(i,e.target.value)}
         const canReuse=commonAnswer(f,job)
         const saved=savedAnswer(job,f,forms.approvedBook)
-        const remember=canRemember(f,job)&&!!canReuse&&!!reusableKey(f,job)&&accepts(f,value)&&!saved
+        const remember=!expanded&&canRemember(f,job)&&!!canReuse&&!!reusableKey(f,job)&&accepts(f,value)&&!saved
         return <div className={q.entry} key={f.key+'-'+i}>
           <label><span>{i+1}. {f.label}</span>
             {f.personal||f.blocked?<small>{f.personal?'Personal choice or acknowledgement. Complete on the employer site.':f.problem||'Complete this step on the employer site.'}</small>:
@@ -69,9 +69,9 @@ export function Questions({readPosting,row,forms,disabled,inspect}:any){
             onClick={()=>forms.remember(f,value,job)}>{forms.bank[reusableKey(f,job)]===value?'Available to reuse':'Reuse in this view only'}</button>}
         </div>
       })}
-      <SaveAnswers rows={[row]} forms={forms} disabled={disabled}/>
+      {!expanded&&<SaveAnswers rows={[row]} forms={forms} disabled={disabled}/>}
       <div className={q.actions}>
-        {!check.blocked&&<button className={s.btn} disabled={disabled||!!missing||check.confirmed||!screenStatus({...check,confirmed:true}).proof} onClick={confirm}>{check.confirmed?'Answers confirmed':'Confirm these answers'}</button>}
+        {!expanded&&!check.blocked&&<button className={s.btn} disabled={disabled||!!missing||check.confirmed||!screenStatus({...check,confirmed:true}).proof} onClick={confirm}>{check.confirmed?'Answers confirmed':'Confirm these answers'}</button>}
         <button className={s.link} disabled={disabled} onClick={copy}>Copy questions and answers</button>
       </div>
       {copied&&<p role="status">{copied}</p>}

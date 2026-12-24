@@ -1,3 +1,5 @@
+import {ReviewSteps,steps} from './DraftFlow'
+import s from './Workspace.module.css'
 import BlankFormReview from './BlankFormReview'
 import {eligibleReview} from './public-comparison.mjs'
 import PrivateUsDefaults from './PrivateUsDefaults'
@@ -6,7 +8,9 @@ import {training,intro,ready,hasReplacement,pin,replacement} from './signed-mate
 import p from './PrivatePacket.module.css'
 import m from './SignedMaterials.module.css'
 
-export default function SignedMaterials({access,issue}){
+export default function SignedMaterials({access,issue,open,close,onSummary,Dialog,show}:any){
+  const [step,setStep]=useState(0)
+  const top=useRef<HTMLDivElement>(null)
   const [entry,setEntry]=useState<any>(null)
   const [working,busy]=useState(true)
   const [problem,warn]=useState('')
@@ -132,14 +136,41 @@ export default function SignedMaterials({access,issue}){
   function reload(){
     if(!dirty.current||window.confirm('Discard unsaved edits and reopen the saved review?'))void run()
   }
-  return <section className={m.panel} aria-label="Private materials review">
+  useEffect(()=>{
+    const d=entry?.packet.draft
+    onSummary(d?{id:'private-materials',title:d.role,company:d.employer,location:entry.packet.listing.categories.location,
+      status:entry.state.approval&&!entry.conflict?'Approved':'Preparing',source:'Private · Only you'}:null)
+    return ()=>onSummary(null)
+  },[entry,onSummary])
+  useEffect(()=>{
+    if(!open)setStep(0)
+    if(top.current)top.current.parentElement.scrollTop=0
+  },[open,step])
+  function leave(){
+    if(working||dirty.current&&!window.confirm('Discard unsaved private answers?'))return
+    dirty.current=false
+    close()
+  }
+  const draft=entry?.packet.draft
+  const normal=!!entry&&!entry.conflict
+  if(!open)return !draft?<div className={s.privateTools}>
+    {working?<span role="status">Checking private drafts…</span>:
+     <button className={s.link} type="button" onClick={show}>{problem||issue?'Reopen private draft':'Import private draft'}</button>}
+  </div>:null
+  return <Dialog wide title={draft?.role||'Private draft'} subtitle={(draft?.employer||'Review')+' · Only you'}
+    busy={working} close={leave} dismiss="Close"
+    tabs={normal?<ReviewSteps section={steps[step]} move={t=>setStep(steps.indexOf(t))} disabled={working}/>:null}
+    footer={normal?<>{step>0&&<button className={s.btn} disabled={working} onClick={()=>setStep(step-1)}>Back</button>}
+      {step<2&&<button className={s.primary} disabled={working} onClick={()=>setStep(step+1)}>{step===0?'Review questions':'Review application'}</button>}</>:null}>
+    <div ref={top}/>
+    <section className={m.panel} aria-label="Private materials review">
     <div className={m.top}>
       <span className={p.kicker}>Private materials · Only you</span>
       <strong className={m.pause}>Sending paused</strong>
     </div>
     {problem&&<div role="alert" className={m.card}><p className={m.warn}>{problem}</p>
       <button type="button" className={m.secondary} disabled={working} onClick={reload}>Reload saved review</button></div>}
-    {entry?.conflict?<CompareAnswers key={version} {...entry} run={run} disabled={working||!!problem}/>:entry?<Review access={access} key={version} {...entry} run={run} dirty={dirty} working={working} problem={problem}/>:
+    {entry?.conflict?<CompareAnswers key={version} {...entry} run={run} disabled={working||!!problem}/>:entry?<Review step={step} access={access} key={version} {...entry} run={run} dirty={dirty} working={working} problem={problem}/>:
       working?<p role="status">Checking your private materials…</p>:!problem&&<section className={m.card}>
         <h2>{issue?'Private import unconfirmed':'Add a private review'}</h2>
         <p>Choose the original packet only once. It is encrypted in this Chrome profile and saved to your private account. Clearing site data can make this review unavailable.</p>
@@ -147,10 +178,10 @@ export default function SignedMaterials({access,issue}){
           const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file)void run('import',file)
         }}/></label>
       </section>}
-  </section>
+  </section></Dialog>
 }
 
-function Review({access,packet,state,run,dirty,working,problem,minimumVerified=false}){
+function Review({step,access,packet,state,run,dirty,working,problem,minimumVerified=false}){
   const {draft:d,listing,notice,bytes,source}=packet
   const [values,setValues]=useState<string[]>(state.answers)
   const [checked,setChecked]=useState([false,false,false])
@@ -181,23 +212,23 @@ function Review({access,packet,state,run,dirty,working,problem,minimumVerified=f
   const labels=['Full name','Email','Phone','Current location','LinkedIn']
   const checks=['I checked my contact details and current location.','I reviewed all four answers for this job.','I opened and reviewed the attached résumé.']
   return <>
-    <h2 className={m.title}>{d.employer} · {d.role}</h2>
+    {step===2&&<p className={s.notice}>{d.destination}</p>}
     <p className={m.subtitle}>{listing.categories.location} · {listing.workplaceType} · ${salary.min}–${salary.max} per hour · Private revision {state.revision}</p>
-    <div className={m.layout}>
+    <div className={m.stack}>
       <div className={m.stack}>
-        {approved&&eligibleReview({packet,state,conflict:null})&&
+        {step===2&&approved&&eligibleReview({packet,state,conflict:null})&&
           <BlankFormReview access={access} packet={packet} state={state}/>}
-        <section className={m.card}>
+        {step!==1&&<section className={m.card}>
           <h2>Contact details</h2>
           <dl className={p.facts}>{['name','email','phone','location','LinkedIn'].map((key,i)=>
             <div key={key} className={m.row}><dt>{labels[i]}</dt><dd>{d.contact[key]}</dd></div>)}</dl>
           <p>Lever still needs a matching location selection before submission.</p>
           <small>Left blank · {d.optionalFieldsLeftBlank.join(', ')}</small>
-        </section>
-        <section className={m.card}>
+        </section>}
+        {step!==0&&<section className={m.card}>
           <h2>Employer questions</h2>
-          <p>{approved?'Clear materials approval to edit these answers.':'Select both eligibility answers and check the written responses.'}</p>
-          {d.questions.map((q,i)=><fieldset disabled={disabled} key={i} className={m.field}>
+          {step===1&&<p>{approved?'Clear materials approval to edit these answers.':'Select both eligibility answers and check the written responses.'}</p>}
+          {d.questions.map((q,i)=>step===2?<div key={i}><b>{i+1}. {q.prompt}</b><p className={s.pre}>{values[i]||'Needs an answer'}</p></div>:<fieldset disabled={disabled} key={i} className={m.field}>
             <legend>{i+1}. {q.prompt}</legend>
             {i<2?<div className={m.options}>{['Yes','No'].map(v=><label key={v}>
               <input type="radio" name={'question-'+i} checked={values[i]===v} onChange={()=>edit(i,v)}/>{v}
@@ -205,10 +236,11 @@ function Review({access,packet,state,run,dirty,working,problem,minimumVerified=f
               maxLength={5000} rows={9} onChange={e=>edit(i,e.target.value)}/>}
           </fieldset>)}
           <details><summary>Employer’s AI disclosure and application destination</summary><p>{notice}</p><small>{d.destination}</small></details>
-        </section>
-        <PrivateUsDefaults access={access} packet={packet} answers={values} disabled={working||!!problem}/>
+          {step===1&&!approved&&<button type="button" className={m.secondary} disabled={disabled||!dirty.current} onClick={e=>act('save',e.isTrusted&&dirty.current)}>Save private draft</button>}
+        </section>}
+        {step===1&&<PrivateUsDefaults access={access} packet={packet} answers={values} disabled={working||!!problem}/>}
       </div>
-      <aside className={m.stack}>
+      {step!==1&&<aside className={m.stack}>
         <section className={m.card}>
           {(source===intro.source||source===training.source)&&!working&&!problem&&
             <p role="status">{source===training.source?'Training and demos':'Revised opening'} · {approved?'This PDF is approved for private review.':'Open this PDF and check the contents before approving.'}</p>}
@@ -249,7 +281,7 @@ function Review({access,packet,state,run,dirty,working,problem,minimumVerified=f
               }}/></label>
           </details>}
         </section>
-        <section className={m.card}>
+        {(step===2||approved)&&<section className={m.card}>
           <h2>Materials approval</h2>
           <p>Only your account can access this review in this Chrome profile. Keep this browser’s site data to retain access.</p>
           <p>Approval covers only these materials. Nothing is sent to the employer.</p>
@@ -266,13 +298,13 @@ function Review({access,packet,state,run,dirty,working,problem,minimumVerified=f
           </>}
           {minimumVerified&&!working&&!problem&&!dirty.current&&<small role="status">One-time save size verified.</small>}
           <small role="status">{working?'Verifying saved version…':problem?'Reload before making a decision.':dirty.current?'Unsaved edits. Save before leaving Review.':'Saved privately · Revision '+state.revision}</small>
-        </section>
-        <section className={m.card}>
+        </section>}
+        {step===2&&<section className={m.card}>
           <h2>What remains before applying</h2>
           <p>Review of a filled employer form is unavailable. The blank form comparison cannot transfer files or apply.</p>
           <p>Once available, you’ll need to check the live questions and location, authorize any résumé transfer, verify the processed file and answers, then give separate final permission. Sending remains paused.</p>
-        </section>
-      </aside>
+        </section>}
+      </aside>}
     </div>
   </>
 }

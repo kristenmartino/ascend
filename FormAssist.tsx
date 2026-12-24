@@ -1,3 +1,4 @@
+import {prepareSaved} from './draft-review.mjs'
 import {draftAnswers} from './answer-drafts.mjs'
 import {reusableKey,reuseAnswers,screenTime} from './screening.mjs'
 import {answerIndex,restoreAnswers,withAnswers,sessionPreference,recheckValues,sponsorConflict} from './answer-memory.mjs'
@@ -132,6 +133,7 @@ export function useFormChecks(data,checkForm,profile:any=null,save=null){
             if(!info.liveTitle&&!info.reason){
               value=restoreAnswers(job,value,approvedBook)
               value=await draftAnswers(job,value,source,(window as any).LanguageModel,signal).catch(()=>value)
+              value=prepareSaved(job,value)
             }
           }else if(onlyDrafts)continue
           else value=await planForm(info,(window as any).LanguageModel,signal)
