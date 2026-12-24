@@ -1,7 +1,7 @@
 import {fictional} from './history/fictional.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {materialsFallback,answerText,directDraft,prepareSaved,previewDraft} from './draft-review.mjs'
+import {canReviewAgain,renewedApproval,materialsFallback,answerText,directDraft,prepareSaved,previewDraft} from './draft-review.mjs'
 import {blankJob,workspace,saveJob} from './workflow.mjs'
 import {workspacePaused,submissionHold} from './submission-pause.mjs'
 
@@ -126,4 +126,32 @@ test('approval, reload, new blank check and fresh confirmation retain only the r
   assert.equal(prepareSaved({...j,id:'other'},input).blocked?.includes('approval'),true)
   assert.ok(!prepareSaved({...j,attemptIds:['previous']},input).answers.some(Boolean))
   assert.ok(workspacePaused(next)&&submissionHold)
+})
+
+test('a materials-only approval can become a fresh review with unchanged or edited answers',()=>{
+  const initial=fictional(saveJob(data,original,actor,'approve'))
+  const snapshot=structuredClone(initial),old=initial.jobs[0]
+  assert(canReviewAgain(old,check,actor))
+  for(const answers of [values,values.with(2,'A new answer.')]){
+    const proof={...check,answers}
+    const review=previewDraft(initial,old,old,proof,actor)
+    assert.ok(review.row,review.issue)
+    assert.equal(review.row.version,2)
+    assert.deepEqual(initial,snapshot)
+    const next=bindReview(renewedApproval(initial,review.draft,actor,proof),old.id,review)
+    const updated=next.jobs[0]
+    assert.deepEqual(updated.versions[0],old.versions[0])
+    assert.equal(updated.versions.length,2)
+    assert.deepEqual(updated.versions[1].reviewedForm.answers,answers)
+    assert.equal(updated.resume,old.resume)
+    assert(!canReviewAgain(updated,proof,actor))
+    assert.equal(updated.status,'Approved')
+    assert(!updated.dispatch&&!updated.submittedAt&&workspacePaused(next)&&submissionHold)
+    assert.deepEqual(initial,snapshot)
+    assert.throws(()=>renewedApproval(initial,review.draft,actor,{...proof,at:0}))
+  }
+  assert(!canReviewAgain(old,check,'another@example.invalid'))
+  assert(!canReviewAgain({...old,attemptIds:['prior']},check,actor))
+  assert(!canReviewAgain({...old,versions:[{dispatch:{state:'manual'}},...old.versions]},check,actor))
+  assert(!previewDraft(initial,old,old,{...check,confirmed:false},actor).row)
 })

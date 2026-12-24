@@ -1,3 +1,4 @@
+import {canReviewAgain} from './draft-review.mjs'
 import AttemptRecovery from './AttemptRecovery'
 import {manualFinish} from './review-transport.mjs'
 import {openAttempt} from './attempt-hold.mjs'
@@ -13,7 +14,7 @@ import {useRef,useState} from 'react'
 import {destination,packet,emailIn,validEmail,lockedRun,reasons} from './delivery.mjs'
 import s from './Workspace.module.css'
 
-export default function ApplyPanel({recoverAttempt,readPosting,job,profile,data,busy,dirty,applyNow,checkForm,move,done,save,actor}:any){
+export default function ApplyPanel({beginReview,recoverAttempt,readPosting,job,profile,data,busy,dirty,applyNow,checkForm,move,done,save,actor}:any){
   const run=job.dispatch
   const paused=submissionsPaused(data)
   const locked=lockedRun(job)
@@ -76,6 +77,8 @@ export default function ApplyPanel({recoverAttempt,readPosting,job,profile,data,
       {target&&<p>{row.issue}</p>}
       <SavedAnswers forms={forms} disabled={!!forms.reading||dirty||busy||sending}/>
       <Questions {...{readPosting,row,forms}} disabled={!!forms.reading||dirty||busy||sending} inspect={()=>forms.inspect?.([job])}/>
+      {beginReview&&!dirty&&canReviewAgain(job,check,actor)&&
+        <button className={s.primary} disabled={busy||sending||!!forms.reading} onClick={()=>beginReview(check)}>Review answers for a new version</button>}
     </>}
     {route&&!locked&&!personal&&<FormAssist {...{job,route,check}} approved={!!docs} disabled={!!forms.reading||dirty||busy||sending}
       running={!!forms.reading} inspect={forms.inspect&&run?.state!=='manual'?()=>forms.inspect([job]):null}/>}
