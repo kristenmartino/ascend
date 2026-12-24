@@ -1,8 +1,8 @@
-import {requireClear} from './history-check.mjs'
+import {hasAttempt} from './attempt-hold.mjs'
 import {bindReview} from './approved-answers.mjs'
 import {steps,ReviewSteps,useDraftFlow,DraftQuestions,DraftPreview} from './DraftFlow'
 import {currentProof} from './screening.mjs'
-import {answerText,materialsFallback,renewedApproval} from './draft-review.mjs'
+import {answerText,materialsFallback,renewedApproval,requireDraftReview} from './draft-review.mjs'
 import EmployerQuestions from './EmployerQuestions'
 import {reviewEmail} from './private-review.mjs'
 import {submissionHold,submissionsPaused} from './submission-pause.mjs'
@@ -558,8 +558,8 @@ function Role({recoverAttempt,threads,setThreads,revision,data,actor,busy,error,
   function move(tab) {
     if(questionBusy||section===tab)return
     if(flow.active&&tab===steps[2]){
-      if(!flow.canPreview||section!==steps[1])return
-      flow.confirm()
+      if((!flow.canPreview&&!flow.incomplete)||section!==steps[1])return
+      if(flow.canPreview)flow.confirm()
     }else if(flow.active)flow.invalidate()
     if(questionDirty&&!window.confirm('Discard unsaved private answers?'))return
     if(tab==='Tailor'&&section!=='Tailor'&&!problem&&paste===null&&job.postingInfo?.kind!=='edited')void retrieve()
@@ -581,13 +581,13 @@ function Role({recoverAttempt,threads,setThreads,revision,data,actor,busy,error,
     setDirty(true);report('');copyLabel('');match('')
   }
   function cancel() { if(questionBusy)return; if((!dirty&&!paste&&!questionDirty&&!flow.edited) || window.confirm('Discard your unsaved changes?')){stopRead();close()} }
-  const manualMaterials=!flow.renewing&&flow.active&&flow.same&&!flow.reading&&!flow.canPreview&&
+  const manualMaterials=!flow.held&&!flow.renewing&&flow.active&&flow.same&&!flow.reading&&!flow.canPreview&&
     (section===steps[0]||section===steps[1])&&materialsFallback(flow.check)
   async function commit(action='save'){
     if(pending||busy)return
     if(flow.renewing&&(action!=='approve'||!flow.same||dirty))return
     if(action==='materials'&&(!manualMaterials||!canApprove||!hasText(job)||flow.edited))return
-    if(flow.active&&action==='approve'&&(!flow.rendered||section!==steps[2]||!currentProof(flow.review.row.input.screen)))return
+    if(flow.active&&action==='approve'&&(!flow.rendered||section!==steps[2]||!currentProof(flow.screen)))return
     if(flow.edited&&!flow.same&&action==='save'){
       report('This role or attachment changed. Restore the original details before saving its answers.')
       return
@@ -607,7 +607,7 @@ function Role({recoverAttempt,threads,setThreads,revision,data,actor,busy,error,
       const draft=['submit','recordExternal'].includes(action)?{...rated,appliedOn:date}:
         flow.active&&section===steps[2]&&flow.ready?{...rated,answers:flow.review.draft.answers}:
         flow.edited&&flow.same?{...rated,answers:answerText(original,flow.check)}:rated
-      if(action==='approve'&&flow.active)requireClear(data,draft)
+      if(action==='approve'&&flow.active)requireDraftReview(data,original,draft,flow.check,actor,flow.review)
       let next=flow.renewing?renewedApproval(data,draft,actor,flow.check):saveJob(data,draft,actor,action==='materials'?'approve':action,action==='recordExternal'?externalReported:reported,externalAppliedBy)
       if(flow.active&&action==='approve')next=bindReview(next,job.id,flow.review)
       if(await save(next)){
@@ -659,7 +659,8 @@ function Role({recoverAttempt,threads,setThreads,revision,data,actor,busy,error,
       {section!==steps[0]&&(!flow.renewing||section===steps[2])&&<button className={s.btn} disabled={busy} onClick={()=>move(section===steps[2]?steps[1]:steps[0])}>Back</button>}
       {!flow.renewing&&section!==steps[2]&&<button className={s.btn} disabled={busy||pending||flow.reading&&flow.edited} onClick={()=>commit()}>Save draft</button>}
       {section===steps[0]?<button className={s.primary} disabled={busy||pending} onClick={()=>move(steps[1])}>Review questions</button>:
-       section===steps[1]?<button className={s.primary} disabled={busy||pending||!flow.canPreview} onClick={()=>move(steps[2])}>Review exact application</button>:
+       section===steps[1]?<button className={s.primary} disabled={busy||pending||(!flow.canPreview&&!flow.incomplete)} onClick={()=>move(steps[2])}>{flow.incomplete?'Review available materials':'Review exact application'}</button>:
+       flow.held&&!flow.ready?<button className={s.btn} disabled={busy||pending||!flow.same} onClick={()=>commit()}>Save draft</button>:
        <>{!flow.renewing&&<button className={s.btn} disabled={busy||!flow.ready} onClick={()=>commit()}>Save draft</button>}
        <button className={s.primary} disabled={busy||!flow.rendered||!canApprove} onClick={()=>commit('approve')}>Approve only</button></>}
     </>:section==='Employer questions'?<button className={s.btn} disabled={questionBusy} onClick={cancel}>Close questions</button>:section==='External submission'?<button className={s.primary} disabled={busy||pending||!confirmed||!date||!externalAppliedBy.trim()} onClick={()=>commit('recordExternal')}>Record external application</button>:section==='Apply'?<><button className={s.btn} disabled={busy} onClick={()=>move('Role')}>Role details</button>{questionTab&&<button className={s.primary} disabled={busy} onClick={()=>move('Employer questions')}>Review questions privately</button>}</>:section==='Tailor' ? <>{staged&&<button className={s.btn} disabled={busy||pending} onClick={()=>commit()}>Save role</button>}<button className={s.btn} disabled={busy||pending} onClick={()=>move('Materials')}>Back to materials</button></> : section==='Submission' ?
@@ -672,8 +673,13 @@ function Role({recoverAttempt,threads,setThreads,revision,data,actor,busy,error,
   </>
   return <Dialog wide title={original ? original.title:'Add role'} subtitle={original?original.company+' · '+original.status:'New opportunity'}
     busy={busy||questionBusy} error={issue||newMatch||error} close={cancel} footer={footer}
-    tabs={<ReviewSteps {...{tabs,section,move}} disabled={pending||busy||questionBusy} ready={section===steps[2]||section===steps[1]&&flow.canPreview}/>}>
+    tabs={<ReviewSteps {...{tabs,section,move}} disabled={pending||busy||questionBusy} ready={section===steps[2]||section===steps[1]&&(flow.canPreview||flow.incomplete)}/>}>
     <div ref={top}/>
+    {flow.held&&<div className={s.caution} role="status">
+      <strong>Review only · Previous attempt on file</strong>
+      <p>Version {original.dispatch.version} stopped for {original.dispatch.reason==='changed'?'a changed posting or form':'employer questions'}. Saving or approving keeps that record. Ascend will not retry. Check for an earlier submission before taking any action.</p>
+      {original.nextAction&&<p>{original.nextAction}</p>}
+    </div>}
     {manualMaterials&&canApprove&&<div className={s.notice}>
       <p>The employer form needs a manual step. You can approve the materials and reopen this role to download PDFs. The form stays unconfirmed and nothing is sent.</p>
       {flow.edited&&<p>Save your answer edits and reopen the draft first.</p>}
@@ -736,8 +742,8 @@ function Role({recoverAttempt,threads,setThreads,revision,data,actor,busy,error,
         <textarea aria-label={label} rows={k==='resume'?8:5} value={job[k]||''} readOnly={submitted} onChange={e=>patch({[k]:e.target.value})}/>
         {allowTailor&&<ReviewAI {...{readPosting,job,profile,label}} field={k} value={job[k]||''} disabled={busy||pending} onUse={text=>patch({[k]:text})}/>}
       </div>)}
-      {!submitted&&original&&applyNow&&!dirty&&!pending&&<SingleDelivery {...{data,profile,applyNow,done,busy}} job={original}/>}
-      {!submitted&&applyNow&&!submissionsPaused(data)&&dirty&&destination(job)&&<p className={s.notice}>Save changes, then reopen the saved version to approve and apply.</p>}
+      {!submitted&&original&&!hasAttempt(original)&&applyNow&&!dirty&&!pending&&<SingleDelivery {...{data,profile,applyNow,done,busy}} job={original}/>}
+      {!submitted&&!hasAttempt(original)&&applyNow&&!submissionsPaused(data)&&dirty&&destination(job)&&<p className={s.notice}>Save changes, then reopen the saved version to approve and apply.</p>}
     </>}
     {section==='Fit' && <>
       <div className={s.inline}><h3>{fit.kind==='Unrated'?'Unrated':fit.kind+' score · '+fit.score.toFixed(1)}</h3>

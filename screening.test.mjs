@@ -32,21 +32,26 @@ test('13 stopped roles can be checked without retrying the confirmed or uncertai
       return report
     })
     assert.equal(result.status,manual?200:422)
-    assert.equal(candidates(db).length,manual?1:0)
+    assert.equal(candidates(db).length,0)
   }
   assert.equal(calls,2)
 })
-test('only a fresh, completed, confirmed form unlocks delivery for the same saved version',()=>{
-  const complete=reviewRow(data,job,email,report)
+test('a fresh form permits first delivery only and never retries a manual stop',()=>{
+  const clean=fictional({...saved})
+  const complete=reviewRow(clean,clean.jobs[0],email,report)
   assert(complete.input,complete.issue)
-  assert.equal(reserve(data,complete.input,actor).run.answerCount,2)
+  assert.equal(reserve(clean,complete.input,actor).run.answerCount,2)
+  assert(!reviewRow(data,job,email,report).input)
+  assert.throws(()=>reserve(data,complete.input,actor))
+  assert.throws(()=>checkSelection(data,[complete]))
   assert.equal(job.dispatch.state,'manual')
   assert.throws(()=>reserve(data,{...complete.input,screen:null},actor))
   for(const check of [null,{}, {...report,at:0},{...report,confirmed:false},{...report,blocked:'Confirm consent'},{...report,answers:['N/A','']},{...report,answers:['Yes']}]){
+    assert(!reviewRow(clean,clean.jobs[0],email,check).input)
     assert(!reviewRow(data,job,email,check).input)
   }
   assert(!reviewRow(saved,saved.jobs[0],email).input)
-  assert.throws(()=>checkSelection(data,[{...complete,check:{...report,answers:['No','99000']}}]))
+  assert.throws(()=>checkSelection(clean,[{...complete,check:{...report,answers:['No','99000']}}]))
   assert(!currentProof({...complete.input.screen,answers:['x'.repeat(2300),'a'.repeat(1000)]}))
 })
 const processPrompt='Describe your experience translating complex business processes or operational needs into functional system requirements. What types of documentation have you created (e.g., user stories, workflows, data mappings, acceptance criteria)?'

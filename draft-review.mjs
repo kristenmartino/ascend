@@ -1,7 +1,8 @@
-import {inheritHistory,requireClear} from './history-check.mjs'
+import {inheritHistory,requireClear,requireReview,rememberReview,localIssue,sharedIssue} from './history-check.mjs'
+import {retainedManual} from './attempt-hold.mjs'
 import {restoreReview} from './approved-answers.mjs'
 import {accepts,privateStep,screenStatus} from './screening.mjs'
-import {destination,emailIn,lockedRun} from './delivery.mjs'
+import {destination,emailIn,lockedRun,reviewDocuments} from './delivery.mjs'
 import {isSubmitted,saveJob} from './workflow.mjs'
 import {reviewRow} from './daily.mjs'
 
@@ -21,6 +22,54 @@ export function directDraft(j){
   return !!(j?.id&&j.versions?.at(-1)?.number&&destination(j)&&!isSubmitted(j)&&
     ['Preparing','Saved'].includes(j.status)&&!j.dispatch&&!j.attemptIds?.length&&!lockedRun(j)&&
     !j.versions.some(v=>v.dispatch||v.attemptIds?.length||v.submittedAt||v.appliedOn))
+}
+export function heldDraft(job){
+  if(!retainedManual(job)||!['Preparing','Saved'].includes(job.status)||!job.id||
+    isSubmitted(job)||job.externalSubmission||job.contact||job.responses)return false
+  const v=job.versions[job.dispatch.version-1]
+  return !!(destination(job)?.url===job.dispatch.url&&job.dispatch.url&&
+    ['url','company','title','reqId'].every(k=>(job[k]??'')===(v[k]??'')))
+}
+
+// This check is only for presenting a review. Never remove the attempt
+// from a job or grant that job clearance in the delivery/history APIs.
+export function requireDraftInspection(data,original,actor,version,privateTab=false){
+  if(privateTab||!heldDraft(original))return requireClear(data,original)
+  const target=destination(original)
+  if(actor!==original.dispatch.by||!data.jobs.includes(original)||version!==original.versions.at(-1).number||
+     data.jobs.filter(j=>j.id===original.id).length!==1||original.historyDuplicate||original.priorFlag)
+    throw Error('Check the earlier attempt and reopen this draft as its original reviewer.')
+  for(const item of [original,{...original,url:target.url}]){
+    const issue=localIssue(data,item)||sharedIssue(data,item)
+    if(issue)throw Error(issue)
+  }
+}
+function heldPreview(data,original,draft,check,actor){
+  if(!heldDraft(original)||identity(original)!==identity(draft)||draft.historyDuplicate||draft.priorFlag)
+    throw Error('Check the original posting and the earlier attempt before approval.')
+  requireDraftInspection(data,original,actor,draft.versions.at(-1).number)
+  const target=destination(original)
+  const proof=screenStatus(check).proof
+  if(!proof||!check.confirmed||check.screen!==true||check.liveTitle||check.reviewOnly||check.preview||
+    typeof check.letter!=='boolean'||check.letter&&!draft.coverLetter||!check.questions.length||
+    check.questions.some(q=>!eligible(q)||q.choices?.some(privateStep))||
+    new Set(check.questions.map(q=>q.key)).size!==check.questions.length)
+    throw Error('A complete, current form is required to approve these answers.')
+  const next=saveJob(data,draft,actor,'approve')
+  const job=next.jobs.find(j=>j.id===original.id)
+  const docs=reviewDocuments(data,job,emailIn(job.resume),target)
+  const preview={version:docs.version,destination:target.url,screen:{...proof,letter:check.letter}}
+  // There is deliberately no apply intent, delivery input or bulk signature.
+  const row=rememberReview(data,{check,docs,target,version:docs.version,preview})
+  return {row,draft}
+}
+export function requireDraftReview(data,original,draft,check,actor,review){
+  if(!heldDraft(original))return requireClear(data,draft)
+  requireReview(data,review.row)
+  const {row}=heldPreview(data,original,draft,check,actor)
+  if(draft.answers!==answerText(original,check)||
+     JSON.stringify([row.preview,row.docs])!==JSON.stringify([review.row.preview,review.row.docs]))
+    throw Error('This draft changed. Review it again.')
 }
 // A failed public read or a personal step can prevent form review. The
 // existing materials approval still permits PDF export, never form proof.
@@ -67,7 +116,7 @@ export function prepareSaved(job,report){
   if(approved&&job.versions.at(-1).reviewedForm)return restoreReview(job,report)
   // Earlier approvals have only saved text. Match the whole set as
   // suggestions, without claiming the current form was approved.
-  if(!job.answers||(!directDraft(job)&&!approved)||approved&&report.blocked)return report
+  if(!job.answers||(!directDraft(job)&&!heldDraft(job)&&!approved)||approved&&report.blocked)return report
   const v=job.versions.at(-1)
   if(['url','company','title','reqId','answers'].some(k=>job[k]!==v[k]))return report
   if(job.versions.some(old=>old.answers===v.answers&&['url','company','title','reqId'].some(k=>old[k]!==v[k])))return report
@@ -122,11 +171,13 @@ export function renewedApproval(data,draft,actor,check){
 // Local projection only. Never expose the queue's send input to a click handler.
 export function previewDraft(data,original,job,check,actor){
   const renewing=canReviewAgain(original,check,actor)
-  if((!directDraft(original)&&!renewing)||identity(job)!==identity(original)||job.status==='Closed'||
+  const held=heldDraft(original)
+  if((!directDraft(original)&&!renewing&&!held)||identity(job)!==identity(original)||job.status==='Closed'||
     !!job.coverLetter!==!!original.coverLetter||
     check?.liveTitle||!check?.confirmed||!screenStatus(check).proof)return {issue:'Check the current questions and review each answer.'}
   try{
     const draft={...job,answers:answerText(original,check)}
+    if(held)return heldPreview(data,original,draft,check,actor)
     requireClear(data,draft)
     const next=inheritHistory(data,renewing?renewedApproval(data,draft,actor,check):saveJob(data,draft,actor))
     const staged=next.jobs.find(j=>j.id===draft.id)

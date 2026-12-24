@@ -1,5 +1,6 @@
 import {inheritHistory,rankGuard,priorIssue,requireClear,requireDistinct,rememberReview,requireReview} from './history-check.mjs'
-import {needsScreen,screenStatus,recoverable} from './screening.mjs'
+import {needsScreen,screenStatus} from './screening.mjs'
+import {hasAttempt} from './attempt-hold.mjs'
 import {browserPath,assistedTarget,formMessages,validCheck} from './assist.mjs'
 // The planner and the application queue use the same Eastern workday.
 import {today,weekCount,scoreJob,saveJob,isSubmitted} from './workflow.mjs'
@@ -20,14 +21,14 @@ export function candidates(data,now=Date.now()){
   const eligible=rankGuard(data)
   const prior=new Set(),names=new Set(),seen=new Set()
   for(const j of data.jobs){
-    if(isSubmitted(j)||j.dispatch?.state==='manual'&&!recoverable(j)||lockedRun(j)){
+    if(isSubmitted(j)||hasAttempt(j)){
       const url=destination(j)?.url
       if(url)prior.add(url)
     }
   }
   const tier=j=>j.status==='Approved'?0:hasDraft(j)?1:2
   return data.jobs.filter(j=>['Approved','Preparing','Saved'].includes(j.status)&&!isSubmitted(j)&&!lockedRun(j)&&
-    eligible(j)&&!j.historyDuplicate&&(j.dispatch?.state!=='manual'||recoverable(j)&&needsScreen(destination(j)))&&j.dispatch?.state!=='confirmed'&&j.company?.trim()&&j.title?.trim()&&
+    eligible(j)&&!j.historyDuplicate&&!hasAttempt(j)&&j.company?.trim()&&j.title?.trim()&&
     !(j.postingInfo?.validThrough&&Date.parse(j.postingInfo.validThrough)<now))
     .map(j=>({job:j,score:scoreJob(j,data.weights).score,target:destination(j)}))
     .sort((a,b)=>tier(a.job)-tier(b.job)||String(a.job.priority||'Z').localeCompare(String(b.job.priority||'Z'),'en',{numeric:true})||
@@ -100,8 +101,8 @@ export function reviewRow(data,job,email,check=null){
   const screen=needsScreen(direct)
   const row={job,target,route,check,version,screen,checks:job.tailoring?.checks||[],issue:'',docs:null,input:null,signature:''}
   if(isSubmitted(job))return {...row,issue:'Already submitted.'}
-  if(lockedRun(job)||state==='manual'&&!(screen&&recoverable(job)))return {...row,issue:reasons[job.dispatch?.reason||state]||'Check the previous attempt in Apply.'}
-  if(job.attemptIds?.length)return {...row,issue:'Check the earlier attempt and requisition in Apply. Do not resend.'}
+  if(lockedRun(job))return {...row,issue:reasons[job.dispatch?.reason||state]||'Check the previous attempt in Apply.'}
+  if(hasAttempt(job))return {...row,issue:'Previous attempt on file. Verify the requisition and check for a prior submission. Do not resend.'}
   const issue=priorIssue(data,job,{destination:target?.url})
   if(issue)return {...row,target:null,screen:false,route:null,check:null,issue}
   if(!target){
@@ -109,9 +110,6 @@ export function reviewRow(data,job,email,check=null){
     return {...row,issue:issue||formMessages.unsupported}
   }
   if(screen&&check?.reason)return {...row,issue:formMessages[check.reason]||formMessages.unverified}
-  if(screen&&!check&&recoverable(job))return {...row,issue:job.dispatch.reason==='questions'?
-    'The form needs additional answers. Check questions again, then review and confirm the answers before applying.':
-    'The posting or form changed. Verify the role and requisition, then check questions again before applying.'}
   const result=screen?screenStatus(check):null
   if(screen&&!result.proof)return {...row,issue:result.issue}
   try{

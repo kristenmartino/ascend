@@ -9,10 +9,11 @@ const message='The form or answers differ from your approval. Review a new versi
 export function bindReview(data,id,review){
   const job=data.jobs.find(j=>j.id===id),v=job?.versions.at(-1)
   const check=review?.row?.check, proof=screenStatus(check).proof
+  const screen=(review?.row?.preview??review?.row?.input)?.screen
   if(!proof||!matches(job,v)||review.row.version!==v.number||review.draft.id!==id||
     review.draft.answers!==job.answers||check.liveTitle||typeof check.letter!=='boolean'||
     check.questions.some(q=>q.personal||q.blocked||privateStep(q.label))||
-    !same(proof.answers,review.row.input?.screen?.answers)||proof.digest!==review.row.input.screen.digest)
+    !same(proof.answers,screen?.answers)||proof.digest!==screen.digest||screen.letter!==check.letter)
     throw Error(message)
   const reviewedForm={jobId:id,version:v.number,digest:proof.digest,letter:check.letter,answers:[...proof.answers]}
   return {...data,jobs:data.jobs.map(j=>j!==job?j:{...j,versions:j.versions.with(-1,{...v,reviewedForm})})}

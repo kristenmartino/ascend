@@ -4,7 +4,6 @@ import {safeUrl,isSubmitted} from '../workflow.mjs'
 import {submittedRole,norm} from '../career.mjs'
 import {publicPosting} from '../posting.mjs'
 import {linkedDate} from './dates.mjs'
-import {recoverable} from '../screening.mjs'
 const bindings=new WeakMap(), views=new WeakMap(), reviews=new WeakMap()
 const ok=v=>{if(!v)throw Error(unavailable)}
 const text=v=>typeof v==='string'&&v.trim()!==''&&!v.includes('\0')
@@ -251,7 +250,7 @@ export function priorIssue(data,job,{destination,runId}={}){
     for(const j of [job,original]){
       if(isSubmitted(j)||j.externalSubmission)return duplicate
       if(priorVersions(j).length||(runId===undefined&&j.attemptIds?.length)||
-        (j.dispatch&&runId===undefined&&!recoverable(j)))return 'Check the earlier attempt and requisition in Apply. Do not resend.'
+        (j.dispatch&&runId===undefined))return 'Check the earlier attempt and requisition in Apply. Do not resend.'
     }
     const targets=destination&&destination!==job.url?[job,{...job,url:destination}]:[job]
     for(const target of targets){

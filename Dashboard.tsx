@@ -1,6 +1,7 @@
 import {canRecover,resolution} from './recovery-policy.mjs'
 import {accountHistory} from './history/session.mjs'
 import {requireClear,requireReview} from './history-check.mjs'
+import {requireDraftInspection} from './draft-review.mjs'
 import {singleApproval} from './delivery.mjs'
 import Hosted from './routing/Hosted'
 import {QuestionAccess,type QuestionAction} from './QuestionAccess'
@@ -185,13 +186,15 @@ export default function Home() {
     const auth=await activeSession()
     if(!snapshot||snapshot.preview||session.current!==auth)throw Error('Sign in first.')
     const job=snapshot.data.jobs.find(j=>j.id===id)
-    requireClear(snapshot.data,job)
+    const check=()=>requireDraftInspection(snapshot.data,job,auth.user.email,version,privateTab)
+    check()
     const response=await fetch('/api/check-form',{
       method:'POST',credentials:'omit',cache:'no-store',signal,
       headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token,...(privateTab?{'X-Ascend-Review':'private'}:{})},
       body:JSON.stringify({id,version,revision:snapshot.revision})
     })
-    requireClear(snapshot.data,job)
+    if(session.current!==auth||signal.aborted)return {reason:'stale'}
+    check()
     if(response.status===409)return {reason:'stale'}
     if(!response.ok)return {reason:'unavailable'}
     return response.json()

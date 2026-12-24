@@ -155,3 +155,132 @@ test('a materials-only approval can become a fresh review with unchanged or edit
   assert(!canReviewAgain({...old,versions:[{dispatch:{state:'manual'}},...old.versions]},check,actor))
   assert(!previewDraft(initial,old,old,{...check,confirmed:false},actor).row)
 })
+
+import {heldDraft,requireDraftReview} from './draft-review.mjs'
+import {singleApproval} from './delivery.mjs'
+import {candidates,checkSelection,sendInOrder} from './daily.mjs'
+import {deliverSingle} from './application-service.mjs'
+import {bindHistory,invalidateHistory,requireClear} from './history-check.mjs'
+
+function reassessed(reason='questions'){
+  const state=saveJob(workspace(),{...job,answers:'',coverLetter:'Fictional letter'},actor,'approve')
+  const j=state.jobs[0]
+  j.status='Preparing'
+  j.dispatch={id:'manual',state:'manual',reason,version:1,url:j.url,by:actor,
+    email:'alex@example.invalid',letter:true,at:j.updatedAt,finishedAt:j.updatedAt}
+  return fictional(state)
+}
+for(const reason of ['questions','changed']){
+  test('held '+reason+' draft keeps an exact prior attempt through edits, approval and reopening',async()=>{
+    const initial=reassessed(reason),first=initial.jobs[0],before=structuredClone(first)
+    const complete={...check,letter:true}
+    assert(heldDraft(first))
+    assert(!directDraft(first))
+    const edited={...first,resume:first.resume+'\nRevised résumé',answers:answerText(first,complete)}
+    const reopened=fictional(structuredClone(saveJob(initial,edited,actor)))
+    const draft=reopened.jobs[0]
+    assert.deepEqual(first,before)
+    assert.deepEqual(prepareSaved(draft,input).answers,values)
+    const review=previewDraft(reopened,draft,draft,complete,actor)
+    assert.ok(review.row,review.issue)
+    assert.equal(review.row.input,undefined)
+    assert.equal(review.row.preview.version,2)
+    assert.equal(review.row.docs.resume,edited.resume)
+    assert.equal(review.row.docs.coverLetter,'Fictional letter')
+    assert.equal(review.row.preview.screen.letter,true)
+    requireDraftReview(reopened,draft,review.draft,complete,actor,review)
+    const saved=bindReview(saveJob(reopened,review.draft,actor,'approve'),draft.id,review)
+    const approved=fictional(JSON.parse(JSON.stringify(saved)))
+    const j=approved.jobs[0]
+    assert.deepEqual(j.versions.at(-1).reviewedForm.answers,values)
+    assert.equal(j.versions.length,2)
+    assert.equal(j.status,'Approved')
+    assert(!canReviewAgain(j,complete,actor))
+    const again=fictional(saveJob(approved,{...j,coverLetter:'Updated letter'},actor))
+    assert(heldDraft(again.jobs[0]))
+    assert.equal(again.jobs[0].versions.length,3)
+    const unexpected=()=>assert.fail('No write, dispatch, inspection or reservation')
+    for(const d of [initial,reopened,approved,again]){
+      const current=d.jobs[0]
+      assert.deepEqual(current.versions[0],before.versions[0])
+      assert.deepEqual(current.dispatch,before.dispatch)
+      assert.equal(current.attemptIds,undefined)
+      d.automatedSubmissionsPaused=false
+      assert.throws(()=>requireClear(d,current))
+      assert.equal(candidates(d).length,0)
+      assert(!reviewRow(d,current,current.dispatch.email,complete).input)
+      assert.throws(()=>checkSelection(d,[review.row]))
+      await assert.rejects(sendInOrder({data:d,revision:10},[review.row],unexpected,unexpected))
+      const forged={id:j.id,version:current.versions.length,destination:j.url,revision:10,email:j.dispatch.email,
+        intent:'apply-now',approval:'approve-and-apply',screen:review.row.preview.screen}
+      await assert.rejects(singleApproval(current,forged))
+      assert.throws(()=>reserve(d,forged,actor))
+      assert.throws(()=>reserve(d,{...forged,approval:undefined},actor))
+      const result=await deliverSingle({held:false,candidate:()=>true,account:async()=>actor,
+        read:async()=>({data:d,revision:10}),log:{pin:unexpected}}, {...forged,scope:'single',reviewDigest:'a'.repeat(64)},
+        actor,unexpected,{canSend:()=>true},'fixture',unexpected)
+      assert.equal(result.status,409)
+    }
+  })
+}
+test('held review rejects incomplete forms, changed postings, unrelated actors, stale history and duplicate records',()=>{
+  const d=reassessed(),j=d.jobs[0]
+  for(const delta of [{reason:'closed'},{reason:'changed'},{reason:'consent'},{preview:true},{reviewOnly:true},
+    {blocked:'Review terms'},{letter:undefined},{liveTitle:'Moved'},{answers:[]},{at:0},
+    {questions:questions.with(1,{...questions[1],personal:true})}]){
+    assert(!previewDraft(d,j,j,{...check,...delta},actor).row)
+  }
+  assert(!previewDraft(d,j,j,check,'other@example.invalid').row)
+  assert(!previewDraft(d,j,{...j,url:j.url+'0'},check,actor).row)
+  for(const patch of [{status:'Closed'},{externalSubmission:{}},{attemptIds:['x']},
+    {dispatch:{...j.dispatch,url:j.url+'0'}},{dispatch:{...j.dispatch,state:'running'}},
+    {dispatch:{...j.dispatch,state:'uncertain'}},{dispatch:{...j.dispatch,id:''}}]){
+    assert(!heldDraft({...j,...patch}))
+  }
+  const r=previewDraft(d,j,j,check,actor)
+  assert(r.row,r.issue)
+  assert.throws(()=>requireDraftReview(d,j,{...r.draft,resume:'Changed'},check,actor,r))
+  invalidateHistory(d)
+  assert.throws(()=>requireDraftReview(d,j,r.draft,check,actor,r))
+  assert(!previewDraft(d,j,j,check,actor).row)
+  bindHistory(d,{owner:'one',session:'active',revision:1,complete:true,current:()=>true,count:1,
+    rows:[{owner_id:'one',record_key:'h:1',revision:1,payload:JSON.stringify({url:j.url,applied:'2026-01-01'})}]})
+  assert(!previewDraft(d,j,j,check,actor).row)
+  fictional(d)
+  d.jobs.push({...j,id:'second'})
+  assert(!previewDraft(d,j,j,check,actor).row)
+})
+
+import {requireDraftInspection} from './draft-review.mjs'
+import {inspectJob} from './check-form.mjs'
+
+test('the draft check can read one current public form while delivery and private checks stay closed',async()=>{
+  const d=reassessed(),j=d.jobs[0]
+  let calls=0
+  const inspect=async(target,meta)=>{
+    calls++
+    assert.deepEqual(target,{provider:'greenhouse',url:j.url})
+    assert.deepEqual(meta,{company:j.company,title:j.title,reqId:j.reqId,hasLetter:true})
+    return input
+  }
+  const read=async(data,record)=>{
+    const version=record.versions.at(-1).number
+    requireDraftInspection(data,record,actor,version)
+    const result=await inspectJob({read:async()=>({data,revision:10})},{id:j.id,version,revision:10},null,inspect)
+    requireDraftInspection(data,record,actor,version)
+    assert.equal(result.status,200)
+    assert.throws(()=>requireClear(data,record))
+    assert.throws(()=>requireDraftInspection(data,record,actor,version,true))
+    assert.throws(()=>requireDraftInspection(data,record,actor,version+1))
+    assert.throws(()=>requireDraftInspection(data,record,'other@example.invalid',version))
+  }
+  await read(d,j)
+  const saved=fictional(saveJob(d,{...j,answers:answerText(j,check)},actor))
+  await read(saved,saved.jobs[0])
+  assert.equal(calls,2)
+  invalidateHistory(saved)
+  assert.throws(()=>requireDraftInspection(saved,saved.jobs[0],actor,2))
+  const other={...j,id:'other',url:j.url+'?source=fictional'}
+  d.jobs.push(other)
+  assert.throws(()=>requireDraftInspection(d,j,actor,1))
+})

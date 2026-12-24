@@ -1,7 +1,7 @@
 import {canReviewAgain} from './draft-review.mjs'
 import AttemptRecovery from './AttemptRecovery'
 import {manualFinish} from './review-transport.mjs'
-import {openAttempt} from './attempt-hold.mjs'
+import {openAttempt,hasAttempt} from './attempt-hold.mjs'
 import {safeUrl} from './workflow.mjs'
 import {submissionsPaused,pauseMessage} from './submission-pause.mjs'
 import {SavedAnswers} from './SavedAnswers'
@@ -29,7 +29,7 @@ export default function ApplyPanel({beginReview,recoverAttempt,readPosting,job,p
   const screen=needsScreen(direct)
   const manual=manualFinish(direct,check)
   const row=(route||screen)&&reviewRow(data,job,email,check)
-  const target=screen?(row?.input?row.target:null):direct||(row?.input?row.target:null)
+  const target=hasAttempt(job)?null:screen?(row?.input?row.target:null):direct||(row?.input?row.target:null)
   const [error,warn]=useState('')
   const [sending,wait]=useState(false)
   const prior=openAttempt(job)
@@ -73,7 +73,7 @@ export default function ApplyPanel({beginReview,recoverAttempt,readPosting,job,p
       {!dirty&&!busy&&docs&&listing&&<a className={s.link} href={listing} target="_blank" rel="noopener noreferrer">Open the saved {route?'Dice ':''}posting</a>}
     </div>:locked?<p>Check for confirmation before continuing. Do not resend.</p>:target?<p>Destination · <a className={s.link} href={target.url} target="_blank" rel="noopener noreferrer">{new URL(target.url).hostname}</a></p>:
       (route||screen)&&!locked?<p>{row?.issue||route?.text}</p>:<p>Use the approved files to finish on the employer site.</p>}
-    {screen&&!locked&&(!run||run.state!=='manual'||recoverable(job))&&<>
+    {screen&&!locked&&!hasAttempt(job)&&<>
       {target&&<p>{row.issue}</p>}
       <SavedAnswers forms={forms} disabled={!!forms.reading||dirty||busy||sending}/>
       <Questions {...{readPosting,row,forms}} disabled={!!forms.reading||dirty||busy||sending} inspect={()=>forms.inspect?.([job])}/>
