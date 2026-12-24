@@ -1,10 +1,12 @@
 // This review-only probe never receives applicant answers, PDFs or account data.
 // Match the exact public question structure, including the wording and choices.
 import {checkDropdowns} from './employer-questions.mjs'
-export const reviewedBoard='https://job-boards.greenhouse.io/evio/jobs/4747846005'
+import {createHash} from 'node:crypto'
+export const reviewedBoard='2083e993c41d3514fa81232364dfffd96f8498d41911095411cf068645ba0a88'
+export const boardMatches=(url,hash=reviewedBoard)=>typeof url==='string'&&createHash('sha256').update(url).digest('hex')===hash
 export const reviewedQuestions='bfe48e2deaf933dc9fcca0bbe04ba35317efba09c216520458d3d3d53d85c606'
-export function menuLayout(target,report){
-  return target?.provider==='greenhouse' && target.url===reviewedBoard && report?.screen===true &&
+export function menuLayout(target,report,hash=reviewedBoard){
+  return target?.provider==='greenhouse' && boardMatches(target.url,hash) && report?.screen===true &&
     report.digest===reviewedQuestions&&!report.reason&&!report.blocked&&!report.liveTitle&&
     report.literalMultipart===false&&report.letter===false&&report.questions?.length===6
 }
@@ -23,7 +25,7 @@ export function localSuggestion(req,page){
   }catch{return null}
 }
 export async function verifyMenusOffline(page,target,report,seal){
-  if(!menuLayout(target,report)||page.url()!==reviewedBoard)return false
+  if(!menuLayout(target,report)||page.url()!==target.url)return false
   try{
     seal()
     await page.setOfflineMode(true)
@@ -31,6 +33,6 @@ export async function verifyMenusOffline(page,target,report,seal){
     const fields=[report.questions[0],report.questions[1],report.questions[5]]
     const sample={fields,answers:['United States +1','Orlando, FL','No']}
     return await checkDropdowns(page,sample,true)&&await checkDropdowns(page,sample)&&
-      page.url()===reviewedBoard&&!await page.evaluate(()=>navigator.onLine)
+      page.url()===target.url&&!await page.evaluate(()=>navigator.onLine)
   }catch{return false}
 }

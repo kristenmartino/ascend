@@ -1,9 +1,8 @@
 // Audit intercepted test requests only. These checks do not authorize a
 // request and are never evidence of an employer receipt.
-import {reviewedBoard,reviewedQuestions} from './greenhouse-menus.mjs'
+import {boardMatches,reviewedBoard,reviewedQuestions} from './greenhouse-menus.mjs'
 import {currentProof} from './screening.mjs'
 const uploadOrigin='https://grnhse-prod-jben-us-east-1.s3.amazonaws.com'
-const appUrl='https://boards.greenhouse.io/evio/jobs/4747846005'
 const ids=['9206342005','9206343005','9206143005','9206145005']
 const keys=(obj,names)=>!!obj&&typeof obj==='object'&&!Array.isArray(obj)&&
   Object.keys(obj).length===names.length&&names.every(key=>Object.hasOwn(obj,key))
@@ -22,9 +21,9 @@ export async function reviewedUpload(url,form,name,bytes){
     return {matches:(ref,filename)=>filename===name&&ref===uploadOrigin+'/'+key}
   }catch{return null}
 }
-export function matchesApplication({destination,screen,contact,city,attachment},url,payload){
+export function matchesApplication({destination,screen,contact,city,attachment},url,payload,hash=reviewedBoard){
  try{
-   if(destination!==reviewedBoard||url!==appUrl||screen.digest!==reviewedQuestions||
+   if(!boardMatches(destination,hash)||url!==destination.replace('https://job-boards.greenhouse.io/','https://boards.greenhouse.io/')||screen.digest!==reviewedQuestions||
       !currentProof(screen)||screen.answers.length!==6||screen.letter!==false)return false
    const [country,place,process,sql,link,work]=screen.answers
    if(country!=='United States +1'||!['Yes','No'].includes(work)||city.reviewed!==place||
