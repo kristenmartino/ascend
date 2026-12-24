@@ -65,3 +65,17 @@ test('recovery cannot reserve or dispatch, native channel never falls back to HT
    await channel.close()
  }
 })
+test('one-use checks keep single-column RPCs named and private to delivery',async()=>{
+ const member_id=randomUUID(),attempt=randomUUID()
+ const {channel,seen}=stub('delivery',{rows:[{value:{eligible:true}}]})
+ const log=journal(base,'fixture',channel,()=>assert.fail(),()=>500,()=>member_id)
+ assert.equal(await log.eligible(attempt),true)
+ assert.deepEqual(seen[0].args,[member_id,attempt])
+ assert.ok(seen[0].q.includes('from (select * from public.rechecked_current('))
+ const recovery=stub('recovery')
+ for(const op of ['rechecked_current','reserve_rechecked','confirm_negative','withdraw_negative']){
+   await assert.rejects(recovery.channel.call(op,{member_id,attempt},100))
+ }
+ assert.equal(recovery.seen.length,0)
+ await assert.rejects(channel.call('confirm_negative',{member_id,attempt},100))
+})

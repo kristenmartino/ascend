@@ -35,6 +35,11 @@ export function heldDraft(job){
 // from a job or grant that job clearance in the delivery/history APIs.
 export function requireDraftInspection(data,original,actor,version,privateTab=false){
   if(privateTab||!heldDraft(original))return requireClear(data,original)
+  requirePriorChecks(data,original,actor,version)
+}
+// Shared duplicate vetoes also apply to recording a later receipt. They
+// confer no inspection or delivery authority for an approved job.
+export function requirePriorChecks(data,original,actor,version){
   const target=destination(original)
   if(actor!==original.dispatch.by||!data.jobs.includes(original)||version!==original.versions.at(-1).number||
      data.jobs.filter(j=>j.id===original.id).length!==1||original.historyDuplicate||original.priorFlag)

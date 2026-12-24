@@ -1,4 +1,5 @@
 import {useEvidence,EarlierAttempt,PersonalPreferences} from './PersonalReview'
+import OneTimeReview from './OneTimeReview'
 import {previousAttempt} from './reconcile.mjs'
 import {hasAttempt} from './attempt-hold.mjs'
 import {bindReview} from './approved-answers.mjs'
@@ -510,8 +511,8 @@ function Role({personal,recoverAttempt,threads,setThreads,revision,data,actor,bu
   const flow=useDraftFlow({original,job,data,actor,checkForm,profile})
   const prior=previousAttempt(original)
   const note=useEvidence(original,flow,actor,personal)
-  const mayRecord=!prior||flow.held&&flow.same&&note.status==='received'&&!note.waiting
-  const tabs=flow.renewing?steps.slice(1):flow.active?[...steps,'Role',...(allowTailor?['Tailor']:[]),'Fit','Versions',...(canRecordExternal?['External submission']:[])]:['Role',...(allowTailor?['Tailor']:[]),'Materials',...(questionTab?['Employer questions']:[]),'Fit',...(versions.length?['Versions']:[]),...(canSubmit?lockedRun(original)?['Apply']:['Apply','Submission']:[]),...(canRecordExternal?['External submission']:[])]
+  const mayRecord=!prior||note.available&&(flow.same||note.renewed&&!revised)&&note.status==='received'&&!note.waiting
+  const tabs=flow.renewing?steps.slice(1):flow.active?[...steps,'Role',...(allowTailor?['Tailor']:[]),'Fit','Versions',...(canRecordExternal?['External submission']:[])]:['Role',...(allowTailor?['Tailor']:[]),'Materials',...(questionTab?['Employer questions']:[]),'Fit',...(versions.length?['Versions']:[]),...(canSubmit?lockedRun(original)||note.renewed?['Apply']:['Apply','Submission']:[]),...(canRecordExternal?['External submission']:[])]
   const [newMatch,match]=useState('')
   const top=useRef<HTMLDivElement>(null)
   useEffect(()=>{
@@ -561,6 +562,7 @@ function Role({personal,recoverAttempt,threads,setThreads,revision,data,actor,bu
     }catch(e){report(e.message)}
   }
   function move(tab) {
+    if(note.renewed&&tab==='Submission')tab='External submission'
     if(questionBusy||section===tab)return
     if(flow.active&&tab===steps[2]){
       if((!flow.canPreview&&!flow.incomplete)||section!==steps[1])return
@@ -682,11 +684,12 @@ function Role({personal,recoverAttempt,threads,setThreads,revision,data,actor,bu
     busy={busy||questionBusy} error={issue||newMatch||error} close={cancel} footer={footer}
     tabs={<ReviewSteps {...{tabs,section,move}} disabled={pending||busy||questionBusy} ready={section===steps[2]||section===steps[1]&&(flow.canPreview||flow.incomplete)}/>}>
     <div ref={top}/>
-    {flow.held&&<div className={s.caution} role="status">
+    {(flow.held||note.renewed)&&<div className={s.caution} role="status">
       <strong>Review only · Previous attempt on file</strong>
       <p>Version {original.dispatch.version} stopped for {original.dispatch.reason==='changed'?'a changed posting or form':'employer questions'}. Saving or approving keeps that record. Ascend will not retry. Check for an earlier submission before taking any action.</p>
       {original.nextAction&&<p>{original.nextAction}</p>}
       <EarlierAttempt {...{note,original,busy,move}}/>
+      {note.renewed&&!dirty&&section==='Apply'&&<OneTimeReview job={original} {...{data,note,actor,busy,checkForm,applyNow}}/>}
     </div>}
     {manualMaterials&&canApprove&&<div className={s.notice}>
       <p>The employer form needs a manual step. You can approve the materials and reopen this role to download PDFs. The form stays unconfirmed and nothing is sent.</p>

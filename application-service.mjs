@@ -7,6 +7,8 @@ import {currentProof,accepts} from './screening.mjs'
 import {sponsorshipConflict} from './us-work.mjs'
 import {destination,singleApproval,reserve,finish,reasons} from './delivery.mjs'
 import {menuLayout} from './greenhouse-menus.mjs'
+import {packetView,authorizeOnce,checkAgain} from './rechecked.mjs'
+import {requirePriorChecks} from './draft-review.mjs'
 import {append,journal} from './attempt-journal.mjs'
 
 const hold={status:409}
@@ -120,7 +122,7 @@ export async function deliverSingle(store,input,actor,send,budget,owner,inspect)
   if(store.held)return {status:423,error:pauseMessage}
   if(!actor||!owner||!store.candidate(owner)||await store.account()!==actor)return {status:403}
   if(!exact(input,['intent','approval','scope','id','version','revision','destination','email','screen','reviewDigest'])||
-     input.intent!=='apply-now'||input.approval!=='approve-and-apply'||input.scope!=='single'||
+     input.intent!=='apply-now'||input.approval!=='approve-and-apply'||!['single','rechecked'].includes(input.scope)||
      typeof input.id!=='string'||!input.id||!Number.isSafeInteger(input.revision)||input.revision<0||
      !exact(input.screen,['at','digest','answers','letter'])||!currentProof(input.screen)||
      typeof input.screen.letter!=='boolean'||!Number.isSafeInteger(input.screen.at)||
@@ -237,8 +239,11 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
   if(!original||row.data.jobs.filter(j=>j.id===input.id).length!==1)return hold
   if(original.externalSubmission||original.versions?.some(v=>v.contact||v.responses)||
     original.postingInfo?.validThrough&&!(Date.parse(original.postingInfo.validThrough)>Date.now()))return hold
+  const once=input.scope==='rechecked'
   try{
-    if((await singleApproval(original,input)).reviewDigest!==input.reviewDigest)return hold
+    const approval=once?await authorizeOnce(original,actor,input):await singleApproval(original,input)
+    if(approval.reviewDigest!==input.reviewDigest)return hold
+    if(once&&!await store.log.eligible(original.dispatch.id))return hold
   }catch{return hold}
   const pin=await store.log.pin()
   if(!pin||typeof pin!=='string')return hold
@@ -249,20 +254,34 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
       const items=await store.history()
       bindHistory(current.data,{owner,session:pin,revision:current.revision,items,
         complete:true,current:()=>store.candidate(owner)&&budget.canSend()})
-      requireClear(current.data,job,{destination:input.destination,runId})
+      if(!once)requireClear(current.data,job,{destination:input.destination,runId})
+      else if(!runId)checkAgain(current.data,job,actor,input.version)
+      else{
+        if(job.dispatch?.id!==runId||job.dispatch.state!=='running'||job.dispatch.url!==input.destination||
+          !isDeepStrictEqual(job.attemptIds,[runId])||!isDeepStrictEqual(job.versions[0],{...original.versions[0],dispatch:original.dispatch})||
+          !isDeepStrictEqual(job.versions.slice(1),original.versions.slice(1))||!await store.log.eligible(runId))return false
+        requirePriorChecks(current.data,job,actor,input.version)
+      }
       return true
     }catch{return false}
   }
   if(!await check(row,original))return hold
   let reserved
-  try{reserved=reserve(row.data,input,actor)}catch{return {status:422,error:reasons.preflight}}
+  try{
+    const data=once?{...row.data,jobs:row.data.jobs.map(j=>j===original?packetView(j,actor):j)}:row.data
+    reserved=reserve(data,input,actor)
+    if(once){
+      const job=reserved.data.jobs.find(j=>j.id===original.id)
+      job.versions=[{...job.versions[0],dispatch:original.dispatch},...job.versions.slice(1)]
+    }
+  }catch{return {status:422,error:reasons.preflight}}
   const {run,target,docs}=reserved
   const before=reserved.data.jobs.find(j=>j.id===input.id)
   const snapshot={id:input.id,run,identity:keys(before),version:before.versions.at(-1),description:before.description,
     descriptionKind:before.descriptionKind,reviewedAnswers:target.screen?.answers,
     reviewDigest:input.reviewDigest,letter:input.screen.letter,screenAt:input.screen.at,
     contact:{first:docs.first,last:docs.last,email:docs.email,phone:docs.phone}}
-  if(input.retryRunId||input.decisionId||original.dispatch||original.attemptIds?.length||
+  if(input.retryRunId||input.decisionId||(!once&&original.dispatch)||original.attemptIds?.length||
      await store.log.head(run.url)||!budget.canSend())return hold
   let labels,twoStep
   {
@@ -273,7 +292,7 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
     if(!budget.canSend())return hold
   }
   const entry={destination:run.url,seq:1,event_id:crypto.randomUUID(),run_id:run.id,kind:'start',payload:snapshot}
-  const start=await store.reserveStart(row.revision,reserved.data,entry,pin)
+  const start=await store.reserveStart(row.revision,reserved.data,entry,pin,once)
     .catch(()=>{throw Error('Receipt storage unavailable')})
   if(!start||start.run_id!==run.id||start.kind!=='start'||start.event_id!==entry.event_id||start.seq!==1)return hold
   let active=true,stopped=false,blocked=false,requested=false,authorized=false
@@ -368,10 +387,10 @@ export function workspaceStore(base,key,auth,request=fetch,secret=null,budget=re
   const log=journal(base,key,secret,request,()=>budget.timeout(4000),()=>owner)
   return {
     log,held:submissionHold,
-    async reserveStart(revision,data,event,pin){
+    async reserveStart(revision,data,event,pin,once=false){
       if(submissionHold||workspacePaused(data))return null
       if(!owner||typeof pin!=='string'||!pin)throw Error('Receipt storage unavailable')
-      return log.reserve(owner,revision,data,event,pin)
+      return log.reserve(owner,revision,data,event,pin,once)
     },
     async history(){
       const items=await readHistory(base,key,auth,owner,request,()=>budget.timeout(8000))

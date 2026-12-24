@@ -1,5 +1,5 @@
 import {useState,useEffect} from 'react'
-import {attempt,evidence,outcome,previouslyReviewed,sources,preferences} from './reconcile.mjs'
+import {attempt,renewal,evidence,outcome,previouslyReviewed,sources,preferences} from './reconcile.mjs'
 import {fields,defaults,suggest} from './standing.mjs'
 import {emailIn} from './delivery.mjs'
 import s from './Workspace.module.css'
@@ -9,16 +9,18 @@ export function useEvidence(original,flow,actor,personal){
   const [waiting,wait]=useState(false)
   const [issue,warn]=useState('')
   const status=outcome(record?.data)
-  const entry=record?.data?.entries[0]
+  const entry=record?.data?.entries.at(-1)
+  const renewed=renewal(original)
   let available=false
-  if(flow.held&&personal){
+  if((flow.held||renewed)&&personal){
     try{attempt(original,actor);available=true}catch{}
   }
   const reason=!available?'Only the original reviewer can check an unchanged posting.':
-    !flow.same?'Restore the original posting and attachment choices.':
+    !flow.same&&!renewed?'Restore the original posting and attachment choices.':
     waiting?'Checking your private record…':
     status==='conflict'?'Evidence conflicts. Keep this application on hold.':
     status==='received'?'Receipt reported. Check your archive before recording an external application.':
+    renewed?'A new version was approved. If you later applied manually, record your employer receipt here. Do not resend.':
     status==='used'||previouslyReviewed(original)?'A new review has already been used. Check Versions.':
     status!=='not-received'?'Approval requires explicit employer confirmation of non-delivery.':
     emailIn(flow.job.resume).toLowerCase()!==original.dispatch.email.toLowerCase()?'Check the application email in the résumé header against the original attempt.':
@@ -30,8 +32,8 @@ export function useEvidence(original,flow,actor,personal){
     catch{set(null);warn('Could not verify this record. Reopen and check before continuing.')}
     finally{wait(false)}
   }
-  return {available,reason,record,status,entry,waiting,issue,access,
-    proof:{original,revision:record?.revision,at:entry?.at,review:flow.review,check:flow.check}}
+  return {available,renewed,reason,record,status,entry,waiting,issue,access,
+    proof:{original,revision:record?.revision,at:entry?.at,date:entry?.date,review:flow.review,check:flow.check}}
 }
 
 export function EarlierAttempt({original,note,busy,move}:any){
@@ -69,8 +71,9 @@ export function EarlierAttempt({original,note,busy,move}:any){
         {status!=='conflict'&&<>
           <label>Employer result<select value={result} disabled={disabled} onChange={e=>{reset();choose(e.target.value)}}>
             <option value="">Unresolved · keep on hold</option>
-            {!record.data&&<><option value="received">Employer confirms receipt</option>
-              <option value="not-received">Employer explicitly confirms no application was received</option></>}
+            {note.renewed&&status==='used'?<option value="received">Employer receipt for a later manual application</option>:
+              !record.data&&<><option value="received">Employer confirms receipt</option>
+              {!note.renewed&&<option value="not-received">Employer explicitly confirms no application was received</option>}</>}
             <option value="conflict">Conflicting evidence · keep on hold</option>
           </select></label>
           {result&&<>
@@ -83,7 +86,7 @@ export function EarlierAttempt({original,note,busy,move}:any){
               <small>Use a code with at least three characters. Omit spaces, links and personal details.</small>
             </>}
             <label>Re-enter requisition<input value={req} autoComplete="off" onChange={e=>{type(e.target.value);confirm(false)}}/></label>
-            <label className={s.confirm}><input type="checkbox" checked={matched} onChange={e=>confirm(e.target.checked)}/>I checked the applicant, exact URL and requisition. {conflict?'The evidence conflicts.':result==='received'?'The employer confirms receipt.':'The employer explicitly confirmed non-delivery.'}</label>
+            <label className={s.confirm}><input type="checkbox" checked={matched} onChange={e=>confirm(e.target.checked)}/>I checked the applicant, exact URL and requisition. {conflict?'The evidence conflicts.':result==='received'?(note.renewed?'The employer confirmed my manual application after the new approval.':'The employer confirms receipt.'):'The employer explicitly confirmed non-delivery.'}</label>
             <p>This private report cannot be erased here. Conflicting evidence keeps the hold. Nothing is submitted or counted automatically.</p>
             <button className={s.btn} disabled={disabled||!valid} onClick={()=>{void access({revision:record.revision,entry});reset()}}>Save evidence</button>
           </>}

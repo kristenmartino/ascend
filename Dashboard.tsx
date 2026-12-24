@@ -1,7 +1,8 @@
 import {canRecover,resolution} from './recovery-policy.mjs'
 import {accountHistory} from './history/session.mjs'
 import {requireClear,requireReview} from './history-check.mjs'
-import {requireDraftInspection} from './draft-review.mjs'
+import {authorizeOnce,reviewAgain,checkAgain} from './rechecked.mjs'
+import {requireDraftInspection,requirePriorChecks} from './draft-review.mjs'
 import {reviewAccess,protectedChange,outcome} from './reconcile.mjs'
 import {readHistory,bindHistory} from './history/prior.mjs'
 import {singleApproval} from './delivery.mjs'
@@ -184,11 +185,15 @@ export default function Home() {
     return result.json()
   }
 
-  async function checkForm(id:string,version:number,signal:AbortSignal,privateTab=false){
+  async function checkForm(id:string,version:number,signal:AbortSignal,privateTab=false,once=false){
     const auth=await activeSession()
     if(!snapshot||snapshot.preview||session.current!==auth)throw Error('Sign in first.')
     const job=snapshot.data.jobs.find(j=>j.id===id)
-    const check=()=>requireDraftInspection(snapshot.data,job,auth.user.email,version,privateTab)
+    const check=()=>{
+      if(!once)return requireDraftInspection(snapshot.data,job,auth.user.email,version,privateTab)
+      if(privateTab||submissionsPaused(snapshot.data))throw Error(pauseMessage)
+      checkAgain(snapshot.data,job,auth.user.email,version)
+    }
     check()
     const response=await fetch('/api/check-form',{
       method:'POST',credentials:'omit',cache:'no-store',signal,
@@ -223,12 +228,12 @@ export default function Home() {
         headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token},
         body
       })
-    }catch{throw Error('Connection interrupted. Refresh and check the application record before trying again.')}
+    }catch{throw Error('Connection interrupted. Check the application record. Do not resend.')}
     if(response.status===401)throw Error('Session expired. Sign in and check the latest application status.')
     if(response.status===423)throw Error(pauseMessage+' Refresh the workspace to see its latest status.')
     if(response.status===202)return {status:202,reason:'pending'}
     if(response.status===422||response.status===200)return {...await response.json(),status:response.status}
-    throw Error('Delivery paused. Check your inbox and refresh the workspace before retrying. The application status may have changed.')
+    throw Error('Delivery paused. Check your inbox and refresh the workspace. Do not resend. The application status may have changed.')
   }
   async function recoverAttempt(job:any,choice:string,evidence?:string,date?:string){
     return run(async()=>{
@@ -244,16 +249,24 @@ export default function Home() {
     },true)
   }
 
-  async function applyNow(input:any){
+  async function applyNow(input:any,recheck?:any){
     let reason=''
     const ok=await run(async()=>{
       if(!snapshot||snapshot.preview)throw Error('Sign in to apply.')
       if(submissionsPaused(snapshot.data))throw Error(pauseMessage)
       const job=snapshot.data.jobs.find(j=>j.id===input.id)
-      requireReview(snapshot.data,input,snapshot.revision)
-      requireClear(snapshot.data,job,{destination:input.destination})
-      const request=await singleApproval(job,{...input,revision:snapshot.revision})
-      requireClear(snapshot.data,job,{destination:request.destination})
+      let request
+      if(recheck){
+        const {input:reviewed}=reviewAgain(snapshot.data,job,snapshot.actor,recheck)
+        if(JSON.stringify(input)!==JSON.stringify(reviewed))throw Error('Reopen this review.')
+        request=await authorizeOnce(job,snapshot.actor,{...reviewed,revision:snapshot.revision})
+        checkAgain(snapshot.data,job,snapshot.actor,input.version)
+      }else{
+        requireReview(snapshot.data,input,snapshot.revision)
+        requireClear(snapshot.data,job,{destination:input.destination})
+        request=await singleApproval(job,{...input,revision:snapshot.revision})
+        requireClear(snapshot.data,job,{destination:request.destination})
+      }
       const response=await sendOne(request,snapshot.revision)
       if(response.status===422)throw Error(response.error)
       reason=response.reason
@@ -333,10 +346,10 @@ export default function Home() {
         const items=await readHistory(base,key,'Bearer '+auth.access_token,owner)
         bindHistory(fresh.data,{owner,session:crypto.randomUUID(),revision:fresh.revision,items,current,complete:true})
         const job=fresh.data.jobs.find(j=>j.id===held.job.id)
-        requireDraftInspection(fresh.data,job,auth.user.email,job.versions.at(-1).number)
+        requirePriorChecks(fresh.data,job,auth.user.email,job.versions.at(-1).number)
         const note=await reviewAccess({base,key},auth,current,job,undefined)
         if(!current()||proof.revision!==note.revision||outcome(note.data)!==(held.approving?'not-received':'received')||
-          note.data?.entries[0].at!==proof.at)throw Error('Evidence changed. Reopen the draft.')
+          note.data?.entries.at(-1).at!==proof.at||note.data.entries.at(-1).date!==proof.date)throw Error('Evidence changed. Reopen the draft.')
         protectedChange(snapshot.data,next,snapshot.actor,proof)
         // Spend the review first. An uncertain workspace response cannot open another review.
         if(held.approving)await reviewAccess({base,key},auth,current,job,{revision:proof.revision,use:proof.check.at})

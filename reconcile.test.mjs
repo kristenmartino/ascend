@@ -128,7 +128,7 @@ test('receipt is private until explicit external recording, the original version
   assert.equal(job.status,'Preparing')
   const next=saveJob(data,{...job,appliedOn:'2026-01-01'},actor,'recordExternal','','Example Applicant')
   assert.throws(()=>protectedChange(data,next,actor))
-  assert.equal(protectedChange(data,next,actor,{original:job,revision:1}).approving,false)
+  assert.equal(protectedChange(data,next,actor,{original:job,revision:1,date:entry.date}).approving,false)
   assert.deepEqual(next.jobs[0].versions,job.versions)
   assert.equal(next.jobs[0].dispatch.id,job.dispatch.id)
   assert(!JSON.stringify(next).includes(entry.reference))
@@ -155,4 +155,84 @@ test('shared save requires a new exact review, single decision and fresh private
   data.jobs.pop()
   invalidateHistory(data)
   assert.throws(()=>protectedChange(data,next,actor,proof))
+})
+
+import {today} from './workflow.mjs'
+import {renewal} from './reconcile.mjs'
+test('a later manual receipt preserves the earlier negative, approval and dispatch without opening a retry',async()=>{
+  const {data,job,entry}=sample(),{access}=store()
+  const before=await access(job,{revision:0,entry})
+  await new Promise(resolve=>setTimeout(resolve,5))
+  const check={screen:true,letter:false,digest:'b'.repeat(64),at:Date.now(),questions:[{key:'field',label:'Describe experience',kind:'textarea',choices:[]}],answers:['Example'],confirmed:true}
+  const review=previewDraft(data,job,job,check,actor)
+  const approved=fictional(bindReview(saveJob(data,review.draft,actor,'approve'),job.id,review))
+  const updated=approved.jobs[0]
+  const receipt={...entry,result:'received',source:'Employer receipt',reference:'CONF-456',date:today()}
+  assert.equal(renewal(updated).number,2)
+  assert.equal(renewal(job),null)
+  assert.throws(()=>attempt(updated,'other'))
+  await assert.rejects(access(updated,{revision:1,entry:receipt}))
+  await access(job,{revision:1,use:check.at})
+  await assert.rejects(access(job,{revision:2,entry:receipt}))
+  await assert.rejects(access(updated,{revision:2,entry:{...receipt,date:'2026-01-02'}}))
+  const report=await access(updated,{revision:2,entry:receipt})
+  assert.equal(outcome(report.data),'received')
+  assert.deepEqual(report.data.entries[0],before.data.entries[0])
+  assert.equal(report.data.entries[1].reference,receipt.reference)
+  await assert.rejects(access(updated,{revision:3,use:Date.now()}))
+  assert.equal(updated.status,'Approved')
+  assert.throws(()=>reserve(approved,{id:updated.id,intent:'apply-now',version:2,screen:check},actor))
+  const record=date=>saveJob(approved,{...updated,appliedOn:date},actor,'recordExternal','','Example Applicant')
+  const proof={original:updated,revision:3,date:today()}
+  assert.throws(()=>protectedChange(approved,record('2026-01-02'),actor,proof))
+  assert.throws(()=>protectedChange(approved,record(today()),actor,{...proof,date:'2026-01-02'}))
+  assert.throws(()=>protectedChange(approved,record(today()),'other',proof))
+  const next=record(today())
+  assert.equal(protectedChange(approved,next,actor,proof).approving,false)
+  assert.equal(next.jobs[0].status,'Applied')
+  assert.deepEqual(next.jobs[0].versions,updated.versions)
+  assert.deepEqual(next.jobs[0].dispatch,{...job.dispatch,state:'recorded'})
+  assert(!JSON.stringify(next).includes(receipt.reference))
+  const conflict={...entry,result:'conflict',source:'',date:'',reference:''}
+  assert.equal(outcome((await access(updated,{revision:3,entry:conflict})).data),'conflict')
+  await assert.rejects(access(updated,{revision:4,entry:receipt}))
+})
+
+import {reviewAgain,authorizeOnce} from './rechecked.mjs'
+import {deliverSingle} from './application-service.mjs'
+import {requestBudget} from './delivery-budget.mjs'
+import {randomUUID} from 'node:crypto'
+
+test('fresh review keeps the previous stop and never gives the client a permit',async()=>{
+  const {data,job}=sample()
+  job.dispatch.id=randomUUID()
+  const check={screen:true,literalMultipart:true,letter:false,digest:'b'.repeat(64),at:Date.now(),questions:[{key:'field',label:'Describe experience',kind:'textarea',choices:[]}],answers:['Example'],confirmed:true}
+  const review=previewDraft(data,job,job,check,actor)
+  const approved=fictional(bindReview(saveJob(data,review.draft,actor,'approve'),job.id,review))
+  approved.automatedSubmissionsPaused=false
+  const j=approved.jobs[0]
+  const prior=structuredClone(j)
+  check.at=Date.now()
+  const {input}=reviewAgain(approved,j,actor,check)
+  assert.throws(()=>reviewAgain(approved,j,actor,{...check,literalMultipart:false}),/Manual finish/)
+  assert.throws(()=>reviewAgain(approved,j,'other',check))
+  assert.throws(()=>reviewAgain(approved,j,actor,{...check,digest:'1'.repeat(64)}))
+  const request=await authorizeOnce(j,actor,{...input,revision:1})
+  assert.equal(request.scope,'rechecked')
+  await assert.rejects(authorizeOnce(j,actor,{...input,email:actor}))
+  await assert.rejects(authorizeOnce(j,actor,{...input,screen:{...input.screen,answers:['substitute']}}))
+  const blocked=()=>assert.fail('No inspection or send')
+  let checks=0
+  const db={account:()=>actor,candidate:()=>true,read:()=>({data:approved,revision:1}),
+    log:{eligible:id=>{checks++;assert.equal(id,j.dispatch.id);return false}}}
+  const run=(r,s=db)=>deliverSingle(s,r,actor,blocked,requestBudget(),'owner',blocked)
+  assert.equal((await run(request,{held:true})).status,423)
+  assert.equal((await run({...request,scope:'single'})).status,409)
+  assert.equal((await run({...request,permit:true})).status,400)
+  assert.equal((await run(request)).status,409)
+  assert.equal(checks,1)
+  assert.throws(()=>reserve(approved,request,actor))
+  assert.deepEqual(j,prior)
+  invalidateHistory(approved)
+  assert.throws(()=>reviewAgain(approved,j,actor,check))
 })
