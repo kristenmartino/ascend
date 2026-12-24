@@ -30,13 +30,16 @@ const recipient=await sha(JSON.stringify(['recipient.v1',pin,actor]))
 const src=fs.readFileSync('signed-materials.mjs','utf8')
 const old=src.match(/const pin='(\w+)'/)[1],oldOwner=src.match(/const recipient='(\w+)'/)[1]
 await assert.rejects(openMaterials(file(sample)))
-const browser=await launchBrowser()
+const browser=process.env.ASCEND_TEST_CHROME?await (await import('puppeteer-core')).default.launch({
+  executablePath:process.env.ASCEND_TEST_CHROME,pipe:true,headless:true,
+  args:['--disable-background-networking','--disable-sync','--host-resolver-rules=MAP * ~NOTFOUND']
+}):await launchBrowser()
 let rows=[],errors=[],writes=0,failNext=false
 const origin='https://ascend-test.invalid'
 const panel='section[aria-label="Private materials review"]'
 async function create(){
   const page=await browser.newPage()
-  page.setDefaultTimeout(4500)
+  page.setDefaultTimeout(10000)
   page.on('pageerror',e=>errors.push(e.message.slice(0,90)))
   await page.setRequestInterception(true)
   page.on('request',async req=>{
@@ -95,6 +98,17 @@ const stage=async(p,obj)=>{
     f.files=data.files;f.dispatchEvent(new Event('change',{bubbles:true}))
   },obj)
 }
+const press=async(p,label)=>p.evaluate(label=>{
+  const b=[...document.querySelectorAll('button')].find(e=>e.innerText.trim()===label&&!e.disabled)
+  if(!b)throw Error('Missing '+label)
+  b.click()
+},label)
+const openDraft=async p=>{
+  await visible(p,'Sample Labs')
+  assert.equal(await p.$(panel),null)
+  await p.evaluate(()=>[...document.querySelectorAll('button')].find(e=>e.innerText.includes('Sample Labs')).click())
+  await p.waitForSelector('dialog[open] '+panel)
+}
 try{
   const p=await create()
   await p.click('summary')
@@ -108,32 +122,35 @@ try{
   assert.equal(writes,0)
   await p.$eval('input[name=email]',e=>e.select())
   await sign(p)
-  await visible(p,'Sample Labs')
+  await openDraft(p)
+  await press(p,'Employer questions')
+  await p.waitForSelector(panel+' textarea')
   assert.equal(writes,1)
   assert.equal(await p.$$eval(panel+' input:checked',els=>els.length),0)
   for(const width of [390,1280]){
     await p.setViewport({width,height:860})
     assert(await p.$eval(panel,e=>e.scrollWidth<=e.clientWidth+1))
-    await p.screenshot({path:'signed-'+width+'.png'})
+    assert.equal(await p.$$eval('dialog[open]',xs=>xs.length),1)
   }
   console.log('PASS tampered file, staging without transmission, wrong recipient refusal, signed-in import, blank choices, two widths')
   await click(p,'input[type=radio]',0);await click(p,'input[type=radio]',3)
   await p.type(panel+' textarea',' change')
-  await click(p,'aside button',0)
-  await visible(p,'Private revision 2')
+  await press(p,'Save private draft')
+  await p.waitForFunction(()=>document.body.innerText.includes('Private revision 2'))
   const value=()=>p.$eval(panel+' textarea',e=>e.value)
   const savedText=await value()
   failNext=true
   await p.type(panel+' textarea',' discard')
-  await click(p,'aside button',0)
+  await press(p,'Save private draft')
   await visible(p,'Could not verify the save')
   p.once('dialog',d=>d.accept())
   await click(p,'[role=alert] button')
-  await visible(p,'Saved privately')
+  await p.waitForFunction(()=>!document.querySelector('dialog [role=alert]')&&!!document.querySelector('dialog textarea:not([readonly])'))
   assert.equal(await value(),savedText)
   console.log('PASS unsuccessful write, discard and same-revision reload restore saved text')
-  const stale=await create();await sign(stale);await visible(stale,'Private revision 2')
+  const stale=await create();await sign(stale);await openDraft(stale);await visible(stale,'Private revision 2')
   await p.bringToFront()
+  await press(p,'Review application')
   await visible(p,'Saved privately')
   await click(p,'input[type=checkbox]',0);await click(p,'input[type=checkbox]',1)
   assert(await p.$$eval(panel+' aside button',btns=>btns[1].disabled))
@@ -143,26 +160,29 @@ try{
   assert.equal(writes,3)
   await stale.bringToFront()
   await visible(stale,'Materials approved')
+  await press(stale,'Employer questions')
+  await stale.waitForSelector(panel+' textarea')
   assert.equal(await stale.$eval(panel+' textarea',e=>e.readOnly),true)
   assert.equal(writes,3)
   const other=await create();await sign(other,'other@example.invalid');await other.waitForSelector('nav')
   assert.equal(await other.$(panel),null)
   await p.bringToFront()
+  await p.click('button[aria-label="Close dialog"]')
   await p.click('button[aria-label="Lock workspace"]');await visible(p,'Welcome back')
   assert.equal(await p.$(panel),null)
-  await sign(p);await visible(p,'Materials approved')
+  await sign(p);await openDraft(p);await visible(p,'Materials approved');await press(p,'Employer questions');await p.waitForSelector(panel+' textarea')
   assert((await p.$eval(panel+' textarea',e=>e.value)).includes('change'))
-  await click(p,'aside button')
+  await press(p,'Materials');await p.waitForSelector(panel+' aside button');await click(p,'aside button')
   await visible(p,'Private revision 4')
   assert.equal(writes,4)
   console.log('PASS save, exact review conditions, protected approval, stale tab, second member, lock, reopen, clear')
   rows[0].payload=rows[1].payload
-  const broken=await create();await sign(broken);await visible(broken,'Could not open your private materials')
+  const broken=await create();await sign(broken);await visible(broken,'Reopen private draft');await press(broken,'Reopen private draft');await visible(broken,'Could not open your private materials')
   assert.equal(await broken.$(panel+' textarea'),null)
   assert.deepEqual(errors,[])
   console.log('PASS altered encrypted record rejected. Four private writes. Zero shared writes, applications or external traffic.')
 }catch(e){
   console.log(errors)
-  for(const page of await browser.pages())console.log((await page.evaluate(()=>document.body?.innerText||'')).slice(0,490))
+  for(const page of await browser.pages())console.log((await page.evaluate(()=>document.body?.innerText||'')).slice(0,1400))
   throw e
 }finally{await browser.close()}

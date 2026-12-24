@@ -1,0 +1,67 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {answerText,directDraft,prepareSaved,previewDraft} from './draft-review.mjs'
+import {blankJob,workspace,saveJob} from './workflow.mjs'
+import {workspacePaused,submissionHold} from './submission-pause.mjs'
+
+const actor='reviewer@example.invalid'
+const job={...blankJob(),title:'Systems Analyst',company:'Example',url:'https://job-boards.greenhouse.io/example/jobs/123456789',reqId:'123',
+  status:'Preparing',description:'Fictional role. '.repeat(50),descriptionKind:'full',
+  resume:'Alex Example\nOakland, CA | 202.555.0100 | alex@example.invalid\nexample.invalid\n\nEXPERIENCE\n'+'Tested a sample process. '.repeat(10),
+  answers:'Phone country\nUnited States +1\n\nCity\nOakland, CA\n\nDescribe a project\nFirst paragraph.\n\nAnother paragraph.\n\nLinkedIn\nhttps://www.linkedin.com/in/example'}
+const data=saveJob(workspace({jobs:[],automatedSubmissionsPaused:true,applicationEmail:'other@example.invalid'}),job,actor)
+const original=data.jobs[0]
+const questions=[['dial','Phone country code'],['city','Location (City)'],['textarea','Describe a project'],['text','LinkedIn Profile']].map(([kind,label],i)=>({key:'test'+i,kind,label,choices:i?[]:['United States +1'],limit:1000}))
+const input={screen:true,digest:'b'.repeat(64),at:Date.now(),letter:false,questions,answers:questions.map(()=>''),confirmed:false}
+const values=['United States +1','Oakland, CA','First paragraph.\n\nAnother paragraph.','https://www.linkedin.com/in/example']
+const result=prepareSaved(original,input)
+const check={...result,confirmed:true}
+
+test('match whole prompts, including reordered fields and paragraph breaks, never authorize',()=>{
+  assert.deepEqual(result.answers,values)
+  assert.equal(result.confirmed,false)
+  assert.deepEqual(prepareSaved(original,{...input,questions:questions.toReversed()}).answers,values.toReversed())
+  for(const changed of [{reason:'expired'},{liveTitle:'Changed'},{blocked:'Consent'},{questions:[questions[0],questions[0],...questions.slice(2)]},
+    {questions:questions.map((q,i)=>i===2?{...q,label:q.label+' and agree to terms'}:q)}]){
+    assert.deepEqual(prepareSaved(original,{...input,...changed}).answers,input.answers)
+  }
+  assert.equal(prepareSaved(original,{...input,edited:{1:true}}).answers[1],'')
+})
+test('exact answers survive a save and reopen, including blank or heading-like paragraphs',()=>{
+  for(const text of ['','An example.\n\nSecond section.\nNew line.','A field\n\nLinkedIn\nFictional value','Leading space\n\n  Indent']){
+    const answers=values.with(2,text)
+    const next=saveJob(data,{...original,answers:answerText(original,{...check,answers})},actor)
+    const fresh=prepareSaved(next.jobs[0],input)
+    assert.deepEqual(fresh.answers,answers)
+    assert.equal(fresh.confirmed,false)
+    assert.equal(next.jobs[0].versions.length,2)
+    assert.equal(next.jobs[0].status,'Preparing')
+  }
+})
+test('personal steps stay blocked and ordinary edits are retained',()=>{
+  const mixed={...check,blocked:'Consent',questions:[...questions,{label:'Accept terms',personal:true}],answers:[...values.with(2,'New example'),'Do not copy']}
+  const text=answerText(original,mixed)
+  assert.match(text,/New example/)
+  assert.doesNotMatch(text,/Do not copy/)
+  assert(!previewDraft(data,original,original,mixed,actor).row)
+})
+test('preview matches the new version, uses its own résumé email and does not mutate state',()=>{
+  const before=structuredClone(data)
+  const a=previewDraft(data,original,original,check,actor)
+  assert.equal(a.row?.version,1,a.issue)
+  assert.equal(a.row.docs.email,'alex@example.invalid')
+  const b=previewDraft(data,original,original,{...check,answers:values.with(2,'Edited answer')},actor)
+  assert.equal(b.row.version,2)
+  assert.equal(b.row.input.screen.answers[2],'Edited answer')
+  assert.deepEqual(data,before)
+  assert(submissionHold&&workspacePaused(data))
+})
+test('prior attempts, ambiguous versions, changed targets and stale checks cannot be previewed',()=>{
+  for(const j of [{dispatch:{state:'manual'}},{attemptIds:['prior']},{versions:[{dispatch:{state:'uncertain'}},...original.versions]},{status:'Applied'}]){
+    assert(!directDraft({...original,...j}))
+  }
+  for(const change of [{confirmed:false},{liveTitle:'Different'},{at:0},{reason:'changed'},{letter:undefined}])
+    assert(!previewDraft(data,original,original,{...check,...change},actor).row)
+  for(const change of [{company:'Other'},{reqId:'456'},{coverLetter:'New'}])
+    assert(!previewDraft(data,original,{...original,...change},check,actor).row)
+})

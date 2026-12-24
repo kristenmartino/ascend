@@ -295,7 +295,7 @@ export default function Home() {
 
   const workspaceView=snapshot?<QuestionAccess.Provider value={snapshot.preview?null:questions}><Workspace key={refreshId} data={snapshot.data} actor={snapshot.actor} preview={snapshot.preview}
       privatePanel={!snapshot.preview&&reviewOwner&&session.current?.user.id===reviewOwner?
-        <SignedMaterials key={reviewOwner} access={materialsAccess} issue={importIssue}/>:null}
+        (props:any)=><SignedMaterials {...props} key={reviewOwner} access={materialsAccess} issue={importIssue}/>:null}
       careerAccess={careerAccess} studyLinks={studyLinks} planHistory={planHistory} owner={session.current?.user.id||"preview"}
       planAccess={process.env.NEXT_PUBLIC_ASCEND_PLANNER==='0'?undefined:planAccess}
       checkForm={snapshot.preview?undefined:checkForm}
