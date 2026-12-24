@@ -1,4 +1,4 @@
-import {attachTwoStep,driveTwoStep,twoStepShape,isSetup,setupFor} from './greenhouse-two-step.mjs'
+import {attachTwoStep,driveTwoStep,twoStepDocuments,twoStepShape,isSetup,setupFor} from './greenhouse-two-step.mjs'
 import {boardMatches} from './greenhouse-menus.mjs'
 import {verifyMenusOffline,localSuggestion} from './greenhouse-menus.mjs'
 import {priorReceipt,restrictDelivery,lockDelivery,receiptAfterClick} from './receipt-evidence.mjs'
@@ -214,7 +214,11 @@ export async function inspectDirect(target,job,privateReview=false){
   return runDirect(target,job,null,null,privateReview===true)
 }
 export async function submitApplication({target,docs,twoStep=false},guard){
-  if(twoStep===true&&!target.assist)return runDirect(target,docs,docs,guard,false,true)
+  if(twoStep===true&&!target.assist){
+    const selected=twoStepDocuments(target,docs)
+    if(!selected)return {reason:'unverified'}
+    return runDirect(target,selected,selected,guard,false,true)
+  }
   if(target.assist)return visitForm(launchBrowser,target,{company:docs.company,title:docs.title,reqId:target.reqId},docs,guard)
   return runDirect(target,docs,docs,guard)
 }

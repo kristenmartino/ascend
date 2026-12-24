@@ -1,6 +1,17 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {accepted,selectedCity,setupFor,attachTwoStep} from './greenhouse-two-step.mjs'
+import {accepted,selectedCity,setupFor,attachTwoStep,twoStepDocuments} from './greenhouse-two-step.mjs'
+
+test('two-step uses the reviewed résumé without changing the stored cover letter',()=>{
+ const docs=Object.freeze({resume:'Reviewed résumé',coverLetter:'Saved letter',version:2})
+ const target={provider:'greenhouse',screen:{letter:false}}
+ assert.deepEqual(twoStepDocuments(target,docs),{...docs,coverLetter:''})
+ assert.equal(docs.coverLetter,'Saved letter')
+ for(const screen of [undefined,{}, {letter:true},{letter:0}])
+   assert.equal(twoStepDocuments({...target,screen},docs),null)
+ assert.equal(twoStepDocuments(target,{...docs,resume:''}),null)
+ assert.equal(twoStepDocuments({...target,provider:'other'},docs),null)
+})
 
 test('response must explicitly confirm this application without conflicting fields',()=>{
  const body={job_id:'101',application_id:2001,success:true,message:'Your application was received.'}
