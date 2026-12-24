@@ -20,6 +20,13 @@ export function directDraft(j){
     ['Preparing','Saved'].includes(j.status)&&!j.dispatch&&!j.attemptIds?.length&&!lockedRun(j)&&
     !j.versions.some(v=>v.dispatch||v.attemptIds?.length||v.submittedAt||v.appliedOn))
 }
+// A failed public read or a personal step can prevent form review. The
+// existing materials approval still permits PDF export, never form proof.
+export function materialsFallback(check){
+  if(!check||check.liveTitle||['expired','stale','changed'].includes(check.reason))return false
+  return !!(check.reason||check.blocked||!check.screen||
+    check.questions?.some(q=>q.personal||q.blocked||privateStep(q.label)))
+}
 const marker='----- Employer answers -----'
 const label=q=>norm(q.label)
 function key(q){

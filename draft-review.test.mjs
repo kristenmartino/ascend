@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {answerText,directDraft,prepareSaved,previewDraft} from './draft-review.mjs'
+import {materialsFallback,answerText,directDraft,prepareSaved,previewDraft} from './draft-review.mjs'
 import {blankJob,workspace,saveJob} from './workflow.mjs'
 import {workspacePaused,submissionHold} from './submission-pause.mjs'
 
@@ -64,4 +64,20 @@ test('prior attempts, ambiguous versions, changed targets and stale checks canno
     assert(!previewDraft(data,original,original,{...check,...change},actor).row)
   for(const change of [{company:'Other'},{reqId:'456'},{coverLetter:'New'}])
     assert(!previewDraft(data,original,{...original,...change},check,actor).row)
+})
+
+test('manual completion preserves access to approved PDFs without form proof',async()=>{
+  const {packet,reserve}=await import('./delivery.mjs')
+  for(const report of [null,input,check,{reason:'expired'},{reason:'stale'},{reason:'changed'},{...input,liveTitle:'Other',blocked:'Check title'}])
+    assert.equal(materialsFallback(report),false)
+  for(const report of [{reason:'unavailable'},{...input,blocked:'Personal step'}]){
+    assert.equal(materialsFallback(report),true)
+    assert.ok(!previewDraft(data,original,original,report,actor).row)
+    const saved=saveJob(data,original,actor,'approve')
+    const approved=saved.jobs[0]
+    assert.equal(packet(approved,'alex@example.invalid').resume,original.resume)
+    assert.equal(approved.dispatch,undefined)
+    assert.equal(approved.answers,original.answers)
+    assert.throws(()=>reserve(saved,{id:approved.id,intent:'apply-now',version:1,destination:approved.url,email:'alex@example.invalid'},actor),/employer questions/)
+  }
 })

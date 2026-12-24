@@ -1,6 +1,6 @@
 import {steps,ReviewSteps,useDraftFlow,DraftQuestions,DraftPreview} from './DraftFlow'
 import {currentProof} from './screening.mjs'
-import {answerText} from './draft-review.mjs'
+import {answerText,materialsFallback} from './draft-review.mjs'
 import EmployerQuestions from './EmployerQuestions'
 import {reviewEmail} from './private-review.mjs'
 import {submissionHold,submissionsPaused} from './submission-pause.mjs'
@@ -579,8 +579,11 @@ function Role({threads,setThreads,revision,data,actor,busy,error,save,close,done
     setDirty(true);report('');copyLabel('');match('')
   }
   function cancel() { if(questionBusy)return; if((!dirty&&!paste&&!questionDirty&&!flow.edited) || window.confirm('Discard your unsaved changes?')){stopRead();close()} }
+  const manualMaterials=flow.active&&flow.same&&!flow.reading&&!flow.canPreview&&
+    (section===steps[0]||section===steps[1])&&materialsFallback(flow.check)
   async function commit(action='save'){
     if(pending||busy)return
+    if(action==='materials'&&(!manualMaterials||!canApprove||!hasText(job)||flow.edited))return
     if(flow.active&&action==='approve'&&(!flow.rendered||section!==steps[2]||!currentProof(flow.review.row.input.screen)))return
     if(flow.edited&&!flow.same&&action==='save'){
       report('This role or attachment changed. Restore the original details before saving its answers.')
@@ -601,10 +604,11 @@ function Role({threads,setThreads,revision,data,actor,busy,error,save,close,done
       const draft=['submit','recordExternal'].includes(action)?{...rated,appliedOn:date}:
         flow.active&&section===steps[2]&&flow.ready?{...rated,answers:flow.review.draft.answers}:
         flow.edited&&flow.same?{...rated,answers:answerText(original,flow.check)}:rated
-      const next=saveJob(data,draft,actor,action,action==='recordExternal'?externalReported:reported,externalAppliedBy)
+      const next=saveJob(data,draft,actor,action==='materials'?'approve':action,action==='recordExternal'?externalReported:reported,externalAppliedBy)
       if(await save(next)){
         if(action==='recordExternal')done('External application recorded','Pipeline')
         else if(action==='submit')done('Submission recorded','Pipeline')
+        else if(action==='materials')done('Materials approved · Reopen for PDF downloads. Nothing sent.')
         else if(action==='approve'&&flow.active)done('Materials approved · Nothing sent')
         else if(action==='approve')done(submissionsPaused(data)?'Approved · Automated submissions paused':'Approved · Ready to apply','Today')
         else done(revised?'New draft saved. Approval cleared.':'Role saved', !original?'Today':undefined)
@@ -665,6 +669,11 @@ function Role({threads,setThreads,revision,data,actor,busy,error,save,close,done
     busy={busy||questionBusy} error={issue||newMatch||error} close={cancel} footer={footer}
     tabs={<ReviewSteps {...{tabs,section,move}} disabled={pending||busy||questionBusy} ready={section===steps[2]||section===steps[1]&&flow.canPreview}/>}>
     <div ref={top}/>
+    {manualMaterials&&canApprove&&<div className={s.notice}>
+      <p>The employer form needs a manual step. You can approve the materials and reopen this role to download PDFs. The form stays unconfirmed and nothing is sent.</p>
+      {flow.edited&&<p>Save your answer edits and reopen the draft first.</p>}
+      <button className={s.btn} disabled={busy||pending||!hasText(job)||flow.edited} onClick={()=>commit('materials')}>Approve materials only</button>
+    </div>}
     {flow.edited&&section!==steps[2]&&<p className={s.notice}>Saving this draft includes your edited answers in the shared workspace.</p>}
     {job.priorFlag && <p className={s.caution}><b>Check first</b> · {job.priorFlag}</p>}
     {revised && <p className={s.notice}>Changing this version clears approval. Review the revised materials before applying.</p>}
