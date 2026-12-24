@@ -1,3 +1,4 @@
+import {canOpenPacket} from './approved-answers.mjs'
 import {canReviewAgain} from './draft-review.mjs'
 import AttemptRecovery from './AttemptRecovery'
 import {manualFinish} from './review-transport.mjs'
@@ -33,7 +34,7 @@ export default function ApplyPanel({reviewRole,beginReview,recoverAttempt,readPo
   const row=useMemo(()=>(route||screen)&&reviewRow(data,job,email,check),[data,job,email,check])
   const [shown,rendered]=useState<any>(null)
   const [selected,select]=useState<any>(null)
-  const final=!!(row?.input&&job.versions.at(-1)?.reviewedForm&&check?.confirmed&&!dirty&&!manual)
+  const final=!dirty&&!manual&&canOpenPacket(row)
   const helper=reviewRole==='helper'
   const applicantStep=(helper||job.versions.at(-1)?.approvedBy!==actor)&&check?.questions?.some(requiresApplicant)
   const target=hasAttempt(job)?null:screen?(row?.input?row.target:null):direct||(row?.input?row.target:null)
