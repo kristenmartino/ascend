@@ -6,15 +6,17 @@ import {safeUrl} from './workflow.mjs'
 import {submissionsPaused,pauseMessage} from './submission-pause.mjs'
 import {SavedAnswers} from './SavedAnswers'
 import {Questions} from './Questions'
+import {requiresApplicant} from './helper-access.mjs'
 import {needsScreen,recoverable} from './screening.mjs'
 import {FormAssist,useFormChecks} from './FormAssist'
 import {reviewRow} from './daily.mjs'
 import {browserPath} from './assist.mjs'
-import {useRef,useState} from 'react'
+import {Packet} from './FinalView'
+import {useMemo,useRef,useState} from 'react'
 import {destination,packet,emailIn,validEmail,lockedRun,reasons} from './delivery.mjs'
 import s from './Workspace.module.css'
 
-export default function ApplyPanel({beginReview,recoverAttempt,readPosting,job,profile,data,busy,dirty,applyNow,checkForm,move,done,save,actor}:any){
+export default function ApplyPanel({reviewRole,beginReview,recoverAttempt,readPosting,job,profile,data,busy,dirty,applyNow,checkForm,move,done,save,actor}:any){
   const run=job.dispatch
   const paused=submissionsPaused(data)
   const locked=lockedRun(job)
@@ -28,7 +30,12 @@ export default function ApplyPanel({beginReview,recoverAttempt,readPosting,job,p
   const check=forms.report(job)
   const screen=needsScreen(direct)
   const manual=manualFinish(direct,check)
-  const row=(route||screen)&&reviewRow(data,job,email,check)
+  const row=useMemo(()=>(route||screen)&&reviewRow(data,job,email,check),[data,job,email,check])
+  const [shown,rendered]=useState<any>(null)
+  const [selected,select]=useState<any>(null)
+  const final=!!(row?.input&&job.versions.at(-1)?.reviewedForm&&check?.confirmed&&!dirty&&!manual)
+  const helper=reviewRole==='helper'
+  const applicantStep=(helper||job.versions.at(-1)?.approvedBy!==actor)&&check?.questions?.some(requiresApplicant)
   const target=hasAttempt(job)?null:screen?(row?.input?row.target:null):direct||(row?.input?row.target:null)
   const [error,warn]=useState('')
   const [sending,wait]=useState(false)
@@ -49,7 +56,7 @@ export default function ApplyPanel({beginReview,recoverAttempt,readPosting,job,p
     }catch{warn('Check for unsupported characters or an unusually long document before exporting.')}
   }
   async function start(){
-    if(manual||!row?.input||paused||forms.reading||running.current||!applyNow||!docs||busy||dirty||locked||!target)return
+    if(!final||shown!==row||selected!==row||manual||!row?.input||paused||forms.reading||running.current||!applyNow||!docs||busy||dirty||locked||!target)return
     running.current=true;wait(true);warn('')
     try{
       const reason=await applyNow(row.input)
@@ -95,12 +102,13 @@ export default function ApplyPanel({beginReview,recoverAttempt,readPosting,job,p
     {dirty&&<p className={s.caution}>Save your edits and reopen the role before applying.</p>}
     {error&&<p className={s.caution} role="alert">{error}</p>}
     {paused&&applyNow&&!locked&&<p className={s.notice}>{pauseMessage} You can download your files and record an application you completed on the employer’s site.</p>}
-    {target&&!manual&&!locked&&!paused&&<div className={s.posting}>
+    {final&&<Packet row={row} paused={paused} onRendered={rendered}/>}
+    {applicantStep&&<p className={s.caution}>Only the applicant can complete this step.</p>}
+    {reviewRole!=='member'&&!applicantStep&&target&&final&&!locked&&!paused&&applyNow&&<div className={s.posting}>
       <b>Submit this application</b>
-      <p>Apply now authorizes one submission to {job.company}. Ascend opens a browser on its server and sends your contact details, any confirmed answers and résumé{target.letter?' and approved letter':target.provider==='greenhouse'&&job.coverLetter?' plus the approved letter if the form accepts it':''}. It remembers this email for future applications.</p>
-      <p>Extra required questions or personal verification can require a manual finish.</p>
-      {applyNow?<button className={s.primary} onClick={start} disabled={!!forms.reading||busy||dirty||!docs||!validEmail(email)||sending}>{sending?'Applying…':'Apply now'}</button>:<p>Sign in to the shared workspace to apply.</p>}
-      {sending&&<p role="status">Waiting for the employer’s confirmation. Keep this window open.</p>}
+      <p>Approved by {job.versions.at(-1)?.approvedBy}. {actor} will start delivery using the applicant’s details above.</p>
+      <label><input type="checkbox" disabled={shown!==row||busy||sending} checked={selected===row} onChange={e=>select(e.target.checked?row:null)}/>I reviewed this version and authorize one submission to {job.company}.</label>
+      <button className={s.primary} onClick={start} disabled={shown!==row||selected!==row||!!forms.reading||busy||dirty||!docs||!validEmail(email)||sending}>{sending?'Applying…':helper?'Submit once for applicant':'Apply now'}</button>
     </div>}
     <div className={s.downloads}>
       {!personal&&!locked&&!route&&!screen&&!target&&/^https?:\/\//i.test(job.url)&&<a className={s.link} target="_blank" rel="noopener noreferrer" href={job.url}>Open posting</a>}

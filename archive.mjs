@@ -42,6 +42,8 @@ export function archiveRows(hub){
     // saved before linkage. Keep receipt fields separate from those copies.
     const extras=[...keys.map(k=>hub.get('n:submission:'+k)),h].filter(Boolean)
     const {appliedBy,recordedBy,receivedDecision,actorConflict}=attribution(job,v,external,receipt)
+    const approvedBy=name(v?.approvedBy)
+    const initiatedBy=!actorConflict&&(receipt||receivedDecision)&&v.dispatch.version===v.number?name(v.dispatch.initiatedBy):''
     const privateReport=combine(keys.map(k=>hub.get('n:reported:'+k)?.text))
     const sharedReport=combine([external?.reportedResponses,v?.reportedResponses])
     const reported=combine([privateReport,sharedReport])
@@ -76,10 +78,10 @@ export function archiveRows(hub){
     }
     const response=[answers,recorded,reported].filter(Boolean).join('\n')
     const index=fold([company,title,ref,applied,x.source,x.location,x.label,h?.portal,h?.recordId,h?.ref,job?.id,
-      contact,response,receipt?.email,appliedBy,recordedBy,...docs.map(d=>d[1])].join(' '))
+      contact,response,receipt?.email,approvedBy,initiatedBy,appliedBy,recordedBy,...docs.map(d=>d[1])].join(' '))
     rows.push({key:x.key,historyKey:x.history?.key,linkConflict:x.linkConflict,job,company,title,source:x.source,applied,ref,url,location:x.location,
       status:x.label,version:v?.number,receipt,pairs,availability,evidence,answers,recorded,reported,contact,docs,
-      appliedBy,recordedBy,receivedDecision,actorConflict,incomplete,sharedReport,privateReport,hasAnswers:!!response,response,index})
+      approvedBy,initiatedBy,appliedBy,recordedBy,receivedDecision,actorConflict,incomplete,sharedReport,privateReport,hasAnswers:!!response,response,index})
   }
   return rows.sort((a,b)=>(b.applied||'').localeCompare(a.applied||''))
 }
