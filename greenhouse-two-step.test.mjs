@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {accepted,selectedCity,setupFor,attachTwoStep,twoStepDocuments} from './greenhouse-two-step.mjs'
+import {accepted,selectedCity,isSetup,setupFor,attachTwoStep,twoStepDocuments} from './greenhouse-two-step.mjs'
 
 test('two-step uses the reviewed résumé without changing the stored cover letter',()=>{
  const docs=Object.freeze({resume:'Reviewed résumé',coverLetter:'Saved letter',version:2})
@@ -47,4 +47,28 @@ test('require upload configuration from the correct host and refuse additional f
  assert(file.matches(fd))
  fd.append('key','different')
  assert(!file.matches(fd))
+})
+
+test('two uploads require the exact ordered pair of setup fields and independent slots',async()=>{
+ const req=search=>({method:()=>'GET',resourceType:()=>'fetch',redirectChain:()=>[],
+   url:()=>'https://boards.greenhouse.io/uncacheable_attributes/presigned_fields?'+search})
+ const fields='fields[]=resume&fields[]=cover_letter'
+ assert(isSetup(req(fields),true))
+ assert(!isSetup(req(fields)))
+ for(const query of ['fields[]=resume','fields[]=cover_letter&fields[]=resume','fields[]=resume%7Ccover_letter&extra=1',
+   fields+'&fields[]=cover_letter','fields[]=resume&fields[]=resume'])assert(!isSetup(req(query),true))
+ const slot=key=>({key,fields:{'x-amz-server-side-encryption':'fixture',success_action_status:'204',policy:'sample',
+   'x-amz-credential':'sample','x-amz-algorithm':'sample','x-amz-date':'sample','x-amz-signature':'sample'}})
+ const data={url:'https://grnhse-prod-jben-us-east-1.s3.amazonaws.com',resume:slot('sample/r'),cover_letter:slot('sample/l')}
+ const check=delta=>setupFor({status:()=>200,fromCache:()=>false,fromServiceWorker:()=>false,
+   headers:()=>({'content-type':'application/json'}),request:()=>({redirectChain:()=>[]}),
+   content:()=>Buffer.from(JSON.stringify({...data,...delta}))},true)
+ for(const delta of [{resume:null},{cover_letter:null},{cover_letter:data.resume},{extra:slot('sample/x')},
+   {cover_letter:slot('sample/%72')},{cover_letter:slot('sample/../r')}])assert.equal(await check(delta),null)
+ const pair=await check({}),fd=new FormData()
+ for(const [k,v] of Object.entries({...data.resume.fields,key:data.resume.key,utf8:'1',authenticity_token:'','Content-Type':'application/pdf'}))fd.set(k,v)
+ fd.set('file',new Blob(['test'],{type:'application/pdf'}),'sample.pdf')
+ assert(pair.resume.matches(fd)&&!pair.coverLetter.matches(fd))
+ fd.set('key',data.cover_letter.key)
+ assert(pair.coverLetter.matches(fd)&&!pair.resume.matches(fd))
 })

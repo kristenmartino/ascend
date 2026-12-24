@@ -29,7 +29,7 @@ export default function OneTimeReview({job,data,note,actor,busy,checkForm,applyN
   if(!note.available||version!==note.renewed||job.status!=='Approved')return null
   if(paused)return <p>Automatic delivery is paused. Approval alone cannot clear the earlier attempt.
     {destination(job)?.provider==='greenhouse'&&version.reviewedForm.letter&&
-      ' A separate Greenhouse upload with both a résumé and cover letter requires manual completion.'}</p>
+      ' Greenhouse must pass a fresh check for both your résumé and cover letter before delivery.'}</p>
   if(!applyNow||!checkForm||note.status!=='used'||note.waiting||note.issue)return null
   async function review(){
     if(loading||busy||sent.current)return
