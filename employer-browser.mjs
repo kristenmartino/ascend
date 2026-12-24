@@ -1,4 +1,5 @@
 import {attachTwoStep,driveTwoStep,twoStepDocuments,twoStepShape,isSetup,setupFor} from './greenhouse-two-step.mjs'
+import {pairFor} from './greenhouse-pair.mjs'
 import {boardMatches} from './greenhouse-menus.mjs'
 import {verifyMenusOffline,localSuggestion} from './greenhouse-menus.mjs'
 import {priorReceipt,restrictDelivery,lockDelivery,receiptAfterClick} from './receipt-evidence.mjs'
@@ -85,7 +86,7 @@ export function inspectForm(meta,values=null,verify=false){
   if([...form.querySelectorAll('input[type=checkbox]:checked,input[type=radio]:checked')].some(el=>visible(el)&&
     !(meta.screened&&['radio','checkbox'].includes(el.type)&&meta.radioNames?.includes(el.name))))return {reason:'questions'}
   if(cover?.required&&!meta.withLetter)return {reason:'letter'}
-  const letter=!!(meta.withLetter&&cover&&!cover.disabled)
+  const letter=!!(meta.withLetter&&cover&&!cover.disabled)||!!(replaced&&meta.uploadedLetter)
   if(meta.delivering){
     if(!['greenhouse','lever'].includes(meta.provider))return {reason:'unverified'}
     if(location.href!==meta.url||form.action!==meta.url||form.method!=='post'||form.enctype!=='multipart/form-data'||
@@ -121,7 +122,7 @@ export function inspectForm(meta,values=null,verify=false){
     contact.push({question:field.labels?.[0]?.innerText?.trim().slice(0,400)||'Brooksource field 8_4',answer:field.value})
   }
   for(const [input,doc] of [[resume,values.resume],[letter&&cover,values.coverLetter]]){
-    if(!input)continue
+    if(!input||input===cover&&meta.deferLetter&&!verify&&!meta.delivering)continue
     if(!doc)return {reason:'changed'}
     if(!verify){
       const dt=new DataTransfer()
@@ -225,6 +226,7 @@ export async function submitApplication({target,docs,twoStep=false},guard){
 // Server-only capability. Never read this from a client or a form report.
 submitApplication.verifiesLiteralMultipart=true
 submitApplication.verifiesGreenhouseTwoStep=true
+submitApplication.verifiesGreenhousePair=true
 async function runDirect(target,job,docs,guard,privateReview=false,twoStep=false){
   let browser,attempted=false
   try{
@@ -257,13 +259,14 @@ async function runDirect(target,job,docs,guard,privateReview=false,twoStep=false
         : ok&&['GET','HEAD','OPTIONS'].includes(req.method())
     }
     let sealed=false,gate,setupRequest,configured=false
-    const matching=target.provider==='greenhouse'&&boardMatches(target.url)
+    const pair=pairFor(target.url)
+    const matching=target.provider==='greenhouse'&&(!!pair||boardMatches(target.url))
     if(docs&&twoStep)gate=await attachTwoStep(page,target,guard)
     else if(docs)await restrictDelivery(page,target.url,read)
     else{
       await page.setRequestInterception(true)
       if(matching)page.on('response',async res=>{
-        if(res.request()===setupRequest)configured=!!await setupFor(res).catch(()=>null)
+        if(res.request()===setupRequest)configured=!!await setupFor(res,!!pair).catch(()=>null)
       })
       page.on('request',req=>{
         if(sealed){
@@ -271,7 +274,7 @@ async function runDirect(target,job,docs,guard,privateReview=false,twoStep=false
           void (reply?req.respond(reply):req.abort()).catch(()=>{})
           return
         }
-        if(matching&&!setupRequest&&req.frame()===page.mainFrame()&&isSetup(req)){
+        if(matching&&!setupRequest&&req.frame()===page.mainFrame()&&isSetup(req,!!pair)){
           setupRequest=req
           return void req.continue().catch(()=>{})
         }
@@ -318,7 +321,10 @@ async function runDirect(target,job,docs,guard,privateReview=false,twoStep=false
       const literal=await page.evaluate(inspectForm,{...meta,delivering:true})
       const result={...report,letter:!!checked.letter,literalMultipart:!literal.reason}
       if(!privateReview&&await verifyMenusOffline(page,target,result,()=>{sealed=true}))result.menusCheckedOffline=true
-      if(result.menusCheckedOffline&&configured&&await page.evaluate(twoStepShape))result.twoStepReady=true
+      if(result.menusCheckedOffline&&configured&&await page.evaluate(twoStepShape,pair)){
+        result.twoStepReady=true
+        if(pair)result.twoFilesReady=true
+      }
       return result
     }
     if(gate)return await driveTwoStep(page,gate,{...target,title:docs.title,withLetter:!!docs.coverLetter,priorReceipt},docs,guard,inspectForm)

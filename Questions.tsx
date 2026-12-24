@@ -42,7 +42,7 @@ export function Questions({readPosting,row,forms,disabled,inspect,expanded=false
       {forms.inspect&&<button disabled={disabled} className={s.btn} onClick={inspect}>{busy?'Checking…':check?'Recheck questions':'Check questions'}</button>}
       <a className={s.link} target="_blank" rel="noopener noreferrer" href={target.url}>Open employer form ↗</a>
     </div>
-    {!row.held&&(manualFinish(target,check)||twoStepReview(check))&&<p className={q.warn}>{reviewNotice(check)}</p>}
+    {(!row.held||check?.letter===true)&&(manualFinish(target,check)||twoStepReview(check))&&<p className={q.warn}>{reviewNotice(check)}</p>}
     {check?.reason&&<p className={q.warn}>{formMessages[check.reason]||'Check the posting on the employer site.'}</p>}
     {drafts>0&&!check.confirmed&&<div className={q.draftLine}>{drafts} suggested {drafts===1?'answer':'answers'} · Review before confirming</div>}
     {!!questions.length&&<details className={q.questions} open={expanded||undefined}>

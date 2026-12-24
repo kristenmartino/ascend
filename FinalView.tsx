@@ -63,7 +63,7 @@ export function Packet({row,paused,onRendered}:any){
       <div><h3>{docs.title}</h3><p>{docs.company} · {docs.reqId&&<>Requisition {docs.reqId} · </>}Version {input.version}</p></div>
       <span className={q.pill}>{paused?'Submission paused':'Read only'}</span>
     </header>
-    {!row.preview&&(manualFinish(row.target,check)||twoStepReview(check))&&<p className={q.warn}>{reviewNotice(check)}</p>}
+    {(!row.preview||check?.letter===true)&&(manualFinish(row.target,check)||twoStepReview(check))&&<p className={q.warn}>{reviewNotice(check)}</p>}
     <dl className={q.facts}>
       <div><dt>Destination</dt><dd>{input.destination}</dd></div>
       <div><dt>Contact</dt><dd>{docs.first} {docs.last}<br/>{docs.email} · {docs.phone}</dd></div>

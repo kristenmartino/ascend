@@ -1,11 +1,13 @@
 // This review-only probe never receives applicant answers, PDFs or account data.
 // Match the exact public question structure, including the wording and choices.
+import {pairLayout} from './greenhouse-pair.mjs'
 import {checkDropdowns} from './employer-questions.mjs'
 import {createHash} from 'node:crypto'
 export const reviewedBoard='2083e993c41d3514fa81232364dfffd96f8498d41911095411cf068645ba0a88'
 export const boardMatches=(url,hash=reviewedBoard)=>typeof url==='string'&&createHash('sha256').update(url).digest('hex')===hash
 export const reviewedQuestions='bfe48e2deaf933dc9fcca0bbe04ba35317efba09c216520458d3d3d53d85c606'
 export function menuLayout(target,report,hash=reviewedBoard){
+  if(report?.letter===true)return pairLayout(target,report)
   return target?.provider==='greenhouse' && boardMatches(target.url,hash) && report?.screen===true &&
     report.digest===reviewedQuestions&&!report.reason&&!report.blocked&&!report.liveTitle&&
     report.literalMultipart===false&&report.letter===false&&report.questions?.length===6
@@ -30,8 +32,8 @@ export async function verifyMenusOffline(page,target,report,seal){
     seal()
     await page.setOfflineMode(true)
     if(await page.evaluate(()=>navigator.onLine))return false
-    const fields=[report.questions[0],report.questions[1],report.questions[5]]
-    const sample={fields,answers:['United States +1','Orlando, FL','No']}
+    const fields=report.questions.filter(q=>['dial','city','combo'].includes(q.kind))
+    const sample={fields,answers:fields.map(q=>q.kind==='city'?'Orlando, FL':q.choices.at(-1))}
     return await checkDropdowns(page,sample,true)&&await checkDropdowns(page,sample)&&
       page.url()===target.url&&!await page.evaluate(()=>navigator.onLine)
   }catch{return false}

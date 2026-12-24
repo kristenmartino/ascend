@@ -193,7 +193,9 @@ async function inspectReview(job,input,inspect,send,actor){
   if((report.literalMultipart===false||report.twoStepReady===true)&&!twoStep)return {error:reasons.unverified}
   // singleApproval already matched the stored answer set. Require its
   // approving member to be the authenticated applicant for this transport.
-  if(twoStep&&(job.versions.at(-1).approvedBy!==actor||
+  if(twoStep&&proof.letter&&(send.verifiesGreenhousePair!==true||report.twoFilesReady!==true||
+    job.versions.at(-1).approvedBy!==actor||proof.answers[0]!=='United States +1'))return {error:reasons.unverified}
+  if(twoStep&&!proof.letter&&(job.versions.at(-1).approvedBy!==actor||
     !isDeepStrictEqual(report.questions.map(q=>q.kind),['dial','city','textarea','textarea','text','combo'])||
     proof.answers[0]!=='United States +1'||!['Yes','No'].includes(proof.answers[5])))return {error:reasons.changed}
   const names=new Set(['first_name','last_name','email','phone','resume','cover_letter'])
@@ -202,7 +204,7 @@ async function inspectReview(job,input,inspect,send,actor){
     names.add(q.key)
     if(!q.choices?.length&&['text','textarea','number','tel','email','url'].includes(q.kind))continue
     if(target.provider!=='greenhouse'||(!twoStep&&(send.verifiesLiteralMultipart!==true||
-       report.literalMultipart!==true))||!['dial','city','combo','radio','select-one'].includes(q.kind)||
+       report.literalMultipart!==true))||!(twoStep&&proof.letter&&q.kind==='range')&&!['dial','city','combo','radio','select-one'].includes(q.kind)||
        !Array.isArray(q.choices)||q.kind!=='city'&&!q.choices.length||
        new Set(q.choices).size!==q.choices.length)return {error:reasons.unsupported}
   }
@@ -330,16 +332,24 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
   // Upload and application share one irreversible dispatch. Re-read the
   // original reservation, actor, history and workspace after upload. A lost
   // check consumes this gate and leaves the attempt uncertain, never retried.
-  if(twoStep)guard.beforeApplication=async()=>{
-    if(checking||applicationReady||!current()){blocked=true;throw Error('Delivery held')}
+  const pair=twoStep&&input.screen.letter
+  let letterReady=false
+  async function advance(letter){
+    if(checking||applicationReady||!current()||letter!==!!(pair&&!letterReady)){
+      blocked=true
+      throw Error('Delivery held')
+    }
     checking=true
     const originalStart=await store.log.start(run.id)
     if(!isDeepStrictEqual(originalStart,start)||await store.account()!==actor)throw Error('Delivery held')
     await recheck()
     if(!current())throw Error('Delivery held')
-    applicationReady=true
+    if(letter)letterReady=true
+    else applicationReady=true
     checking=false
   }
+  if(pair)guard.beforeLetter=()=>advance(true)
+  if(twoStep)guard.beforeApplication=()=>advance(false)
   let outcome
   try{
     // Refuse even browser preparation if a prior attempt appeared after reservation.
@@ -352,6 +362,7 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
   {
     if(outcome?.reason==='confirmed'){
       if(!authorized||!validReceipt(outcome,snapshot,labels)||
+        pair&&(!letterReady||outcome.bothFilesVerified!==true)||
         twoStep&&(!applicationReady||blocked||outcome.receiptVerified!==true||outcome.contact.length!==4))outcome={reason:'uncertain'}
     }else if(requested)outcome={reason:'uncertain'}
     else if(stopped||blocked)outcome={reason:stopped?'paused':'preflight'}
