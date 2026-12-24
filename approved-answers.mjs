@@ -46,3 +46,10 @@ export function restoreReview(job,report){
   })
   return {...report,answers:restored,origins,restored:{},confirmed:false}
 }
+
+// A checked form with no screening fields has no answers to confirm.
+// Opening a packet never selects it or confirms a submission.
+export function canOpenPacket(row){
+  if(!row?.input?.screen||!row.job?.versions?.at(-1)?.reviewedForm)return false
+  return !!screenStatus(row.check).proof
+}

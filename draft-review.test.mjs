@@ -284,3 +284,30 @@ test('the draft check can read one current public form while delivery and privat
   d.jobs.push(other)
   assert.throws(()=>requireDraftInspection(d,j,actor,1))
 })
+
+import {canOpenPacket} from './approved-answers.mjs'
+test('reopen a fresh zero-question packet without manufacturing a confirmation',()=>{
+  const form={...input,questions:[],answers:[],confirmed:true,literalMultipart:true}
+  const review=previewDraft(data,original,original,form,actor)
+  assert.ok(review.row,review.issue)
+  const next=fictional(JSON.parse(JSON.stringify(bindReview(saveJob(data,review.draft,actor,'approve'),original.id,review))))
+  const job=next.jobs[0]
+  const reopen=changes=>reviewRow(next,job,'alex@example.invalid',prepareSaved(job,{...form,confirmed:false,...changes}))
+  const manual=reopen({literalMultipart:false,twoStepReady:false})
+  assert.equal(canOpenPacket(manual),true)
+  assert.equal(manual.check.confirmed,false)
+  const row=reopen({})
+  assert.ok(row.input,row.issue)
+  assert.equal(row.check.confirmed,false)
+  assert.equal(canOpenPacket(row),true)
+  assert.equal(row.check.confirmed,false)
+  assert.deepEqual(row.input.screen.answers,[])
+  for(const change of [{at:0},{digest:'c'.repeat(64)},{letter:true},{blocked:'Verification required'},
+      {questions},{questions:null},{reason:'expired'}])assert.equal(canOpenPacket(reopen(change)),false)
+  const other=previewDraft(data,original,original,check,actor)
+  const approved=fictional(bindReview(saveJob(data,other.draft,actor,'approve'),original.id,other))
+  const j=approved.jobs[0],fresh=prepareSaved(j,input)
+  assert.equal(canOpenPacket(reviewRow(approved,j,'alex@example.invalid',fresh)),false)
+  assert.equal(canOpenPacket(reviewRow(approved,j,'alex@example.invalid',{...fresh,confirmed:true})),true)
+  assert.ok(!job.dispatch&&!j.dispatch)
+})

@@ -1,3 +1,4 @@
+import {canOpenPacket} from './approved-answers.mjs'
 import {canReviewAgain} from './draft-review.mjs'
 import AttemptRecovery from './AttemptRecovery'
 import {manualFinish} from './review-transport.mjs'
@@ -33,7 +34,7 @@ export default function ApplyPanel({reviewRole,beginReview,recoverAttempt,readPo
   const row=useMemo(()=>(route||screen)&&reviewRow(data,job,email,check),[data,job,email,check])
   const [shown,rendered]=useState<any>(null)
   const [selected,select]=useState<any>(null)
-  const final=!!(row?.input&&job.versions.at(-1)?.reviewedForm&&check?.confirmed&&!dirty&&!manual)
+  const final=!dirty&&canOpenPacket(row)
   const helper=reviewRole==='helper'
   const applicantStep=(helper||job.versions.at(-1)?.approvedBy!==actor)&&check?.questions?.some(requiresApplicant)
   const target=hasAttempt(job)?null:screen?(row?.input?row.target:null):direct||(row?.input?row.target:null)
@@ -104,7 +105,7 @@ export default function ApplyPanel({reviewRole,beginReview,recoverAttempt,readPo
     {paused&&applyNow&&!locked&&<p className={s.notice}>{pauseMessage} You can download your files and record an application you completed on the employer’s site.</p>}
     {final&&<Packet row={row} paused={paused} onRendered={rendered}/>}
     {applicantStep&&<p className={s.caution}>Only the applicant can complete this step.</p>}
-    {reviewRole!=='member'&&!applicantStep&&target&&final&&!locked&&!paused&&applyNow&&<div className={s.posting}>
+    {reviewRole!=='member'&&!applicantStep&&target&&final&&!manual&&!locked&&!paused&&applyNow&&<div className={s.posting}>
       <b>Submit this application</b>
       <p>Approved by {job.versions.at(-1)?.approvedBy}. {actor} will start delivery using the applicant’s details above.</p>
       <label><input type="checkbox" disabled={shown!==row||busy||sending} checked={selected===row} onChange={e=>select(e.target.checked?row:null)}/>I reviewed this version and authorize one submission to {job.company}.</label>
