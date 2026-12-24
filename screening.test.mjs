@@ -47,6 +47,36 @@ test('only a fresh, completed, confirmed form unlocks delivery for the same save
   assert.throws(()=>checkSelection(data,[{...complete,check:{...report,answers:['No','99000']}}]))
   assert(!currentProof({...complete.input.screen,answers:['x'.repeat(2300),'a'.repeat(1000)]}))
 })
+const processPrompt='Describe your experience translating complex business processes or operational needs into functional system requirements. What types of documentation have you created (e.g., user stories, workflows, data mappings, acceptance criteria)?'
+test('documentation examples allow a narrative without authorizing reuse or approval',async()=>{
+  const label=processPrompt
+  const question={kind:'textarea',key:'process',label,choices:[]}
+  assert.equal(privateStep(label),false)
+  assert.equal(privateStep(label.replace('acceptance criteria','ACCEPTANCE  criteria')),false)
+  assert.equal(reusableKey(question),'')
+  const view={...report,questions:[question],answers:['A fictional workflow example.']}
+  assert(!screenStatus({...view,confirmed:false}).proof)
+  assert(screenStatus(view).proof)
+  const inspect=async(fields)=>screenPage({evaluate:async()=>({fields,bindings:[]})},{provider:'greenhouse'})
+  assert.equal((await inspect([question])).blocked,'')
+  assert((await inspect([question,{...question,key:'other',label:'I agree to these terms.'}])).blocked)
+  assert((await inspect([{...question,kind:'radio',choices:['I agree','No']}])).blocked)
+})
+test('actual acceptance requests and mixed documentation prompts remain held',()=>{
+  const label=processPrompt
+  for(const prompt of [
+    'Acceptance of terms','Confirm acceptance criteria','Describe your acceptance of the offer.',
+    'I agree. '+label,'I accept these terms. '+label,label+' Confirm acceptance.',
+    label+' I consent to data processing.',label+' Sign below.',label+' I accept.',
+    label.replace('workflows','workflows and certification of accuracy'),
+    label.replace('data mappings','data mappings and my signature'),
+    label.replace('acceptance criteria','acceptance criteria and the privacy policy'),
+    label.replace('acceptance criteria','acceptance of terms')
+  ]){
+    assert(privateStep(prompt))
+    assert(!screenStatus({...report,questions:[{kind:'textarea',label:prompt}],answers:['Example']}).proof)
+  }
+})
 test('reuse is opt-in and never includes compensation, consent, or prior-employer questions',()=>{
   assert.equal(reusableKey(work),'workUS')
   assert.equal(reusableKey(pay),'')

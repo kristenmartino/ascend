@@ -15,7 +15,7 @@ export default function ApplyPanel({readPosting,job,profile,data,busy,dirty,appl
   const paused=submissionsPaused(data)
   const locked=lockedRun(job)
   const direct=destination(job)
-  const [email,change]=useState(()=>(locked&&run?.email)||data.applicationEmail||emailIn(profile?.contact)||emailIn(job.resume))
+  const email=emailIn(job.resume)
   const forms=useFormChecks(data,checkForm,profile,save)
   const route=direct?null:browserPath(job)
   const priorManual=run?.state==='manual'||job.versions.some((v:any)=>v.dispatch?.state==='manual')
@@ -79,13 +79,14 @@ export default function ApplyPanel({readPosting,job,profile,data,busy,dirty,appl
     </>}
     {route&&!locked&&!personal&&<FormAssist {...{job,route,check}} approved={!!docs} disabled={!!forms.reading||dirty||busy||sending}
       running={!!forms.reading} inspect={forms.inspect&&run?.state!=='manual'?()=>forms.inspect([job]):null}/>}
-    <label>Application email<input type="email" value={email} disabled={busy||locked} onChange={e=>change(e.target.value.trim())}/></label>
+    <p>Application email · <strong>{email||'Missing from résumé'}</strong></p>
+    {data.applicationEmail&&data.applicationEmail!==email&&<p className={s.notice}>The workspace default differs from this résumé.</p>}
+    <p>To change this address, edit your materials and approve a new version.</p>
     {problem&&<p className={s.caution}>{problem}</p>}
     {docs&&<>
       <p>{docs.first} {docs.last} · {docs.phone.replace(/(\d{3})(\d{3})(\d{4})/,'($1) $2-$3')}</p>
-      {docs.originalEmail!==email&&<p className={s.notice}>The application copies will use {email} in place of {docs.originalEmail}. The approved originals stay in Versions.</p>}
-      <div className={s.downloads}><button className={s.btn} disabled={busy} onClick={()=>download('resume')}>Résumé PDF</button>
-        {docs.coverLetter&&<button className={s.btn} disabled={busy} onClick={()=>download('coverLetter')}>Cover letter PDF</button>}
+      <div className={s.downloads}><button className={s.btn} disabled={busy||dirty} onClick={()=>download('resume')}>Résumé PDF</button>
+        {docs.coverLetter&&<button className={s.btn} disabled={busy||dirty} onClick={()=>download('coverLetter')}>Cover letter PDF</button>}
         <button className={s.link} disabled={busy} onClick={()=>move('Materials')}>Review text</button></div>
     </>}
     {dirty&&<p className={s.caution}>Save your edits and reopen the role before applying.</p>}

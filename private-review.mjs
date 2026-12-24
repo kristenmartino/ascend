@@ -5,7 +5,7 @@ import {destination,packet,emailIn} from './delivery.mjs'
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b)
 const requireCurrent=ok=>{if(!ok)throw Error('Reopen the current application and check it again.')}
 const hash=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value)))),v=>v.toString(16).padStart(2,'0')).join('')
-export const reviewEmail=(data,job)=>data.applicationEmail||emailIn(job.resume)
+export const reviewEmail=(_data,job)=>emailIn(job.resume)
 
 // A review is a personal record tied to exact files, never a submission permission.
 async function attachmentProof(job,email,letter){

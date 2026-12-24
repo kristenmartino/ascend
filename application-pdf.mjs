@@ -1,6 +1,15 @@
 import {PDFDocument,StandardFonts,rgb} from 'pdf-lib'
 
-export const filename=(d,kind)=>[d.first,d.last,kind==='resume'?'Resume':'Cover_Letter',d.company].join('_').replace(/[^A-Za-z0-9_-]+/g,'_').slice(0,110)+'.pdf'
+// A short display label for similar postings. Never use a filename as evidence of approval.
+export function filename(d,kind){
+  const part=(s,n)=>String(s||'').replace(/[^A-Za-z0-9-]+/g,'_').slice(0,n).replace(/^_+|_+$/g,'')
+  let tag=0
+  for(const c of JSON.stringify([d.company,d.title,d.reqId,d.url]))tag=(Math.imul(31,tag)+c.charCodeAt(0))>>>0
+  const suffix='_'+tag.toString(36)+'_v'+d.version
+  const name=[part(d.first,14),part(d.last,16),kind==='resume'?'Resume':'Cover_Letter',
+    part(d.company,20),part(d.title,24)].filter(Boolean).join('_')
+  return name.slice(0,110-suffix.length)+suffix+'.pdf'
+}
 
 export async function makePdf(d,kind='resume'){
   const pdf=await PDFDocument.create({updateMetadata:false}) // Keep the reviewed document stable across reopens.

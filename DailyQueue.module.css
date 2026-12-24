@@ -83,3 +83,23 @@
 .draftLine,.source{color:#20594b;font-size:13px;line-height:1.5}
 .source{font-weight:500;font-size:12px}
 .questions .entry textarea{resize:vertical;line-height:1.5}
+
+.review{margin:14px 0;container-type:inline-size}
+.packet{margin-top:12px;border:1px solid #bcd8cd;border-radius:12px;background:white;overflow:hidden;color:#193b37;font-size:14px;line-height:1.5}
+.packet header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;background:#edf7f1;padding:16px}
+.packet h3,.packet h4,.packet p,.packet dl{margin:0}
+.packet h3{font-size:19px;letter-spacing:-.02em}
+.packet h4{font-size:15px;margin-bottom:8px}
+.packet dt{font-weight:600}
+.packet dd{margin:4px 0 0;color:#294c48;white-space:pre-wrap}
+.packet a{color:#066454;text-decoration:underline;text-underline-offset:3px;font-size:13px}
+.packet dl div+div{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
+.packet .facts,.columns{display:grid;gap:16px;padding:16px;border-top:1px solid var(--line)}
+.packet .facts div+div{border:0;margin:0;padding:0}
+.columns>div{min-width:0}
+.transcript{padding:14px;overflow:auto;max-height:100%;white-space:pre-wrap}
+.transcript p{margin-bottom:16px;font-weight:600;color:var(--pine)}
+.packet object{display:block;width:100%;height:clamp(350px,68vh,740px);border:1px solid var(--line);border-radius:6px;margin-top:12px}
+@container (min-width: 740px){
+  .packet .facts,.columns{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:24px}
+}

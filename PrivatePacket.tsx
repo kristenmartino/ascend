@@ -106,9 +106,6 @@ function Review({job,docs,target,report,answers,onApprove,busy,approved}:Props &
       <dt>Application URL</dt><dd>{target.url}</dd>
       <dt>Contact</dt><dd>{docs.first} {docs.last}<br/>{docs.email}<br/>{docs.phone}</dd>
     </dl>
-    {docs.originalEmail!==docs.email && <p className={s.warning}>
-      These files use {docs.email} in place of {docs.originalEmail}. Your saved materials stay unchanged.
-    </p>}
     <div className={s.group}>
       <strong>Documents</strong>
       {!files.length && !error && <p role="status">Preparing PDFs…</p>}

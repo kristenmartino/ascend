@@ -8,7 +8,12 @@ export function currentProof(proof,now=Date.now()){
     proof.answers.length<=40&&proof.answers.every(a=>typeof a==='string'&&a.trim()&&a.length<=2500&&!a.includes('\0'))&&
     new TextEncoder().encode(JSON.stringify(proof.answers)).length<=3000
 }
+// Only this complete documentation prompt uses acceptance criteria as an
+// example. Any added clause or choice still goes through the personal-step check.
+const processPrompt='describe your experience translating complex business processes or operational needs into functional system requirements. '+
+  'what types of documentation have you created (e.g., user stories, workflows, data mappings, acceptance criteria)?'
 export function privateStep(label){
+  if(typeof label==='string'&&label.trim().replace(/\s+/g,' ').toLowerCase()===processPrompt)return false
   return /\b(agree|consent|acknowledg\w*|privacy|arbitration|acceptance|certif(?:y|ication of accuracy)|signature|sms|text messages?|background check|attest\w*|authorize (?:us|the|a)|personal data|applicant.s statement|terms of use|terms and conditions|disability|veteran|racial|race|ethnic\w*|gender|pronouns?|sexual orientation|religion|social security|passport|birth date|date of birth|national id|medical|accommodations?|tax id|bank account|password|verification code|captcha|credit card)\b/i.test(label)
 }
 export function reusableKey(q,job=null){
