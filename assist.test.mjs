@@ -1,3 +1,4 @@
+import {fictional,snapshotCopy} from './history/fictional.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {browserPath,validateMap,planForm,validCheck,assistedTarget,handoff,assistedFillTask} from './assist.mjs'
@@ -12,7 +13,7 @@ const email='alex@example.org'
 const role={...blankJob(),company:'Example',title:'Analyst',url:'https://jobs.jobvite.com/careers/example/job/abc1',descriptionKind:'full',description:'Working with reports. '.repeat(40),
  resume:'ALEX TAYLOR\nOrlando, FL | 202.555.0100 | alex@example.org\nexample.org\n\nANALYST\n\nEXPERIENCE\n'+'• Reporting projects\n'.repeat(13),
  coverLetter:'Dear recruiting team,\nTest letter for Example.'}
-const data=saveJob(workspace(),role,actor),job=data.jobs[0]
+const data=fictional(saveJob(workspace(),role,actor),4),job=data.jobs[0]
 const fields=['First Name*','Last name','Email','Attach résumé','Cover letter'].map((label,i)=>({label,type:['text','text','email','file','file'][i],required:true,name:'question'+i}))
 const keys=['first','last','email','resume','coverLetter']
 const report=readyReport({shape:{fields}})
@@ -78,12 +79,12 @@ test('checking does not grant approval and cannot bypass the usual version and p
 })
 test('the fallback uses the same reservation, submission outcome and duplicate safeguards',async()=>{
   let snapshot={actor,revision:4,data:{...structuredClone(data),automatedSubmissionsPaused:false}},calls=0
-  const store={read:async()=>structuredClone(snapshot),write:async(revision,data)=>{
+  const store={read:async()=>snapshotCopy(snapshot),write:async(revision,data)=>{
     if(snapshot.revision!==revision)return false
     snapshot={actor,revision:revision+1,data}
     return true
   }}
-  const initial=structuredClone(snapshot)
+  const initial=snapshotCopy(snapshot)
   const send=(input,revision)=>deliver(store,{...input,revision},actor,async({target,docs},guard)=>{
     assert.equal(target.assist.digest,check.digest)
     assert.equal(docs.email,email)

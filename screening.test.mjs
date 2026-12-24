@@ -1,9 +1,11 @@
+import {fictional} from './history/fictional.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {drive,inspectForm} from './employer-browser.mjs'
 import {screenPage} from './employer-questions.mjs'
 import {inspectJob} from './check-form.mjs'
 import {reviewRow,checkSelection,candidates} from './daily.mjs'
+import {restrictDelivery} from './receipt-evidence.mjs'
 import {reserve} from './delivery.mjs'
 import {screenStatus,reusableKey,reuseAnswers,privateStep,currentProof} from './screening.mjs'
 import {saveJob,workspace,blankJob} from './workflow.mjs'
@@ -13,7 +15,7 @@ const role={...blankJob(),title:'Analyst',company:'Northwind',url:'https://job-b
  resume:'ALEX TAYLOR\nOrlando, FL · 202.555.0100 · alex@example.org\n\nEXPERIENCE\n'+'• Reporting projects\n'.repeat(14)}
 const saved=saveJob(workspace(),role,actor,'approve')
 const job={...saved.jobs[0],dispatch:{id:'prior',state:'manual',reason:'questions',version:1}}
-const data={...saved,jobs:[job]}
+const data=fictional({...saved,jobs:[job]})
 const work={key:'q1',kind:'combo',label:'Are you legally authorized to work in the United States?',choices:['Yes','No']}
 const pay={key:'q2',kind:'text',label:'What is your expected compensation?',choices:[]}
 const report={screen:true,digest:'7'.repeat(64),at:Date.now(),questions:[work,pay],answers:['Yes','100000'],confirmed:true}
@@ -91,31 +93,39 @@ test('reuse is opt-in and never includes compensation, consent, or prior-employe
 test('recheck, answer and submit on private Greenhouse and Lever fixtures only',{skip:!process.env.ASCEND_TEST_CHROME},async()=>{
   const {default:puppeteer}=await import('puppeteer-core')
   const b=await puppeteer.launch({executablePath:process.env.ASCEND_TEST_CHROME,pipe:true,headless:true,
-    args:process.env.ASCEND_TEST_SINGLE_PROCESS==='1'?['--no-sandbox','--single-process','--disable-gpu','--no-zygote']:['--disable-gpu']})
+    args:['--disable-gpu','--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND','--proxy-server=http://127.0.0.1:1','--proxy-bypass-list=<-loopback>','--disable-quic']})
   try{
     for(const [provider,native] of [['greenhouse',false],['lever',false],['lever',true]]){
-      const page=await b.newPage(),url='https://fixture.invalid/job/'
+      let page
+      const url='https://fixture.invalid/job/'
       const meta={provider,url,title:'Analyst'}
       const lever=provider==='lever'
-      const name=lever?'<label>Full name<input name="name" required></label>':'<input id="first_name" required><input id="last_name" required>'
+      const name=lever?'<label>Full name<input name="name" required></label>':'<input id="first_name" name="first_name" required><input id="last_name" name="last_name" required>'
       const extra=lever?'<li class="application-question"><div class="application-label">Current company ✱</div><input name="org" required></li>'+
        '<li class="application-question"><div class="application-label">Do you need sponsorship? ✱</div><label><input type="radio" name="cards[first]" value="Yes" required>Yes</label><label><input type="radio" name="cards[first]" value="No" required>No</label></li>':
-       '<div class="select-shell"><label for="country">Country*</label><div><div class="chosen"></div><div><input role="combobox" id="country" aria-required="true" aria-controls="opts"></div></div><input aria-hidden="true" style="opacity:0" required></div>'+
-       '<div id="opts" hidden><div role="option">United States+1</div></div><label>Dashboard example*<textarea id="question_1" required></textarea></label>'
-      const html=(lever?'<h2>Analyst</h2>':'<h1>Analyst</h1>')+'<form id="application-form" method="post" action="/job/">'+name+
+       '<div class="select-shell"><label for="country">Country*</label><div><div class="chosen select__single-value"></div><div><input role="combobox" id="country" name="country" aria-required="true" aria-controls="opts"></div></div></div>'+
+       '<div id="opts" hidden><div role="option">United States +1</div></div><label>Dashboard example*<textarea id="question_1" name="question_1" required></textarea></label>'
+      const html=(lever?'<h2>Analyst</h2>':'<h1>Analyst</h1>')+'<form id="application-form" method="post" enctype="multipart/form-data" action="/job/">'+name+
        '<input name="email" id="email" required><input name="phone" id="phone" required><input type="file" name="resume" id="resume" required>'+extra+
        (native?'<input id="btn-submit" type="submit" value="Submit application">':
          '<button id="btn-submit" type="submit">Submit application</button>')+'</form><script>'+
-       'if(document.querySelector("#country")){country.onkeydown=e=>{opts.hidden=e.key!=="ArrowDown"};opts.firstChild.onclick=()=>{document.querySelector(".chosen").textContent=opts.firstChild.innerText;document.querySelector(".select-shell input[required]").value="1"; opts.hidden=true}}'+
-       'document.forms[0].onsubmit=async e=>{e.preventDefault();if(!document.querySelector("#resume").files.length)return;const value=document.querySelector("#question_1")?.value||document.querySelector("input:checked")?.value;if(value!=="Example"&&value!=="No")return;const r=await fetch("/job/",{method:"POST",body:"fixture"});document.body.innerHTML=await r.text()}</script>'
+       'if(document.querySelector("#country")){country.onkeydown=e=>{opts.hidden=e.key!=="ArrowDown"};opts.firstChild.onclick=()=>{document.querySelector(".chosen").textContent=opts.firstChild.innerText;country.value=opts.firstChild.innerText; opts.hidden=true}}'+
+       'document.forms[0].onsubmit=async e=>{e.preventDefault();if(!document.querySelector("#resume").files.length)return;const value=document.querySelector("#question_1")?.value||document.querySelector("input:checked")?.value;if(value!=="Example"&&value!=="No")return;const r=await fetch("/job/",{method:"POST",body:new FormData(e.target)});document.body.innerHTML=await r.text()}</script>'
       let posts=0,body=html
-      await page.setRequestInterception(true)
-      page.on('request',r=>{
-        if(r.url()!==url)return void r.abort()
-        if(r.method()==='POST')posts++
-        void r.respond({contentType:'text/html',body:posts?'<main>Thank you for applying!</main>':body})
-      })
-      await page.goto(url,{waitUntil:'domcontentloaded'})
+      const load=async markup=>{
+        await page?.close()
+        page=await b.newPage()
+        page.on('request',r=>{
+          r.continue=async()=>{
+            if(r.url()!==url)return r.abort()
+            if(r.method()==='POST')posts++
+            return r.respond({contentType:'text/html',body:r.method()==='POST'?'<main>Thank you for applying!</main>':markup})
+          }
+        })
+        await restrictDelivery(page,url,r=>r.url()===url)
+        await page.goto(url,{waitUntil:'domcontentloaded'})
+      }
+      await load(body)
       assert.deepEqual(await page.evaluate(inspectForm,{...meta,screened:true}),{letter:false})
       if(!lever){
         await page.evaluate(()=>document.forms[0].insertAdjacentHTML('beforeend','<input type="file" id="cover_letter" required>'))
@@ -129,11 +139,11 @@ test('recheck, answer and submit on private Greenhouse and Lever fixtures only',
       assert(screen,JSON.stringify(scan))
       const docs={first:'Alex',last:'Taylor',email,phone:'2025550100',company:'Example',resume:role.resume}
       const noop=async()=>{}
-      assert.equal((await drive(page,{...meta,screen:{...screen,digest:'1'.repeat(64)}},docs,noop)).reason,'changed')
+      const guard=Object.assign(async()=>{},{final:noop,budget:{canSend:()=>true}})
+      assert.equal((await drive(page,{...meta,screen:{...screen,digest:'1'.repeat(64)}},docs,noop,guard)).reason,'changed')
       assert.equal(await page.evaluate(()=>document.querySelector('#email').value),'')
       assert.equal(posts,0)
       if(native){
-        const load=async markup=>{body=markup;await page.goto(url,{waitUntil:'domcontentloaded'})}
         const inspect=()=>page.evaluate(inspectForm,{...meta,screened:true})
         for(const [markup,reason] of [
           ['Sign in to apply','login'],['Verify you are human','verification'],
@@ -148,12 +158,12 @@ test('recheck, answer and submit on private Greenhouse and Lever fixtures only',
           assert.equal((await inspect()).reason,reason)
         }
         await load(html.replace('Current company','Previous company'))
-        assert.equal((await drive(page,{...meta,screen},docs,noop)).reason,'changed')
+        assert.equal((await drive(page,{...meta,screen},docs,noop,guard)).reason,'changed')
         assert.equal(await page.evaluate(()=>document.querySelector('#email').value),'')
         assert.equal(posts,0)
-        await load(html)
       }
-      const result=await drive(page,{...meta,screen},docs,noop)
+      await load(html)
+      const result=await drive(page,{...meta,screen},docs,noop,guard)
       assert.equal(result.reason,'confirmed',provider+' '+JSON.stringify(result))
       assert.deepEqual(result.responses,scan.questions.map((q,i)=>({question:q.label,answer:answers[i]})))
       assert(result.contact.some(p=>p.answer===email))
@@ -161,17 +171,17 @@ test('recheck, answer and submit on private Greenhouse and Lever fixtures only',
       if(native){
         // A pre-click upload and receipt-like text alone are not proof.
         posts=0
-        await page.goto(url,{waitUntil:'domcontentloaded'})
+        await load(html)
         await page.evaluate(()=>{
           document.forms[0].onsubmit=e=>{
             e.preventDefault()
             document.body.innerHTML='<main>Thank you for applying!</main>'
           }
         })
-        const upload=()=>page.evaluate(async()=>{await fetch('/job/',{method:'POST',body:'upload'})})
-        const held=await drive(page,{...meta,screen},docs,upload)
-        assert.equal(held.reason,'uncertain')
-        assert.equal(posts,1)
+        const upload=()=>page.evaluate(async()=>{await fetch('/job/',{method:'POST',body:'upload'}).catch(()=>{})})
+        const held=await drive(page,{...meta,screen},docs,upload,guard)
+        assert.equal(held.reason,'unverified')
+        assert.equal(posts,0)
       }
       await page.close()
     }
@@ -224,7 +234,7 @@ test('local model can rank evidence only, without candidate contacts or arbitrar
 test('hydrated menus require real keyboard events and four year choices form one field',{skip:!process.env.ASCEND_TEST_CHROME},async()=>{
   const {default:puppeteer}=await import('puppeteer-core')
   const {fillScreen,checkDropdowns,questionControls}=await import('./employer-questions.mjs')
-  const b=await puppeteer.launch({executablePath:process.env.ASCEND_TEST_CHROME,pipe:true,headless:true,args:process.env.ASCEND_TEST_SINGLE_PROCESS==='1'?['--no-sandbox','--single-process','--disable-gpu','--no-zygote']:['--disable-gpu']})
+  const b=await puppeteer.launch({executablePath:process.env.ASCEND_TEST_CHROME,pipe:true,headless:true,args:['--disable-gpu','--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND','--proxy-server=http://127.0.0.1:1','--proxy-bypass-list=<-loopback>','--disable-quic']})
   try{
     const page=await b.newPage()
     await page.setRequestInterception(true)

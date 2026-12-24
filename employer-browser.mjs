@@ -1,3 +1,5 @@
+import {priorReceipt,restrictDelivery,lockDelivery,receiptAfterClick} from './receipt-evidence.mjs'
+import {closeBrowser} from './delivery-budget.mjs'
 import {leverPreview} from './lever-preview.mjs'
 import {screenPage,fillScreen,questionControls,checkDropdowns} from './employer-questions.mjs'
 import {visitForm} from './form-browser.mjs'
@@ -28,6 +30,7 @@ export function inspectForm(meta,values=null,verify=false){
   const clean=u=>{const x=new URL(u,location.href);return x.origin+x.pathname.replace(/\/$/,'')}
   const visible=el=>!!el&&el.getClientRects().length>0&&getComputedStyle(el).visibility!=='hidden'
   const pageText=document.body?.innerText||''
+  if(meta.priorReceipt&&new RegExp(meta.priorReceipt,'i').test(pageText))return {reason:'prior'}
   if(/you(?: have|.ve)? already (?:applied|submitted)/i.test(pageText))return {reason:'prior'}
   if(/application (?:is )?closed|no longer accepting applications|job (?:has been |is )(?:closed|expired|filled)/i.test(pageText))return {reason:'closed'}
   if(/(?:sign in|log in|login|create an account) to apply/i.test(pageText)||visible(document.querySelector('input[type=password]')))return {reason:'login'}
@@ -76,7 +79,20 @@ export function inspectForm(meta,values=null,verify=false){
     !(meta.screened&&['radio','checkbox'].includes(el.type)&&meta.radioNames?.includes(el.name))))return {reason:'questions'}
   if(cover?.required&&!meta.withLetter)return {reason:'letter'}
   const letter=!!(meta.withLetter&&cover&&!cover.disabled)
-  if(!values)return {letter}
+  if(meta.delivering){
+    if(!['greenhouse','lever'].includes(meta.provider))return {reason:'unverified'}
+    if(location.href!==meta.url||form.action!==meta.url||form.method!=='post'||form.enctype!=='multipart/form-data'||
+      form.noValidate||form.target||submit.name||submit.formNoValidate||
+      ['formmethod','formtarget','formenctype'].some(a=>submit.hasAttribute(a))||
+      [...form.querySelectorAll('[role=combobox]')].some(el=>lever||!el.id||el.id!==el.name||el.type!=='text'||!visible(el))||
+      [...form.elements].some(el=>el!==submit&&!el.disabled&&
+        ['INPUT','SELECT','TEXTAREA'].includes(el.tagName)&&(!el.name||el.type==='hidden')))return {reason:'unverified'}
+    if(meta.expectedLetter!==undefined&&meta.expectedLetter!==letter)return {reason:'changed'}
+    if((!lever&&['first_name','last_name'].some(k=>form.querySelector('#'+k).name!==k)||
+      form.querySelector(fields.email).name!=='email'||resume.name!=='resume'||letter&&cover.name!=='cover_letter'||
+      form.querySelector(fields.phone)&&form.querySelector(fields.phone).name!=='phone'))return {reason:'unverified'}
+  }
+  if(!values)return meta.delivering?{letter,phone:!!form.querySelector(fields.phone)}:{letter}
   const contact=[]
   const labels={first:'First name',last:'Last name',name:'Full name',email:'Email',phone:'Phone'}
   for(const [key,selector] of Object.entries(fields)){
@@ -111,23 +127,40 @@ export function inspectForm(meta,values=null,verify=false){
   if(verify){
     if(!form.checkValidity()||submit.disabled||submit.getAttribute('aria-disabled')==='true'||
       form.querySelector('[aria-invalid=true]'))return {reason:'questions'}
+    // Match each visible widget and its literal form value immediately before
+    // clicking. No hidden ID, formatted alias or unreviewed field can qualify.
+    const expected=new Set([...known].filter(Boolean))
+    for(const {key,kind,value} of meta.written||[]){
+      const inputs=[...form.elements].filter(el=>el.name===key&&!el.disabled)
+      const el=kind==='radio'?inputs.find(el=>el.checked):inputs.length===1&&inputs[0]
+      if(!el||!visible(el)||!el.checkVisibility({opacityProperty:true,visibilityProperty:true})||
+        el.value!==value||!lever&&kind!=='radio'&&(el.id||el.name)!==key)return {reason:'changed'}
+      if(['dial','city','combo'].includes(kind)){
+        const chosen=(el.closest('.select__control')||el.parentElement?.parentElement)
+          ?.querySelector('.select__single-value,[class*="singleValue"],[class*="single-value"]')
+        if(el.getAttribute('role')!=='combobox'||chosen&&(!visible(chosen)||chosen.innerText!==value))return {reason:'changed'}
+      }
+      for(const item of inputs)expected.add(item)
+    }
+    if([...form.elements].some(el=>!el.disabled&&el!==submit&&['INPUT','SELECT','TEXTAREA'].includes(el.tagName)&&!expected.has(el)))return {reason:'changed'}
+    let submitted=false
+    form.addEventListener('submit',e=>{submitted=e.submitter===submit},{capture:true,once:true})
     submit.click()
+    return {letter,contact,submitted}
   }
-  return verify?{letter,contact}:{letter}
-}
-export function receiptOnPage(provider){
-  const root=document.querySelector(provider==='brooksource'?'#gform_confirmation_message_8, .gform_confirmation_message':
-    provider==='lever'?'.application-confirmation, .posting-page, .success, main':'[data-testid="application-confirmation"],.confirmation,main')
-  if(!root||!root.getClientRects().length||document.querySelector('#application-form, #gform_8')?.getClientRects().length)return false
-  return /thank you for (?:applying|your application|submitting your (?:résumé|resume|application))|application (?:has been |was )?(?:successfully )?(?:received|submitted)|we(?: have|.ve)? received your (?:application|resume|résumé)/i.test(root.innerText)
+  return {letter}
 }
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 export async function drive(page,meta,docs,beforeSubmit,guard=async()=>{}){
   const {screen,...view}=meta
+  Object.assign(view,{priorReceipt,delivering:true,expectedLetter:screen?.letter})
   if(screen)view.screened=true
   const inspect=(values,verify)=>page.evaluate(inspectForm,view,values,verify)
   const check=await inspect()
   if(check.reason)return check
+  if(!lockDelivery(page,meta.url,guard))return {reason:'unverified'}
+  if(!screen)return {reason:'unverified'}
+  view.expectedLetter=check.letter
   const values={first:docs.first,last:docs.last,name:docs.first+' '+docs.last,email:docs.email,phone:docs.phone}
   for(const key of check.letter?['resume','coverLetter']:['resume']){
     const bytes=await makePdf(docs,key)
@@ -140,34 +173,34 @@ export async function drive(page,meta,docs,beforeSubmit,guard=async()=>{}){
     answers=result.answers
     view.radioNames=answers.fields.filter(q=>q.kind==='radio'||q.kind==='range').map(q=>q.key)
   }
+  // Only literal, named bindings. A menu label does not prove its wire value.
+  const fields=meta.provider==='lever'?[['name',values.name],['email',values.email]]:
+    [['first_name',values.first],['last_name',values.last],['email',values.email]]
+  if(check.phone)fields.push(['phone',values.phone])
+  fields.push(['resume',values.resume])
+  if(check.letter)fields.push(['cover_letter',values.coverLetter])
+  for(const [i,q] of (answers?.fields||[]).entries()){
+    if(!q.key||!['text','textarea','email','tel','url','number','radio','select-one','combo','dial','city'].includes(q.kind)||
+      fields.some(([name])=>name===q.key))return {reason:'unverified'}
+    fields.push([q.key,answers.answers[i]])
+  }
+  view.written=answers.fields.map(({key,kind},i)=>({key,kind,value:answers.answers[i]}))
   const filled=await inspect(values,false)
   if(filled.reason||filled.letter!==check.letter)return {reason:filled.reason||'changed'}
   await wait(750)
   if(answers){
     await guard()
+    const fresh=await screenPage(page,meta)
+    if(fresh.blocked||fresh.digest!==screen.digest)return {reason:'changed'}
     if(!await checkDropdowns(page,answers))return {reason:'questions'}
     const verified=await page.evaluate(questionControls,meta.provider,'verify',answers)
     if(!verified?.ok)return {reason:verified?.reason||'questions'}
   }
   await beforeSubmit()
-  // Ignore uploads and other requests that started during preparation.
-  const pending=new Set()
-  let accepted=false
-  page.on('request',r=>{
-    if(r.method()==='POST'&&new URL(r.url()).origin===new URL(meta.url).origin)pending.add(r)
-  })
-  page.on('response',response=>{
-    if(pending.delete(response.request())&&response.status()>=200&&response.status()<400)accepted=true
-  })
-  const click=await inspect(values,true)
-  if(click.reason)return click
-  for(let n=0;n<22;n++){
-    await wait(500)
-    if(accepted&&new URL(page.url()).origin===new URL(meta.url).origin&&await page.evaluate(receiptOnPage,meta.provider).catch(()=>false))
-      return {reason:'confirmed',letter:filled.letter,contact:click.contact,
-        responses:answers?answers.fields.map((field,i)=>({question:field.label,answer:answers.answers[i]})):[]}
-  }
-  return {reason:'uncertain',letter:filled.letter}
+  return receiptAfterClick(page,meta,fields,guard,()=>inspect(values,true),click=>({
+    reason:'confirmed',letter:filled.letter,contact:click.contact,
+    responses:answers?answers.fields.map((field,i)=>({question:field.label,answer:answers.answers[i]})):[]
+  }))
 }
 
 export async function inspectDirect(target,job,privateReview=false){
@@ -177,6 +210,8 @@ export async function submitApplication({target,docs},guard){
   if(target.assist)return visitForm(launchBrowser,target,{company:docs.company,title:docs.title,reqId:target.reqId},docs,guard)
   return runDirect(target,docs,docs,guard)
 }
+// Server-only capability. Never read this from a client or a form report.
+submitApplication.verifiesLiteralMultipart=true
 async function runDirect(target,job,docs,guard,privateReview=false){
   let browser,attempted=false
   try{
@@ -193,8 +228,7 @@ async function runDirect(target,job,docs,guard,privateReview=false){
     await page.setBypassServiceWorker(true)
     const host=new URL(target.url).hostname
     const staticHosts=target.provider==='greenhouse'?['job-boards.cdn.greenhouse.io','job-boards.cdn.eu.greenhouse.io','boards.greenhouse.io']:target.provider==='lever'?['jobs.lever.co','jobs.eu.lever.co','lever-client-logos.s3.amazonaws.com']:[]
-    await page.setRequestInterception(true)
-    page.on('request',req=>{
+    const read=req=>{
       const u=new URL(req.url())
       // Greenhouse fetches a static JSON resource before
       // hydrating its dropdowns. Restrict this exception to static assets.
@@ -203,13 +237,17 @@ async function runDirect(target,job,docs,guard,privateReview=false){
       const ok=u.protocol==='https:'&&!u.port&&!u.username&&!u.password&&(u.hostname===host||boardAsset||
         (req.method()==='GET'&&staticHosts.includes(u.hostname)&&['script','stylesheet','font'].includes(req.resourceType()))||
         ['challenges.cloudflare.com','www.google.com','www.gstatic.com','hcaptcha.com','newassets.hcaptcha.com','js.hcaptcha.com','api.hcaptcha.com','www.recaptcha.net'].includes(u.hostname))
-      const allowed=!docs&&target.provider==='lever'
+      return !docs&&target.provider==='lever'
         ? ok&&req.method()==='GET'&&(req.isNavigationRequest()
           ? req.frame()===page.mainFrame()&&!req.redirectChain().length&&u.href===target.url
           : staticHosts.includes(u.hostname)&&['script','stylesheet','font'].includes(req.resourceType()))
-        : ok&&(docs||['GET','HEAD','OPTIONS'].includes(req.method()))
-      void (allowed?req.continue():req.abort()).catch(()=>{})
-    })
+        : ok&&['GET','HEAD','OPTIONS'].includes(req.method())
+    }
+    if(docs)await restrictDelivery(page,target.url,read)
+    else{
+      await page.setRequestInterception(true)
+      page.on('request',req=>{void (read(req)?req.continue():req.abort()).catch(()=>{})})
+    }
     const response=await page.goto(target.url,{waitUntil:'domcontentloaded',timeout:14000})
     if(response?.status()===410)return {reason:'closed'}
     if(response?.status()===401)return {reason:'login'}
@@ -225,7 +263,7 @@ async function runDirect(target,job,docs,guard,privateReview=false){
     }
     await wait(850)
     if(!docs){
-      const meta={...target,title:mismatch||job.title,screened:true,withLetter:!!job.hasLetter}
+      const meta={...target,priorReceipt,title:mismatch||job.title,screened:true,withLetter:!!job.hasLetter}
       const checked=await page.evaluate(inspectForm,meta)
       if(checked.liveTitle)mismatch=checked.liveTitle
       if(target.provider==='lever'){
@@ -247,12 +285,13 @@ async function runDirect(target,job,docs,guard,privateReview=false){
         if(!report.digest||repeat.digest!==report.digest)return {reason:'questions'}
       }
       if(mismatch)return {...report,blocked:'Live title differs from the saved role. Verify the posting in Role first.',liveTitle:mismatch}
-      return {...report,letter:!!checked.letter}
+      const literal=await page.evaluate(inspectForm,{...meta,delivering:true})
+      return {...report,letter:!!checked.letter,literalMultipart:!literal.reason}
     }
     return await drive(page,{...target,title:docs.title,withLetter:!!docs.coverLetter},docs,async()=>{
       if(!target.screen)await guard()
       attempted=true
     },guard)
   }catch{return {reason:attempted?'uncertain':'unavailable'}}
-  finally{await browser?.close().catch(()=>{})}
+  finally{await closeBrowser(browser)}
 }

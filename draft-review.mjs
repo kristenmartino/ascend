@@ -1,3 +1,5 @@
+import {inheritHistory,requireClear} from './history-check.mjs'
+import {restoreReview} from './approved-answers.mjs'
 import {accepts,privateStep,screenStatus} from './screening.mjs'
 import {destination,emailIn,lockedRun} from './delivery.mjs'
 import {isSubmitted,saveJob} from './workflow.mjs'
@@ -59,7 +61,13 @@ function parse(job,fields){
   return {values,prefix:encoded?split[0].trim():'',encoded}
 }
 export function prepareSaved(job,report){
-  if(!report?.screen||report.reason||report.liveTitle||!job.answers||!directDraft(job))return report
+  if(!report?.screen||report.reason||report.liveTitle)return report
+  const approved=job.status==='Approved'&&directDraft({...job,status:'Preparing'})&&
+    job.versions.at(-1).approvedAt&&job.versions.at(-1).approvedBy
+  if(approved&&job.versions.at(-1).reviewedForm)return restoreReview(job,report)
+  // Earlier approvals have only saved text. Match the whole set as
+  // suggestions, without claiming the current form was approved.
+  if(!job.answers||(!directDraft(job)&&!approved)||approved&&report.blocked)return report
   const v=job.versions.at(-1)
   if(['url','company','title','reqId','answers'].some(k=>job[k]!==v[k]))return report
   if(job.versions.some(old=>old.answers===v.answers&&['url','company','title','reqId'].some(k=>old[k]!==v[k])))return report
@@ -68,14 +76,14 @@ export function prepareSaved(job,report){
   const answers=[...report.answers],origins={...report.origins},edited={...report.edited}
   for(const [i,value] of saved.values){
     const q=report.questions[i]
-    if(edited[i]||report.restored?.[i])continue
+    if(edited[i]||!approved&&report.restored?.[i])continue
     if(saved.encoded&&!value){
       answers[i]=''
       edited[i]=true
       origins[i]='Saved blank'
     }else if(accepts(q,value)){
       answers[i]=value
-      origins[i]='This draft'
+      origins[i]=approved?'Saved materials':'This draft'
     }
   }
   return {...report,answers,origins,edited,confirmed:false}
@@ -97,7 +105,8 @@ export function previewDraft(data,original,job,check,actor){
     check?.liveTitle||!check?.confirmed||!screenStatus(check).proof)return {issue:'Check the current questions and review each answer.'}
   try{
     const draft={...job,answers:answerText(original,check)}
-    const next=saveJob(data,draft,actor)
+    requireClear(data,draft)
+    const next=inheritHistory(data,saveJob(data,draft,actor))
     const staged=next.jobs.find(j=>j.id===draft.id)
     const row=reviewRow(next,staged,emailIn(staged.resume),check)
     if(!row.input||!row.docs)return {issue:row.issue||'Review the posting and materials.'}

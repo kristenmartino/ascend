@@ -172,15 +172,14 @@ test('uncertain former record: never retried or counted; manual reconciliation k
   assert.throws(()=>finish(d,j.dispatch,{reason:'confirmed'}),/Refresh/)
   assert.throws(()=>saveJob(d,{...j,resume:j.resume+' edited'},actor,'save'),/Apply tab/)
   assert.throws(()=>assistedFillTask(j,browserPath(j)))
-  // After checking their inbox, the user records the submission explicitly.
-  const recorded=saveJob(d,{...j,appliedOn:today()},actor,'submit').jobs[0]
-  assert.equal(recorded.status,'Applied')
-  assert.equal(recorded.dispatch.state,'recorded')
-  for(const k of ['id','url','at','by','email','version','reason'])assert.equal(recorded.dispatch[k],j.dispatch[k],k)
-  assert.equal(recorded.answers,j.answers)
-  assert.equal(recorded.versions.length,1)
-  assert.equal(weekCount([recorded]),1)
-  for(const input of sendInputs(recorded))assert.throws(()=>reserve(data(recorded),input,actor))
+  const formerCopy=structuredClone(j)
+  // #43 supersedes the old timer-based manual completion path.
+  for(const action of ['submit','recordExternal','approve']){
+    assert.throws(()=>saveJob(d,{...j,appliedOn:today()},actor,action,'','Applicant'),/Apply tab/)
+  }
+  assert.deepEqual(d.jobs[0],formerCopy)
+  assert.equal(weekCount(d.jobs),0)
+
 })
 
 // ---- Eligible unsent attempts: safe manual continuation --------------------

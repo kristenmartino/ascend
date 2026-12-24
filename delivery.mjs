@@ -1,3 +1,5 @@
+import {onHold as lockedRun} from './attempt-hold.mjs'
+import {assertReviewedForm} from './approved-answers.mjs'
 import {currentProof,needsScreen,recoverable} from './screening.mjs'
 import {assistedTarget,formMessages} from './assist.mjs'
 import {publicPosting,descriptionKind} from './posting.mjs'
@@ -41,7 +43,7 @@ function checkDocument(text,label){
   const c=text.match(/[^\s\x20-\x7e\u00a0-\u00ff€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]/u)?.[0]
   if(c)throw Error('Replace the character “'+c+'” in the '+label+' so it can be saved as a PDF.')
 }
-export const lockedRun=j=>['running','uncertain'].includes(j?.dispatch?.state)
+export {lockedRun}
 // Both the review preview and the authenticated server use these checks.
 // A combined approval is persisted only with its successful reservation.
 export function reviewDelivery(data,job,email,version,actor='preview',check=null){
@@ -51,6 +53,7 @@ export function reviewDelivery(data,job,email,version,actor='preview',check=null
   if(!last||!Number.isInteger(version)||version<1||version!==last.number||last.submittedAt||
     ['company','title','reqId','url','resume','coverLetter','answers'].some(k=>(job[k]??'')!==(last[k]??'')))
     throw Error('Save and review the current materials first.')
+  assertReviewedForm(job,check?.proof)
   const target=destination(job)||assistedTarget(job,check)
   if(!target)throw Error('Finish this role on the employer site.')
   if(descriptionKind(job)!=='full')throw Error('Verify the full posting in Role before using automatic delivery.')
@@ -67,9 +70,52 @@ export function reviewDelivery(data,job,email,version,actor='preview',check=null
   if(docs.version!==version)throw Error('Review and approve the new version separately.')
   return {data:next,docs}
 }
+// A comparison of what the owner reviewed against the current server packet.
+// This is not a credential. Identity, permission, revision and replay protection
+// are enforced independently in the authenticated route and the journal.
+export async function singleApproval(job,input){
+  const {id,version,email,destination:url,screen}=input
+  const target=destination(job)
+  if(!id||id!==job.id||input.intent!=='apply-now'||input.approval!=='approve-and-apply'||
+    !needsScreen(target)||url!==target.url||!Number.isSafeInteger(version)||version<1||
+    !currentProof(screen)||typeof screen.letter!=='boolean'||job.dispatch||job.attemptIds?.length||
+    job.versions?.some(v=>v.dispatch||v.submittedAt||v.appliedOn))
+    throw Error('Refresh and review one approved application first.')
+  const form=job.versions?.at(-1)?.reviewedForm
+  assertReviewedForm(job,screen)
+  if(!form||form.letter!==screen.letter||job.externalSubmission||job.historyDuplicate||job.priorFlag)
+    throw Error('Review the exact form and check prior attempts first.')
+  const docs=packet(job,email)
+  if(docs.version!==version||screen.letter&&(!docs.coverLetter||target.provider!=='greenhouse'))
+    throw Error('Check the approved documents and destination again.')
+  const reviewDigest=await reviewCommitment(job,docs,screen,url)
+  return {...input,scope:'single',reviewDigest}
+}
+
+export async function reviewCommitment(job,docs,screen,url){
+  const id=job.id,version=docs.version
+  const v=job.versions.at(-1)
+  // Bind the exact downloadable attachments. Fail before reservation on a renderer
+  // difference or unsupported content. No PDF bytes enter the API or the journal.
+  const {makePdf,filename}=await import('./application-pdf.mjs')
+  const attachments=[]
+  for(const kind of screen.letter?['resume','coverLetter']:['resume']){
+    const file=await makePdf(docs,kind)
+    const hash=await crypto.subtle.digest('SHA-256',file)
+    attachments.push([kind,filename(docs,kind),file.length,Array.from(new Uint8Array(hash))])
+  }
+  const reviewed=JSON.stringify(['single-web-v1',attachments,id,version,job.url,job.description,job.descriptionKind,job.location,job.country,job.postingInfo?.validThrough,
+    v.approvedAt,v.approvedBy,v.resume,v.coverLetter,v.answers,docs,url,screen.digest,screen.at,
+    screen.letter,screen.answers])
+  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(reviewed))
+  const reviewDigest=Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('')
+  return reviewDigest
+}
+
 export function reserve(data,input,actor){
   let job=data.jobs.find(j=>j.id===input.id)
   if(!actor||!job||lockedRun(job)||input.intent!=='apply-now')throw Error('Check the existing application before trying again.')
+  assertReviewedForm(job,input.screen)
   const direct=destination(job)
   const target=direct||assistedTarget(job,input.assist)
   if(needsScreen(direct)){
@@ -92,30 +138,34 @@ export function reserve(data,input,actor){
   if(target.assist&&data.jobs.some(j=>j.id!==job.id&&j.dispatch?.url===target.url&&(isSubmitted(j)||lockedRun(j)||j.dispatch.state==='manual')))
     throw Error('Check the previous application at this destination.')
   const run={...(target.screen?{screenDigest:target.screen.digest,answerCount:target.screen.answers.length}:{}),...(target.assist?{formDigest:target.assist.digest}:{}),id:crypto.randomUUID(),version:docs.version,by:actor,email:docs.email,at:new Date().toISOString(),state:'running',url:target.url}
-  return {target,docs,run,data:{...data,applicationEmail:docs.email,jobs:data.jobs.map(j=>j===job?{...j,dispatch:run}:j)}}
+  const attemptIds=[...new Set([...(job.attemptIds||[]),job.dispatch?.id,run.id].filter(Boolean))]
+  return {target,docs,run,data:{...data,applicationEmail:docs.email,jobs:data.jobs.map(j=>j===job?{...j,attemptIds,dispatch:run}:j)}}
 }
 
 export const reasons={
   ...formMessages,
   paused:'Stopped before sending because the workspace was paused.',
+  preflight:'Stopped before dispatch. Check the current application and history.',
   running:'Checking the employer form. Refresh before taking any further action.',
   changed:'The employer, role or application form could not be verified. Check the original posting.',
   questions:'Required fields need attention. If Check questions is available, recheck and confirm your answers. Otherwise complete the form on the employer site.',
   verification:'The site needs a personal verification step. Complete the application on the employer’s site.',
   unavailable:'The browser could not reach a usable form. You can finish on the employer’s site.',
   uncertain:'Submission was attempted, but receipt is unconfirmed. Do not resend. Check your inbox or applicant portal, then reconcile the attempt in Apply.',
-  confirmed:'The employer site confirmed receipt.'
+  confirmed:'The employer site confirmed receipt.',
+  received:'Receipt verified separately. No application was sent by this decision.',
+  unresolved:'Delivery remains unresolved. Do not resend.',
+  undelivered:'Non-delivery was recorded. Sending remains blocked.'
 }
-export function finish(data,run,outcome){
+export function finish(data,run,outcome,at=new Date().toISOString()){
   const job=data.jobs.find(j=>j.dispatch?.id===run.id)
   if(job?.dispatch?.state!=='running'||job.versions.at(-1)?.number!==run.version||job.status!=='Approved')throw Error('Refresh to check this application.')
-  const at=new Date().toISOString()
   const reason=Object.hasOwn(reasons,outcome.reason)&&outcome.reason!=='running'?outcome.reason:'uncertain'
   const state=['confirmed','uncertain','paused'].includes(reason)?reason:'manual'
   const dispatch={...run,state,reason,finishedAt:at,letter:!!outcome.letter}
   let next={...job,dispatch,updatedAt:at,updatedBy:run.by}
   if(state==='confirmed'){
-    const submission={submittedAt:at,submittedBy:run.by,appliedOn:today()}
+    const submission={submittedAt:at,submittedBy:run.by,appliedOn:today(new Date(at))}
     const versions=[...job.versions]
     // Only the verified form driver can supply these pairs. Do not consult
     // mutable saved answers or classify an unconfirmed attempt as submitted.

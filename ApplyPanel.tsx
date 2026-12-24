@@ -1,3 +1,6 @@
+import AttemptRecovery from './AttemptRecovery'
+import {manualFinish} from './review-transport.mjs'
+import {openAttempt} from './attempt-hold.mjs'
 import {safeUrl} from './workflow.mjs'
 import {submissionsPaused,pauseMessage} from './submission-pause.mjs'
 import {SavedAnswers} from './SavedAnswers'
@@ -10,7 +13,7 @@ import {useRef,useState} from 'react'
 import {destination,packet,emailIn,validEmail,lockedRun,reasons} from './delivery.mjs'
 import s from './Workspace.module.css'
 
-export default function ApplyPanel({readPosting,job,profile,data,busy,dirty,applyNow,checkForm,move,done,save,actor}:any){
+export default function ApplyPanel({recoverAttempt,readPosting,job,profile,data,busy,dirty,applyNow,checkForm,move,done,save,actor}:any){
   const run=job.dispatch
   const paused=submissionsPaused(data)
   const locked=lockedRun(job)
@@ -23,15 +26,15 @@ export default function ApplyPanel({readPosting,job,profile,data,busy,dirty,appl
   const listing=personal&&safeUrl(route?.url||job.url)
   const check=forms.report(job)
   const screen=needsScreen(direct)
+  const manual=manualFinish(direct,check)
   const row=(route||screen)&&reviewRow(data,job,email,check)
   const target=screen?(row?.input?row.target:null):direct||(row?.input?row.target:null)
   const [error,warn]=useState('')
   const [sending,wait]=useState(false)
-  const [checked,confirm]=useState(false)
+  const prior=openAttempt(job)
   const running=useRef(false)
   let docs,problem=''
   try{docs=packet(job,email)}catch(e){problem=e.message}
-  const oldEnough=run&&Date.now()-Date.parse(run.at)>120000
   async function download(kind){
     try{
       warn('')
@@ -45,26 +48,23 @@ export default function ApplyPanel({readPosting,job,profile,data,busy,dirty,appl
     }catch{warn('Check for unsupported characters or an unusually long document before exporting.')}
   }
   async function start(){
-    if(paused||forms.reading||running.current||!applyNow||!docs||busy||dirty||locked||!target)return
+    if(manual||!row?.input||paused||forms.reading||running.current||!applyNow||!docs||busy||dirty||locked||!target)return
     running.current=true;wait(true);warn('')
     try{
-      const reason=await applyNow(row?.input||{id:job.id,version:docs.version,email:docs.email,destination:target.url,intent:'apply-now'})
-      if(reason)done(reasons[reason]||reasons.uncertain,reason==='confirmed'?'Pipeline':'Today')
+      const reason=await applyNow(row.input)
+      if(reason)done(reason==='pending'?'Receipt saved. Workspace update pending. Do not resend.':reasons[reason]||reasons.uncertain,reason==='confirmed'?'Pipeline':'Today')
     }finally{running.current=false;wait(false)}
-  }
-  async function unlock(){
-    if(!locked||!oldEnough||!checked||busy)return
-    const next={...job,dispatch:{...run,state:'cleared',clearedAt:new Date().toISOString(),clearedBy:actor}}
-    if(await save({...data,jobs:data.jobs.map(j=>j.id===job.id?next:j)}))done('Check recorded. You can review this application again.','Today')
   }
   return <section className={s.sendPanel} aria-label="Application delivery">
     <div className={s.eyebrow}>Approved · Version {job.versions.at(-1)?.number}</div>
     <h3>{job.company} · {job.title}</h3>
-    {run&&!personal&&!(screen&&recoverable(job))&&['manual','uncertain','running'].includes(run.state)&&<p className={s.caution} role="status">{run.state==='running'&&oldEnough?reasons.uncertain:reasons[run.reason||run.state]}</p>}
-    {locked&&oldEnough&&<>
-      <label className={s.confirm}><input type="checkbox" disabled={busy} checked={checked} onChange={e=>confirm(e.target.checked)}/>I verified that this application was not received.</label>
-      <button className={s.btn} disabled={!checked||busy} onClick={unlock}>Clear submission hold</button>
-    </>}
+    {run&&!locked&&!personal&&!(screen&&recoverable(job))&&run.state==='manual'&&<p className={s.caution} role="status">{reasons[run.reason||run.state]}</p>}
+    {prior&&<div className={s.caution} role="status">
+      <strong>Application outcome unresolved</strong>
+      <p>Version {prior.version??'unknown'} · {prior.at||'Time unavailable'} · Reference {prior.id||'unavailable'}</p>
+      <AttemptRecovery key={prior.id} job={job} data={data} busy={busy||dirty} recover={recoverAttempt}/>
+      <p>Refresh the workspace to check for a recorded receipt. A missing email does not rule out delivery.</p>
+    </div>}
     {personal?<div className={s.notice}>
       <b>Check your previous attempt{route?' on Dice':''}</b>
       <p>Continue personally only if you confirm the application was never received. If it was received, record it once in Submission.</p>
@@ -91,8 +91,8 @@ export default function ApplyPanel({readPosting,job,profile,data,busy,dirty,appl
     </>}
     {dirty&&<p className={s.caution}>Save your edits and reopen the role before applying.</p>}
     {error&&<p className={s.caution} role="alert">{error}</p>}
-    {paused&&applyNow&&<p className={s.notice}>{pauseMessage} You can download your files and record an application you completed on the employer’s site.</p>}
-    {target&&!locked&&!paused&&<div className={s.posting}>
+    {paused&&applyNow&&!locked&&<p className={s.notice}>{pauseMessage} You can download your files and record an application you completed on the employer’s site.</p>}
+    {target&&!manual&&!locked&&!paused&&<div className={s.posting}>
       <b>Submit this application</b>
       <p>Apply now authorizes one submission to {job.company}. Ascend opens a browser on its server and sends your contact details, any confirmed answers and résumé{target.letter?' and approved letter':target.provider==='greenhouse'&&job.coverLetter?' plus the approved letter if the form accepts it':''}. It remembers this email for future applications.</p>
       <p>Extra required questions or personal verification can require a manual finish.</p>
@@ -101,7 +101,7 @@ export default function ApplyPanel({readPosting,job,profile,data,busy,dirty,appl
     </div>}
     <div className={s.downloads}>
       {!personal&&!locked&&!route&&!screen&&!target&&/^https?:\/\//i.test(job.url)&&<a className={s.link} target="_blank" rel="noopener noreferrer" href={job.url}>Open posting</a>}
-      <button className={s.link} disabled={busy} onClick={()=>move('Submission')}>Already applied? Mark as Applied</button>
+      {!locked&&<button className={s.link} disabled={busy} onClick={()=>move('Submission')}>Already applied? Mark as Applied</button>}
     </div>
   </section>
 }

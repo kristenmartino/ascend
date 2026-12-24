@@ -1,3 +1,4 @@
+import {fictional} from './history/fictional.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {collectLinks,queueLinks,orderedCandidates,updateCriteria,linkLimit} from './job-links.mjs'
@@ -38,7 +39,7 @@ test('one link joins the shared preparation pool and existing work is preserved'
   assert.equal(orderedCandidates(pool,false)[0].job.id,'other')
   assert.equal(orderedCandidates(pool,true)[0].job.id,job.id)
   assert.equal(pool[0].job.id,'other')
-  const drafted=await prepareDay(next,[job.id],sampleProfile,'candidate@example.org')
+  const drafted=await prepareDay(fictional(next),[job.id],sampleProfile,'candidate@example.org')
   assert.equal(drafted.dailyBatch.created,1)
   assert.equal(drafted.jobs[0].status,'Preparing')
   assert(!drafted.jobs[0].dispatch)

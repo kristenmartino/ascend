@@ -1,3 +1,5 @@
+import {priorReceipt,restrictDelivery,lockDelivery,receiptAfterClick} from './receipt-evidence.mjs'
+import {closeBrowser} from './delivery-budget.mjs'
 import {createHash} from 'node:crypto'
 import {validateMap,validCheck,normalizeLabel} from './assist.mjs'
 import {makePdf,filename} from './application-pdf.mjs'
@@ -12,6 +14,7 @@ export function inspectPublicForm(meta,approved=null){
   const canonical=location.origin+location.pathname
   if(canonical!==meta.url||location.search||location.hash)return {reason:'changed'}
   const text=document.body?.innerText||''
+  if(meta.priorReceipt&&new RegExp(meta.priorReceipt,'i').test(text))return {reason:'prior'}
   const matched=[...document.querySelectorAll('h1,h2,h3')].some(e=>shown(e)&&norm(e.innerText)===norm(meta.title))
   if(/no longer accepting|job (?:has been |is )?(?:closed|expired|filled)|already (?:applied|submitted)/i.test(text))return {reason:'changed'}
   if(/sign in to apply|log in to apply|login to apply|create (?:an |your )?account to apply/i.test(text))return {reason:'login'}
@@ -77,8 +80,9 @@ export function inspectPublicForm(meta,approved=null){
     }
   }
   if(!f.checkValidity()||[...f.elements].some(e=>e.getAttribute('aria-invalid')==='true'))return {reason:'questions'}
+  // Scripts are disabled. Require the exact native main-frame POST at the transport.
   submit.click()
-  return {clicked:true}
+  return {native:true}
 }
 
 const digest=s=>createHash('sha256').update(JSON.stringify(s)).digest('hex')
@@ -92,6 +96,7 @@ export function readyReport(info){
   return {fields,at:Date.now(),digest:digest(shape)}
 }
 export async function handleForm(page,meta,docs,guard,network){
+  meta={...meta,priorReceipt}
   const info=await page.evaluate(inspectPublicForm,meta)
   const report=readyReport(info)
   if(!docs||report.reason)return report
@@ -107,47 +112,19 @@ export async function handleForm(page,meta,docs,guard,network){
   }
   await guard()
   if(!validCheck(check))return {reason:'changed'}
-  network.allowed=true
-  const result=await page.evaluate(inspectPublicForm,meta,{shape:JSON.stringify(info.shape),values}).catch(()=>null)
-  if(result?.reason)return result
-  // The transport admits exactly one native POST. A timeout, an unrelated
-  // page, or a success string without an accepted request is never a receipt.
-  const letter=check.keys.includes('coverLetter')
-  for(let i=0;i<20;i++){
-    await new Promise(resolve=>setTimeout(resolve,450))
-    if(network.accepted&&page.url()===meta.url&&await page.evaluate(()=>{
-      if(document.querySelector('form input[type=file],form input[type=email]'))return false
-      const el=document.querySelector('.confirmation,[role=status],main,h1,h2')
-      return !!el?.getClientRects().length&&/thank you for (?:applying|your application)|(?:we (?:have )?received your application|application (?:was |has been )?(?:successfully )?(?:submitted|received))/i.test(el.innerText)
-    }).catch(()=>false))return {reason:'confirmed',letter,responses:[],
-      contact:report.fields.flatMap((field,i)=>typeof values[i]==='string'?[{question:field.label,answer:values[i]}]:[])}
-  }
-  return {reason:'uncertain',letter}
+  if(!lockDelivery(page,meta.url,guard))return {reason:'unverified'}
+  const fields=info.shape.fields.map((field,i)=>[field.name,values[i]])
+  return receiptAfterClick(page,meta,fields,guard,
+    ()=>page.evaluate(inspectPublicForm,meta,{shape:JSON.stringify(info.shape),values}),
+    ()=>({reason:'confirmed',letter:check.keys.includes('coverLetter'),responses:[],
+      contact:report.fields.flatMap((field,i)=>typeof values[i]==='string'?[{question:field.label,answer:values[i]}]:[])}))
 }
 export async function restrictForm(page,url){
-  const network={allowed:false,sent:false,accepted:false}
-  let sentRequest
-  await page.setBypassServiceWorker(true)
-  // Only static HTML forms. Website scripts, tracking requests, cross-site
-  // redirects, form overrides and third-party uploads are excluded.
   await page.setJavaScriptEnabled(false)
-  await page.setRequestInterception(true)
-  page.on('request',req=>{
+  return restrictDelivery(page,url,req=>{
     const link=new URL(req.url())
-    const main=req.isNavigationRequest()&&req.frame()===page.mainFrame()&&link.href===url
-    const style=req.method()==='GET'&&req.resourceType()==='stylesheet'&&link.origin===new URL(url).origin&&!link.username&&!link.password
-    let allow=style||main&&req.method()==='GET'
-    if(main&&req.method()==='POST'&&network.allowed&&!network.sent){
-      network.sent=true
-      sentRequest=req
-      allow=true
-    }
-    void (allow?req.continue():req.abort()).catch(()=>{})
-  })
-  page.on('response',r=>{
-    if(sentRequest&&r.request()===sentRequest&&r.status()>=200&&r.status()<300)network.accepted=true
-  })
-  return network
+    return req.isNavigationRequest()||req.resourceType()==='stylesheet'&&link.origin===new URL(url).origin&&!link.username&&!link.password
+  },true)
 }
 export async function visitForm(launch,target,job,docs=null,guard=null){
   let browser,network
@@ -161,6 +138,6 @@ export async function visitForm(launch,target,job,docs=null,guard=null){
     const res=await page.goto(target.url,{waitUntil:'domcontentloaded',timeout:14000})
     if(!res?.ok()||page.url()!==target.url)return {reason:'unavailable'}
     return await handleForm(page,{url:target.url,title:job.title,assist:target.assist},docs,guard,network)
-  }catch{return {reason:network?.allowed?'uncertain':'unavailable'}}
-  finally{await browser?.close().catch(()=>{})}
+  }catch{return {reason:network?.authorizing?'uncertain':'unavailable'}}
+  finally{await closeBrowser(browser)}
 }
