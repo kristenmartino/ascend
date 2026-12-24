@@ -211,7 +211,7 @@ export default function Home() {
     return response.json()
   }
 
-  async function sendOne(input:any,revision:number) {
+  async function sendOne(input:any,revision:number,phase?:'check'|'send') {
     const auth=await activeSession()
     if(!snapshot||snapshot.preview||session.current!==auth)throw Error('Sign in to apply.')
     let response
@@ -219,8 +219,8 @@ export default function Home() {
       const body=JSON.stringify({...input,revision})
       if(new TextEncoder().encode(body).length>4096)throw Error('Request too large.')
       response=await fetch('/api/apply',{
-        method:'POST',credentials:'omit',cache:'no-store',
-        headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token},
+        method:'POST',credentials:'omit',cache:'no-store',redirect:'error',
+        headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token,...(phase?{'X-Ascend-One':phase}:{})},
         body
       })
     }catch{throw Error('Connection interrupted. Check the application record. Do not resend.')}
@@ -230,6 +230,23 @@ export default function Home() {
     if(response.status===422||response.status===200)return {...await response.json(),status:response.status}
     throw Error('Delivery paused. Check your inbox and refresh the workspace. Do not resend. The application status may have changed.')
   }
+  async function oneReview(input:any,phase:'check'|'send'){
+    if(!snapshot||snapshot.preview||snapshot.revision!==64||role!=='applicant'||
+      snapshot.data.automatedSubmissionsPaused!==true||writing.current)throw Error(pauseMessage)
+    const current=session.current,start=generation.current
+    const job=snapshot.data.jobs.find(j=>j.id===input.id)
+    if(!current||job?.versions.at(-1)?.approvedBy!==snapshot.actor)throw Error(pauseMessage)
+    requireReview(snapshot.data,input,snapshot.revision)
+    requireClear(snapshot.data,job,{destination:input.destination})
+    const request=await singleApproval(job,{...input,revision:snapshot.revision})
+    if(current!==session.current||start!==generation.current||writing.current)throw Error(pauseMessage)
+    requireReview(snapshot.data,input,snapshot.revision)
+    requireClear(snapshot.data,job,{destination:request.destination})
+    const result=await sendOne(request,snapshot.revision,phase)
+    if(phase==='send'&&current===session.current)await run(()=>checked(current))
+    return result
+  }
+
   async function recoverAttempt(job:any,choice:string,evidence?:string,date?:string){
     return run(async()=>{
       if(!snapshot||snapshot.preview||!canRecover(snapshot.data))throw Error('Receipt recovery is paused.')
@@ -383,6 +400,7 @@ export default function Home() {
   }
 
   const workspaceView=snapshot?<Workspace reviewRole={snapshot.preview?'applicant':role} key={refreshId} data={snapshot.data} actor={snapshot.actor} preview={snapshot.preview}
+      oneReview={!snapshot.preview&&role==='applicant'&&snapshot.revision===64&&snapshot.data.automatedSubmissionsPaused===true?oneReview:undefined}
       privatePanel={!snapshot.preview&&reviewOwner&&session.current?.user.id===reviewOwner?
         (props:any)=><SignedMaterials {...props} key={reviewOwner} access={materialsAccess} issue={importIssue}/>:null}
       careerAccess={careerAccess} studyLinks={studyLinks} planHistory={planHistory} owner={session.current?.user.id||"preview"}

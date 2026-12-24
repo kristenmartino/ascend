@@ -1,8 +1,8 @@
-// pages/api/apply.ts runs for at most 90s. Leave 3s for response serialization.
+// pages/api/apply.ts allows 120s for the single-use window and 90s otherwise. Leave 3s for response serialization.
 // At the last guard reserve 15s for browser work, 24s for up to three
 // insert/readback pairs, and 3s of slack. Pipeline sync can continue later.
-export function requestBudget(clock=()=>performance.now()){
-  const end=clock()+87000
+export function requestBudget(clock=()=>performance.now(),scoped=false){
+  const end=clock()+(scoped===true?117000:87000)
   const left=()=>end-clock()
   return {
     canSend:()=>left()>=42000,
