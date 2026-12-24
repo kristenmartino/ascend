@@ -1,3 +1,4 @@
+import {manualFinish,manualNotice} from './review-transport.mjs'
 import {useEffect,useState} from 'react'
 import {currentProof,screenTime} from './screening.mjs'
 import s from './Workspace.module.css'
@@ -61,6 +62,7 @@ export function Packet({row,paused,onRendered}:any){
       <div><h3>{docs.title}</h3><p>{docs.company} · {docs.reqId&&<>Requisition {docs.reqId} · </>}Version {input.version}</p></div>
       <span className={q.pill}>{paused?'Submission paused':'Read only'}</span>
     </header>
+    {manualFinish(row.target,check)&&<p className={q.warn}>{manualNotice}</p>}
     <dl className={q.facts}>
       <div><dt>Destination</dt><dd>{input.destination}</dd></div>
       <div><dt>Contact</dt><dd>{docs.first} {docs.last}<br/>{docs.email} · {docs.phone}</dd></div>

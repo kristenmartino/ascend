@@ -1,3 +1,4 @@
+import {inheritHistory,rankGuard,priorIssue,requireClear,requireDistinct,rememberReview,requireReview} from './history-check.mjs'
 import {needsScreen,screenStatus,recoverable} from './screening.mjs'
 import {browserPath,assistedTarget,formMessages,validCheck} from './assist.mjs'
 // The planner and the application queue use the same Eastern workday.
@@ -16,6 +17,7 @@ export function hasDraft(job){
   return Boolean([job.resume,job.coverLetter,job.answers].some(t=>t?.trim())||job.versions?.length)
 }
 export function candidates(data,now=Date.now()){
+  const eligible=rankGuard(data)
   const prior=new Set(),names=new Set(),seen=new Set()
   for(const j of data.jobs){
     if(isSubmitted(j)||j.dispatch?.state==='manual'&&!recoverable(j)||lockedRun(j)){
@@ -25,13 +27,13 @@ export function candidates(data,now=Date.now()){
   }
   const tier=j=>j.status==='Approved'?0:hasDraft(j)?1:2
   return data.jobs.filter(j=>['Approved','Preparing','Saved'].includes(j.status)&&!isSubmitted(j)&&!lockedRun(j)&&
-    !j.historyDuplicate&&(j.dispatch?.state!=='manual'||recoverable(j)&&needsScreen(destination(j)))&&j.dispatch?.state!=='confirmed'&&j.company?.trim()&&j.title?.trim()&&
+    eligible(j)&&!j.historyDuplicate&&(j.dispatch?.state!=='manual'||recoverable(j)&&needsScreen(destination(j)))&&j.dispatch?.state!=='confirmed'&&j.company?.trim()&&j.title?.trim()&&
     !(j.postingInfo?.validThrough&&Date.parse(j.postingInfo.validThrough)<now))
     .map(j=>({job:j,score:scoreJob(j,data.weights).score,target:destination(j)}))
     .sort((a,b)=>tier(a.job)-tier(b.job)||String(a.job.priority||'Z').localeCompare(String(b.job.priority||'Z'),'en',{numeric:true})||
       Number(!!b.target)-Number(!!a.target)||(b.score??-1)-(a.score??-1)||(a.job.batchOrder??Infinity)-(b.job.batchOrder??Infinity))
     .filter(({job,target})=>{
-      const name=[job.company,job.title].map(t=>t.trim().toLowerCase()).join('\n')
+      const name=[job.company,job.title,job.reqId||''].map(t=>t.trim().toLowerCase()).join('\n')
       const key=target?.url||publicPosting(job.url)?.url||job.url||job.id
       if(prior.has(key)||seen.has(key)||names.has(name))return false
       seen.add(key);names.add(name)
@@ -49,6 +51,8 @@ export function selectedJobs(data,ids){
 }
 export async function prepareDay(data,ids,profile,actor,{readPosting=undefined,signal=undefined,progress=(_index,_job)=>{},date=today()}={}){
   const jobs=selectedJobs(data,ids)
+  requireDistinct(jobs)
+  for(const job of jobs)requireClear(data,job)
   const allowed=new Set(candidates(data).map(x=>x.job.id))
   if(!actor||jobs.some(j=>!allowed.has(j.id)))throw Error('Check the selected jobs again. A role changed or may have already been submitted.')
   if(jobs.some(j=>!hasDraft(j)&&j.status!=='Approved'))checkProfile(profile)
@@ -59,6 +63,7 @@ export async function prepareDay(data,ids,profile,actor,{readPosting=undefined,s
   for(const [index,job] of jobs.entries()){
     signal?.throwIfAborted()
     progress(index,job)
+    requireClear(data,job)
     // No regeneration over hand edits, previous versions or approvals.
     if(hasDraft(job)||job.status==='Approved')continue
     let source=job
@@ -68,6 +73,7 @@ export async function prepareDay(data,ids,profile,actor,{readPosting=undefined,s
       catch{signal?.throwIfAborted();notes.push({id:job.id,text:'Could not verify the complete posting. Check the listing before applying.'})}
     }
     signal?.throwIfAborted()
+    requireClear(data,source)
     try{
       if(!source.description?.trim()||source.description.trim().length<40)throw Error('Add the full job description to prepare materials.')
       const plan=planDraft(profile,source)
@@ -79,7 +85,8 @@ export async function prepareDay(data,ids,profile,actor,{readPosting=undefined,s
     }catch(e){notes.push({id:job.id,text:e.message||'Review this role individually.'})}
   }
   signal?.throwIfAborted()
-  return {...next,dailyBatch:{date,ids:[...ids],created,notes,by:actor,at:new Date().toISOString()}}
+  for(const job of jobs)requireClear(data,job)
+  return inheritHistory(data,{...next,dailyBatch:{date,ids:[...ids],created,notes,by:actor,at:new Date().toISOString()}})
 }
 
 // The selection is bound to the exact version, address and visible documents.
@@ -93,7 +100,10 @@ export function reviewRow(data,job,email,check=null){
   const screen=needsScreen(direct)
   const row={job,target,route,check,version,screen,checks:job.tailoring?.checks||[],issue:'',docs:null,input:null,signature:''}
   if(isSubmitted(job))return {...row,issue:'Already submitted.'}
-  if(lockedRun(job)||state==='manual'&&!(screen&&recoverable(job)))return {...row,issue:reasons[job.dispatch.reason||state]||'Check the previous attempt in Apply.'}
+  if(lockedRun(job)||state==='manual'&&!(screen&&recoverable(job)))return {...row,issue:reasons[job.dispatch?.reason||state]||'Check the previous attempt in Apply.'}
+  if(job.attemptIds?.length)return {...row,issue:'Check the earlier attempt and requisition in Apply. Do not resend.'}
+  const issue=priorIssue(data,job,{destination:target?.url})
+  if(issue)return {...row,target:null,screen:false,route:null,check:null,issue}
   if(!target){
     const issue=check?.reason?formMessages[check.reason]:check&&!validCheck(check)?formMessages.expired:route?.text
     return {...row,issue:issue||formMessages.unsupported}
@@ -106,15 +116,21 @@ export function reviewRow(data,job,email,check=null){
   if(screen&&!result.proof)return {...row,issue:result.issue}
   try{
     const checked=reviewDelivery(data,job,email,version,'preview',screen?{proof:result.proof}:check)
-    const input={id:job.id,version,destination:target.url,email,intent:'apply-now',approval:'approve-and-apply',...(screen?{screen:result.proof}:{}),...(target.assist?{assist:target.assist}:{})}
+    const input={id:job.id,version,destination:target.url,email,intent:'apply-now',approval:'approve-and-apply',...(screen?{screen:{...result.proof,letter:check.letter}}:{}),...(target.assist?{assist:target.assist}:{})}
+    rememberReview(data,input)
     if(new TextEncoder().encode(JSON.stringify(input)).length>3970)return {...row,issue:'Use the employer form for these longer responses.'}
-    return {...row,docs:checked.docs,input,signature:JSON.stringify([input,checked.docs,job.answers,job.status,job.description,job.updatedAt])}
+    return rememberReview(data,{...row,docs:checked.docs,input,signature:JSON.stringify([input,checked.docs,job.answers,job.status,job.description,job.updatedAt])})
   }catch(e){return {...row,issue:e.message}}
 }
 export function checkSelection(data,rows){
+  return checkedInputs(data,rows)
+}
+function checkedInputs(data,rows,initialRevision){
   const jobs=selectedJobs(data,rows.map(r=>r.input?.id))
+  requireDistinct(jobs,rows.map(row=>row.input.destination))
   const destinations=new Set()
   return jobs.map((job,i)=>{
+    requireReview(data,rows[i],undefined,initialRevision)
     const current=reviewRow(data,job,rows[i].input?.email,rows[i].check)
     if(!current.input||!current.signature||current.signature!==rows[i].signature||destinations.has(current.target.url))
       throw Error('Review these versions and destinations again. Nothing else was sent.')
@@ -124,11 +140,14 @@ export function checkSelection(data,rows){
 }
 export async function sendInOrder(snapshot,rows,send,refresh,{stop=()=>false,onStep=()=>{}}={}){
   const inputs=checkSelection(snapshot.data,rows)
+  for(const row of rows)requireReview(snapshot.data,row,snapshot.revision)
   let current=snapshot
   for(const [i,input] of inputs.entries()){
     if(stop())break
-    checkSelection(current.data,[rows[i]])
+    checkedInputs(current.data,[rows[i]],snapshot.revision)
     onStep(input.id,'running')
+    requireReview(current.data,rows[i],current.revision,snapshot.revision)
+    requireClear(current.data,current.data.jobs.find(j=>j.id===input.id),{destination:input.destination})
     const result=await send(input,current.revision)
     if(result.status===422){
       onStep(input.id,'blocked',result.error)

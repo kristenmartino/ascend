@@ -1,3 +1,4 @@
+import {changedReview,manualFinish,manualNotice} from './review-transport.mjs'
 import {workKeys} from './us-work.mjs'
 import ReviewAI from './ReviewAI'
 import {SaveAnswers} from './SavedAnswers'
@@ -41,10 +42,11 @@ export function Questions({readPosting,row,forms,disabled,inspect,expanded=false
       {forms.inspect&&<button disabled={disabled} className={s.btn} onClick={inspect}>{busy?'Checking…':check?'Recheck questions':'Check questions'}</button>}
       <a className={s.link} target="_blank" rel="noopener noreferrer" href={target.url}>Open employer form ↗</a>
     </div>
+    {manualFinish(target,check)&&<p className={q.warn}>{manualNotice}</p>}
     {check?.reason&&<p className={q.warn}>{formMessages[check.reason]||'Check the posting on the employer site.'}</p>}
     {drafts>0&&!check.confirmed&&<div className={q.draftLine}>{drafts} suggested {drafts===1?'answer':'answers'} · Review before confirming</div>}
     {!!questions.length&&<details className={q.questions} open={expanded||undefined}>
-      <summary>{check.confirmed?'Review confirmed answers':'Review questions'} · {questions.length-missing} of {questions.length} answered</summary>
+      <summary>{changedReview(job,check)?'Review changes · New approval required':check.confirmed?'Review confirmed answers':'Review questions'} · {questions.length-missing} of {questions.length} answered</summary>
       {expanded?<p>Review application confirms these answers for the preview. They stay in this window until you save or approve the shared draft.</p>:<p>Review saved preferences before reuse. Written examples stay available for reference. Unsaved responses stay in this view. Confirming is separate from applying.</p>}
       {reuse&&<button className={s.btn} disabled={disabled} onClick={()=>forms.reuse(job)}>Use matching answers ({reused} saved in this view)</button>}
       {questions.map((f,i)=>{

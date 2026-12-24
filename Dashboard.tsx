@@ -1,9 +1,12 @@
+import {canRecover,resolution} from './recovery-policy.mjs'
+import {accountHistory} from './history/session.mjs'
+import {requireClear,requireReview} from './history-check.mjs'
+import {singleApproval} from './delivery.mjs'
 import Hosted from './routing/Hosted'
 import {QuestionAccess,type QuestionAction} from './QuestionAccess'
 import {privateReview} from './private-review.mjs'
 import {records,localRecords} from './career-store.mjs'
-import {pauseMessage} from './submission-pause.mjs'
-import {sendInOrder} from './daily.mjs'
+import {pauseMessage,submissionsPaused} from './submission-pause.mjs'
 import {localDay,remoteDay,localPeriod,remotePeriod} from './planner-store.mjs'
 import Head from 'next/head'
 import { useEffect, useRef, useState } from 'react'
@@ -62,6 +65,12 @@ export default function Home() {
   const [snapshot,show]=useState<Snapshot|null>(null)
   const [busy,setBusy]=useState(false)
   const [error,warn]=useState('')
+  const [prior]=useState(()=>accountHistory(base,key))
+  async function checked(auth:Session,next?:{data:any,revision:number}){
+    const row=await shared(auth,next)
+    if(auth!==session.current)throw Error('Sign in again.')
+    return prior.attach(row,auth,()=>session.current===auth)
+  }
   const writing=useRef(false)
   const generation=useRef(0)
   const [refreshId,bump]=useState(0)
@@ -95,11 +104,15 @@ export default function Home() {
   async function login(email:string,password:string,pending?:File) {
     return run(async()=>{
       if(!configured) throw Error('Shared workspace configuration is missing.')
+      const initial=generation.current
       const auth=await sessionFor('password',{email:email.trim(),password})
       const snapshot=await shared(auth)
       const eligible=await matchesRecipient(auth.user.email)
       if(pending&&!eligible)throw Error('This private review belongs to another sign-in. Remove it or use the intended account.')
+      if(initial!==generation.current)throw Error('Sign in again.')
       session.current=auth
+      prior.signIn()
+      await prior.attach(snapshot,auth,()=>session.current===auth)
       setReviewOwner(eligible?auth.user.id:'')
       setImportIssue(false)
       if(pending&&eligible){
@@ -171,11 +184,14 @@ export default function Home() {
   async function checkForm(id:string,version:number,signal:AbortSignal,privateTab=false){
     const auth=await activeSession()
     if(!snapshot||snapshot.preview||session.current!==auth)throw Error('Sign in first.')
+    const job=snapshot.data.jobs.find(j=>j.id===id)
+    requireClear(snapshot.data,job)
     const response=await fetch('/api/check-form',{
       method:'POST',credentials:'omit',cache:'no-store',signal,
       headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token,...(privateTab?{'X-Ascend-Review':'private'}:{})},
       body:JSON.stringify({id,version,revision:snapshot.revision})
     })
+    requireClear(snapshot.data,job)
     if(response.status===409)return {reason:'stale'}
     if(!response.ok)return {reason:'unavailable'}
     return response.json()
@@ -195,46 +211,63 @@ export default function Home() {
     if(!snapshot||snapshot.preview||session.current!==auth)throw Error('Sign in to apply.')
     let response
     try{
+      const body=JSON.stringify({...input,revision})
+      if(new TextEncoder().encode(body).length>4096)throw Error('Request too large.')
       response=await fetch('/api/apply',{
         method:'POST',credentials:'omit',cache:'no-store',
         headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token},
-        body:JSON.stringify({...input,revision})
+        body
       })
     }catch{throw Error('Connection interrupted. Refresh and check the application record before trying again.')}
     if(response.status===401)throw Error('Session expired. Sign in and check the latest application status.')
     if(response.status===423)throw Error(pauseMessage+' Refresh the workspace to see its latest status.')
+    if(response.status===202)return {status:202,reason:'pending'}
     if(response.status===422||response.status===200)return {...await response.json(),status:response.status}
     throw Error('Delivery paused. Check your inbox and refresh the workspace before retrying. The application status may have changed.')
   }
+  async function recoverAttempt(job:any,choice:string,evidence?:string,date?:string){
+    return run(async()=>{
+      if(!snapshot||snapshot.preview||!canRecover(snapshot.data))throw Error('Receipt recovery is paused.')
+      const auth=await activeSession()
+      const current=snapshot.data.jobs.find(j=>j.id===job.id)
+      if(!current||current.dispatch?.id!==job.dispatch?.id||auth!==session.current)throw Error('Refresh the original attempt.')
+      const input=resolution(current,snapshot.revision,choice,evidence,date)
+      const response=await fetch('/api/apply',{method:'POST',cache:'no-store',credentials:'omit',redirect:'error',
+        headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token},body:JSON.stringify(input)})
+      if(auth!==session.current||response.status!==200)throw Error('No verified update. Check the original attempt. Do not resend.')
+      return checked(auth)
+    },true)
+  }
+
   async function applyNow(input:any){
     let reason=''
     const ok=await run(async()=>{
       if(!snapshot||snapshot.preview)throw Error('Sign in to apply.')
-      const response=await sendOne(input,snapshot.revision)
+      if(submissionsPaused(snapshot.data))throw Error(pauseMessage)
+      const job=snapshot.data.jobs.find(j=>j.id===input.id)
+      requireReview(snapshot.data,input,snapshot.revision)
+      requireClear(snapshot.data,job,{destination:input.destination})
+      const request=await singleApproval(job,{...input,revision:snapshot.revision})
+      requireClear(snapshot.data,job,{destination:request.destination})
+      const response=await sendOne(request,snapshot.revision)
       if(response.status===422)throw Error(response.error)
       reason=response.reason
-      return shared(await activeSession())
+      return checked(await activeSession())
     })
     return ok?reason:''
   }
 
-  async function applySelected(rows:any[],controls:any){
-    return run(async()=>{
-      if(!snapshot||snapshot.preview)throw Error('Sign in to apply.')
-      const current=generation.current
-      return sendInOrder(snapshot,rows,sendOne,async()=>{
-        const fresh=await shared(await activeSession())
-        if(current!==generation.current)throw Error('Sign in again.')
-        show(fresh)
-        return fresh
-      },controls)
-    })
+  // A batch selection cannot be promoted to a sequence of single approvals.
+  async function applySelected(){
+    warn('Batch delivery is unavailable. Review one application at a time.')
+    return false
   }
 
   async function careerAccess(changes?:any[]){
     if(snapshot?.preview&&isLocal())return localRecords(localStorage,changes)
     const auth=await activeSession()
     if(session.current!==auth)throw Error('Sign in again.')
+    if(changes?.length)prior.clear()
     const result=await records({base,key},auth,changes)
     if(session.current!==auth)throw Error('Sign in again.')
     return result
@@ -274,11 +307,12 @@ export default function Home() {
         return local()
       }
       const auth=await activeSession()
-      return shared(auth,next?{data:next,revision:snapshot.revision}:undefined)
+      return checked(auth,next?{data:next,revision:snapshot.revision}:undefined)
     }, !next)
   }
 
   function lock() {
+    prior.clear()
     ++generation.current
     const current=session.current
     setReviewOwner('')
@@ -300,6 +334,7 @@ export default function Home() {
       planAccess={process.env.NEXT_PUBLIC_ASCEND_PLANNER==='0'?undefined:planAccess}
       checkForm={snapshot.preview?undefined:checkForm}
       applySelected={snapshot.preview?undefined:applySelected}
+      recoverAttempt={snapshot.preview?undefined:recoverAttempt}
       applyNow={snapshot.preview?undefined:applyNow} readPosting={snapshot.preview?undefined:readPosting} busy={busy} error={error} save={sync} refresh={()=>sync()} lock={lock}/></QuestionAccess.Provider>:null
   return <>
     <Head>

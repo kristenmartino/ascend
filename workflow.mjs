@@ -1,3 +1,4 @@
+import {onHold} from './attempt-hold.mjs'
 import { rank } from './ranking.mjs'
 
 export const stages = ['Saved', 'Preparing', 'Approved', 'Applied', 'Interview', 'Offer', 'Closed']
@@ -93,14 +94,17 @@ function indexJobs(existing) {
   function add(job) {
     const {hard,pair}=identity(job)
     for (const id of hard) exact.set(id,job)
-    pairs.set(pair,job)
+    if(!pairs.has(pair))pairs.set(pair,[])
+    pairs.get(pair).push(job)
   }
   function match(job) {
     const {hard,pair}=identity(job)
     for (const id of hard) {
       if (exact.has(id)) return {kind:'duplicate',reason:'Already listed · '+exact.get(id).company+' · '+exact.get(id).title}
     }
-    const other=pairs.get(pair)
+    // A changed or missing URL alone does not identify a separate opening.
+    const other=pairs.get(pair)?.find(prev=>!safeUrl(job.url)||!safeUrl(prev.url)||
+      !clean(job.reqId)||!clean(prev.reqId)||clean(job.reqId).toLowerCase()===clean(prev.reqId).toLowerCase())
     if (other) return {kind:'possible',reason:'Same employer and title · '+other.status+' '+(other.appliedOn||'')}
     if (job.historyDuplicate) return {kind:'duplicate',reason:'Same requisition in the application archive'}
     if (job.priorFlag) return {kind:'possible',reason:job.priorFlag}
@@ -131,11 +135,11 @@ export function saveJob(data,draft,actor,action='save',reportedResponses='',exte
   if (!actor || !['save','approve','submit','recordExternal'].includes(action)) throw Error('Sign in again before making this change.')
   const old=draft.id && data.jobs.find(j=>j.id===draft.id)
   if (draft.id && !old) throw Error('Refresh and reopen this opportunity.')
-  if(['running','uncertain'].includes(old?.dispatch?.state)){
-    if(action!=='submit'||Date.now()-Date.parse(old.dispatch.at)<120000)throw Error('Check the application result on the Apply tab before editing or recording a submission.')
-  }
+  if(onHold(old))throw Error('Check the application result on the Apply tab before editing or recording a submission.')
   const job={...old,...draft,id:old?.id || newId(),versions:[...(old?.versions||[])]}
   // Only the saved record can supply the active run and earlier versions.
+  if(old?.attemptIds)job.attemptIds=[...old.attemptIds]
+  else delete job.attemptIds
   if (old?.dispatch) job.dispatch=old.dispatch
   else delete job.dispatch
   for (const k of ['company','title','reqId','url']) job[k]=clean(job[k])
@@ -187,7 +191,7 @@ export function saveJob(data,draft,actor,action='save',reportedResponses='',exte
     delete job.submittedAt
     delete job.submittedBy
     if(changed&&job.dispatch){
-      if(job.dispatch.state==='manual'){
+      if(['manual','undelivered','paused'].includes(job.dispatch.state)){
         const i=job.versions.findIndex(v=>v.number===job.dispatch.version)
         if(i<0||!job.dispatch.id||(job.versions[i].dispatch&&job.versions[i].dispatch.id!==job.dispatch.id))
           throw Error('Check the previous manual attempt before editing.')

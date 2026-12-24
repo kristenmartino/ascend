@@ -1,3 +1,4 @@
+import {fictional,snapshotCopy} from './history/fictional.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {sampleProfile} from './sample-data.mjs'
@@ -12,7 +13,7 @@ const makeJob=i=>({id:'job'+i,company:'Example '+i,title:'BI Developer',sourceSc
   descriptionKind:'full',description:'Build Power BI dashboards and data models. Reconcile returns with SQL and communicate discrepancies to leaders. '.repeat(6)})
 const raw=workspace({jobs:[1,2,3].map(makeJob)})
 const ids=raw.jobs.map(j=>j.id)
-const prepared=await prepareDay(raw,ids,profile,actor)
+const prepared=await prepareDay(fictional(raw),ids,profile,actor)
 const screened={screen:true,questions:[],at:Date.now(),digest:'b'.repeat(64),answers:[]}
 const rows=prepared.jobs.map(j=>reviewRow(prepared,j,email,screened))
 const snap={actor,data:prepared,revision:10}
@@ -20,7 +21,7 @@ function harness(outcomes=['confirmed','questions','uncertain'],initial=snap){
   let row=structuredClone(initial)
   row.data.automatedSubmissionsPaused=false
   const calls=[]
-  const store={read:async()=>structuredClone(row),write:async(revision,data)=>{
+  const store={read:async()=>snapshotCopy(row),write:async(revision,data)=>{
     if(revision!==row.revision)return false
     row={data,actor,revision:revision+1};return true
   }}
@@ -61,7 +62,7 @@ test('one preparation makes evidence-based drafts and never sends or stores the 
 })
 test('full posting retrieval matches the employer and flags fallback summaries',async()=>{
   const data=workspace({jobs:raw.jobs.map(j=>({...j,description:'Source summary · '+j.description.slice(0,120),descriptionKind:'summary'}))})
-  const next=await prepareDay(data,ids,profile,actor,{readPosting:async url=>{
+  const next=await prepareDay(fictional(data),ids,profile,actor,{readPosting:async url=>{
     if(url===raw.jobs[2].url)throw Error('no source')
     return {...raw.jobs[0],url,checkedAt:'2026-12-15'}
   }})
@@ -121,7 +122,7 @@ test('concurrent updates, network failures and revision races stop later request
 })
 test('a single existing approval is deliverable without generating another version',async()=>{
   const approved=saveJob(prepared,prepared.jobs[0],actor,'approve')
-  const row=reviewRow(approved,approved.jobs[0],email,screened)
+  const row=reviewRow(fictional(approved),approved.jobs[0],email,screened)
   const result=reserve(approved,row.input,actor)
   assert.equal(result.data.jobs[0].versions.length,1)
   assert.equal(result.run.version,1)
@@ -130,7 +131,7 @@ test('document checks flag unsupported characters, placeholders and excessive le
   for(const [text,issue] of [['✈',/PDF/],['[insert title]',/placeholder/],['x'.repeat(30001),/Shorten/]]){
     const job=prepared.jobs[0]
     const edited=saveJob(prepared,{...job,resume:job.resume+'\n'+text},actor)
-    const row=reviewRow(edited,edited.jobs[0],email,screened)
+    const row=reviewRow(fictional(edited),edited.jobs[0],email,screened)
     assert.match(row.issue,issue)
     assert.equal(row.input,null)
   }
@@ -156,7 +157,7 @@ test('a changed approval or destination during browser activity prevents the fin
 test('mixed review sends only selected versions, holds a timeout and allows a fresh question review',async()=>{
   const jobs=[1,2,3,4,5,6].map(makeJob)
   jobs[5].url='https://careers.example.invalid/opening'
-  const data=await prepareDay(workspace({jobs}),jobs.map(j=>j.id),profile,actor)
+  const data=await prepareDay(fictional(workspace({jobs})),jobs.map(j=>j.id),profile,actor)
   const initial={...snap,data}
   const question={...screened,questions:[{kind:'text',label:'Current company'}],answers:['']}
   const checks=[screened,screened,screened,question,{reason:'login'},null]

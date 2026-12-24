@@ -182,7 +182,7 @@ async function dropdown(page,q,value){
         const el=await page.evaluateHandle(id=>document.getElementById(id),q.key)
         try{await el.asElement()?.click()}finally{await el.dispose()}
       }
-      if(q.kind==='city'&&value&&pass===0)await page.keyboard.insertText(value)
+      if(q.kind==='city'&&value&&pass===0)await page.keyboard.sendCharacter(value)
       for(let k=0;k<(q.kind==='city'?22:8);k++){
         options=await state('options')||[]
         if(options.length&&(q.kind!=='city'||options.some(x=>matches(q.kind,x,value))))break

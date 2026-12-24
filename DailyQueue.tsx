@@ -1,3 +1,4 @@
+import {manualFinish} from './review-transport.mjs'
 import {orderedCandidates} from './job-links.mjs'
 import {submissionsPaused,pauseMessage} from './submission-pause.mjs'
 import ApplicationChat from './ApplicationChat'
@@ -58,6 +59,7 @@ export function SingleDelivery({job,data,profile,applyNow,busy,done}:any){
 
 function ReviewItem({threads,setThreads,setProfile,readPosting,row,checked,toggle,paused,disabled,open,note,step,forms,inspect}:any){
   const {job,docs,version}=row
+  const manual=manualFinish(row.target,row.check)
   const status=row.screen&&recoverable(job)?'':receipt(job)
   const issue=step?.error||reasons[step?.state]||(!isSubmitted(job)&&(status?reasons[job.dispatch?.reason]:row.issue))
   const screening=!!row.screen&&!!version&&!status
@@ -66,17 +68,17 @@ function ReviewItem({threads,setThreads,setProfile,readPosting,row,checked,toggl
     row.check.confirmed&&row.check.letter===false&&!row.check.liveTitle&&!job.dispatch
   const checkable=(screening||!!row.route?.scan)&&!row.check
   const pending=row.check?.reason
-  const label=reading?'Checking…':step?.state==='running'?'Applying…':status||(row.input?(paused?'Paused':'Ready'):
+  const label=reading?'Checking…':step?.state==='running'?'Applying…':status||(manual?'Manual finish required':row.input?(paused?'Paused':'Ready'):
     !version?'Needs materials':screening?(row.check?.liveTitle?'Verify job':row.check?.blocked?'Finish on site':pending?'Recheck':row.check?.questions?.length?(Object.keys(row.check.origins||{}).length?'Review answers':'Answers needed'):!row.check?'Check questions':'Review draft'):pending==='consent'?'Review consent':pending==='login'?'Sign in':
     ['verification','questions','assessment','steps'].includes(pending)?'Your input':
     pending?'On site':row.target?'Review draft':row.route?.label||'On site')
   const caution=!!row.checks.length||!!note
   return <article className={q.item} data-selected={checked}>
     <div className={q.itemHead}>
-      <input type="checkbox" checked={checked} disabled={paused||disabled||!row.input}
+      <input type="checkbox" checked={checked} disabled={manual||paused||disabled||!row.input}
         aria-label={'Select '+job.company+' · '+job.title} onChange={toggle}/>
       <div className={q.name}><b>{job.title}</b><span>{job.company}{version?' · v'+version:''} · {descriptionKind(job)==='full'?'Full posting':'Check posting'}</span></div>
-      <span className={q.pill} data-kind={checkable?'check':''} data-good={!paused&&!!row.input||isSubmitted(job)}>{label}</span>
+      <span className={q.pill} data-kind={checkable?'check':''} data-good={!manual&&!paused&&!!row.input||isSubmitted(job)}>{label}</span>
       <button className={s.link} disabled={disabled} onClick={()=>open(job)}>{isSubmitted(job)?'View Application':job.status==='Approved'?'Review Application':'Edit Draft'}</button>
     </div>
     <div className={q.itemBody}>
@@ -171,7 +173,7 @@ export default function DailyQueue({linkIds,threads,setThreads,data,actor,profil
     try{await forms.inspect(jobs)}
     finally{prepare(false);running.current=false}
   }
-  const ready=rows.filter(r=>r.input)
+  const ready=rows.filter(r=>r.input&&!manualFinish(r.target,r.check))
   useEffect(()=>{
     select(old=>{
       const keep=old.filter(sig=>rows.some(r=>r.input&&r.signature===sig))
