@@ -5,6 +5,7 @@ import ReviewAI from './ReviewAI'
 import {SavedAnswers,SaveAnswers} from './SavedAnswers'
 import c from './ReviewTools.module.css'
 import {Questions} from './Questions'
+import FinalView from './FinalView'
 import {recoverable} from './screening.mjs'
 import {FormAssist,useFormChecks} from './FormAssist'
 import {browserPath} from './assist.mjs'
@@ -17,7 +18,7 @@ import {descriptionKind} from './posting.mjs'
 import s from './Workspace.module.css'
 import q from './DailyQueue.module.css'
 
-const applicationAddress=(data,profile,job?)=>data.applicationEmail||emailIn(profile?.contact)||emailIn(job?.resume)
+const applicationAddress=(data,profile,job?)=>emailIn(job?.resume)||data.applicationEmail||emailIn(profile?.contact)
 const receipt=(job)=>job.dispatch?.state==='confirmed'?'Receipt confirmed':isSubmitted(job)?'Submitted':
   job.dispatch?.state==='uncertain'?'Check receipt':job.dispatch?.state==='running'?'In progress':
   job.dispatch?.state==='manual'?'Finish manually':''
@@ -50,7 +51,6 @@ export function SingleDelivery({job,data,profile,applyNow,busy,done}:any){
   return <div className={q.single}>
     <b>Send version {row.version} to {job.company}</b> · <Destination row={row}/>
     <p><Copies row={row}/></p>
-    {row.docs.originalEmail!==email&&<p>The outgoing copies replace {row.docs.originalEmail} with {email}.</p>}
     <p>This starts one employer submission and remembers this email for future applications. Additional questions may need your input. Keep this tab open.</p>
     <button className={s.primary} disabled={busy} onClick={start}>{sendLabel(row)}</button>
   </div>
@@ -62,6 +62,8 @@ function ReviewItem({threads,setThreads,setProfile,readPosting,row,checked,toggl
   const issue=step?.error||reasons[step?.state]||(!isSubmitted(job)&&(status?reasons[job.dispatch?.reason]:row.issue))
   const screening=!!row.screen&&!!version&&!status
   const reading=forms.reading===job.id
+  const resumeReview=screening&&row.input?.screen&&row.target.provider==='greenhouse'&&
+    row.check.confirmed&&row.check.letter===false&&!row.check.liveTitle&&!job.dispatch
   const checkable=(screening||!!row.route?.scan)&&!row.check
   const pending=row.check?.reason
   const label=reading?'Checking…':step?.state==='running'?'Applying…':status||(row.input?(paused?'Paused':'Ready'):
@@ -80,18 +82,18 @@ function ReviewItem({threads,setThreads,setProfile,readPosting,row,checked,toggl
     <div className={q.itemBody}>
       {issue&&<p className={isSubmitted(job)?q.good:q.warn}>{issue}</p>}
       {note&&!isSubmitted(job)&&!row.input&&<p>{note}</p>}
-      {row.input&&<div className={q.meta}><Destination row={row}/><span>{row.target.letter?'Résumé + cover letter':row.target.provider==='greenhouse'&&docs.coverLetter?'Résumé + letter if accepted':'Résumé only'}</span></div>}
+      {row.input&&<div className={q.meta}><Destination row={row}/><span>{row.target.letter?'Résumé + cover letter':!resumeReview&&row.target.provider==='greenhouse'&&docs.coverLetter?'Résumé + letter if accepted':'Résumé only'}</span></div>}
       {!isSubmitted(job)&&!lockedRun(job)&&job.status!=='Closed'&&(job.resume||job.coverLetter)&&
         <ApplicationChat {...{job,threads,setThreads,setProfile,readPosting,disabled}} profile={forms.profile} check={row.check}
           stage onUse={patch=>open(job,patch)}/>}
       {screening&&<Questions {...{readPosting,row,forms,disabled}} inspect={()=>inspect([job])}/>}
+      {resumeReview&&!reading&&!disabled&&<FinalView row={row} paused={paused}/>}
       {row.route&&!status&&<FormAssist job={job} route={row.route} check={row.check} eligible={!!row.input}
         inspect={forms.inspect?()=>inspect([job]):null} disabled={disabled} running={reading}/>}
       {caution&&!isSubmitted(job)&&row.checks.length>0&&<div className={q.warn}>{row.checks.map((c,i)=><p key={i}>{c}</p>)}</div>}
       {(job.resume||job.coverLetter||job.answers)&&<details>
         <summary>Review materials{job.tailoring?.family?' · '+job.tailoring.family:''}</summary>
         {docs&&<p><Copies row={row}/></p>}
-        {docs&&docs.originalEmail!==docs.email&&<p>Outgoing copies use {docs.email} in place of {docs.originalEmail}.</p>}
         {Object.entries({resume:'Résumé',coverLetter:'Cover letter',answers:'Saved answers'}).map(([field,label])=>job[field]&&<div key={field}>
           <b>{label}{field==='answers'||field==='coverLetter'&&!row.target?.letter&&row.target?.provider!=='greenhouse'?' · for manual use':''}</b>
           <div className={q.paper}>{docs?.[field]||job[field]}</div>

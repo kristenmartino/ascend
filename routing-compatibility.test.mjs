@@ -13,7 +13,7 @@ import {needsScreen,recoverable} from './screening.mjs'
 
 // ---- Fictional fixtures ---------------------------------------------------
 const actor='reviewer@example.org'
-const email='applicant@example.org'
+const email='before@example.org'
 const LISTING='https://www.dice.com/job-detail/00000000-0000-4000-8000-000000000047'
 const MOVED_LISTING='https://www.dice.com/job-detail/00000000-0000-4000-8000-000000000048'
 const OLD_DEST='https://careers.example.test/jobs/ex-req-0047/'
@@ -39,7 +39,7 @@ const assistCheck=()=>({digest:'b'.repeat(64),at:Date.now(),keys:['first','last'
 const responses=[{question:'Fictional question?',answer:'Fictional answer'}]
 
 // A dispatch run as the former crosswalk would have persisted it.
-const oldRun=(state,extra={})=>({id:'run-former-'+state,version:1,by:actor,email,at:minutesAgo(30),state,url:OLD_DEST,...extra})
+const oldRun=(state,extra={})=>({id:'run-former-'+state,version:1,by:actor,email:'applicant@example.org',at:minutesAgo(30),state,url:OLD_DEST,...extra})
 
 function former(state){
   const j=approve(formerDraft)

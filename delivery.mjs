@@ -16,7 +16,7 @@ export function destination(job){
 }
 export function packet(job,email){
   const v=job.versions?.at(-1)
-  if(job.status!=='Approved'||isSubmitted(job)||!v?.approvedAt||!v.approvedBy||v.submittedAt||
+  if(job.status!=='Approved'||isSubmitted(job)||!Number.isSafeInteger(v?.number)||v.number<1||!v.approvedAt||!v.approvedBy||v.submittedAt||
     ['company','title','reqId','url','resume','coverLetter','answers'].some(k=>(job[k]??'')!==(v[k]??'')))
     throw Error('Save and approve the current version first.')
   if(!validEmail(email))throw Error('Enter a valid application email.')
@@ -27,12 +27,12 @@ export function packet(job,email){
   if(!from||!phone||name.length!==2||!name.every(x=>/^[\p{L}’'.-]{1,60}$/u.test(x))||
     (v.resume.match(mail)||[]).length!==1||v.resume.length<200)
     throw Error('Check the résumé header. Use a first and last name on line one, then one email and a US phone number.')
-  const replace=s=>(s||'').split(from).join(email)
-  const coverLetter=replace(v.coverLetter)
+  if(email!==from)throw Error('Use the résumé email. To change it, update your materials and approve a new version.')
+  const coverLetter=v.coverLetter||''
   if((coverLetter.match(mail)||[]).some(s=>s!==email))throw Error('Check the email in the approved cover letter.')
   const [first,last]=name.map(s=>s===s.toUpperCase()?s[0]+s.slice(1).toLowerCase():s)
   return {version:v.number,first,last,email,phone:phone.replace(/\D/g,'').slice(-10),
-    company:v.company,title:v.title,resume:replace(v.resume),coverLetter,originalEmail:from}
+    company:v.company,title:v.title,reqId:v.reqId,url:v.url,resume:v.resume,coverLetter}
 }
 // The PDF renderer uses Helvetica with WinAnsi encoding. Text outside
 // its character set would otherwise fail after the user starts a batch.

@@ -13,7 +13,7 @@ const role={...blankJob(),company:'Example',title:'Analyst',url:'https://job-boa
  coverLetter:'Dear team,\n\nI would be glad to speak with you.\n\nBest,\nAlex Taylor\nbefore@example.org'}
 const data=saveJob(workspace(),role,'Approver','approve'),job=data.jobs[0]
 const actor='signed-in@example.org'
-const input={screen:{digest:'a'.repeat(64),at:Date.now(),answers:[]},id:job.id,revision:10,version:1,email:'applicant@example.org',intent:'apply-now',destination:role.url}
+const input={screen:{digest:'a'.repeat(64),at:Date.now(),answers:[]},id:job.id,revision:10,version:1,email:'before@example.org',intent:'apply-now',destination:role.url}
 function memory(){
   let row={revision:10,data:{...structuredClone(data),automatedSubmissionsPaused:false}}
   return {async read(){return structuredClone(row)},async write(rev,data){
@@ -233,4 +233,86 @@ test('a pause before the final guard stops the click, while an existing receipt 
     assert.equal(weekCount(fresh.data.jobs),Number(afterClick))
     if(afterClick)assert.deepEqual(job.versions[0].responses,[])
   }
+})
+
+test('a different application email cannot replace approved contact in either PDF or reserve a send',async()=>{
+  const other='alternate@example.org'
+  const snapshot=structuredClone(data)
+  const store=memory()
+  let calls=0
+  const changed={...input,email:other}
+  const response=await deliver(store,changed,actor,async()=>{calls++;return {reason:'confirmed'}})
+  assert.equal(calls,0)
+  assert.equal(response.status,422)
+  assert.equal((await store.read()).revision,10)
+  const full={...data,jobs:[{...job,descriptionKind:'full',description:'Analyze operational reports for the finance team. '.repeat(15)}]}
+  assert.doesNotThrow(()=>reserve(full,{...input,approval:'approve-and-apply'},actor))
+  assert.throws(()=>reserve(full,{...changed,approval:'approve-and-apply'},actor),/email/i)
+  assert.throws(()=>packet(job,other),/email/i)
+  assert.deepEqual(data,snapshot)
+
+  const edit=saveJob(data,{...job,resume:job.resume.replace('before@example.org',other)},actor)
+  const inconsistent=saveJob(edit,edit.jobs[0],actor,'approve')
+  assert.throws(()=>packet(inconsistent.jobs[0],other),/cover letter/i)
+  const approved=saveJob(edit,{...edit.jobs[0],coverLetter:job.coverLetter.replace('before@example.org',other)},actor,'approve')
+  const saved=workspace(JSON.parse(JSON.stringify(approved)))
+  const next=packet(saved.jobs[0],other)
+  assert.ok(next.version>1)
+  assert.equal(next.email,other)
+  for(const kind of ['resume','coverLetter']){
+    assert.equal(next[kind],saved.jobs[0].versions.at(-1)[kind])
+    assert.deepEqual(await makePdf(next,kind),await makePdf(packet(approved.jobs[0],other),kind))
+  }
+  assert.throws(()=>packet(saved.jobs[0],'before@example.org'))
+  assert.equal(weekCount(saved.jobs),0)
+})
+
+test('PDF filenames distinguish similar roles and revisions even after truncation',async()=>{
+  const {filename}=await import('./application-pdf.mjs')
+  const sample={...role,company:'North'.repeat(32),title:'Reporting and forecasting analyst',reqId:'A1'}
+  const one=saveJob(workspace(),sample,actor,'approve')
+  const two=saveJob(workspace(),{...sample,reqId:'B2',url:sample.url+'9'},actor,'approve')
+  const revised=saveJob(one,{...one.jobs[0],answers:'Additional detail'},actor,'approve')
+  const names=new Set()
+  for(const state of [one,two,revised]){
+    const item=state.jobs[0]
+    const docs=packet(item,'before@example.org')
+    for(const kind of ['resume','coverLetter']){
+      const name=filename(docs,kind)
+      assert.ok(name.length<=114)
+      assert.match(name,/^[a-zA-Z0-9_-]+\.pdf$/)
+      assert.ok(name.includes('Reporting'))
+      assert.ok(name.endsWith('_v'+docs.version+'.pdf'))
+      assert.equal(filename(packet(JSON.parse(JSON.stringify(item)),docs.email),kind),name)
+      names.add(name)
+    }
+  }
+  assert.equal(names.size,6)
+})
+
+test('approved contact survives a different default, reopening and manual recording without rewriting legacy receipts',async()=>{
+  const {archiveRows}=await import('./archive.mjs')
+  const {joinCareer}=await import('./career.mjs')
+  const {reviewEmail}=await import('./private-review.mjs')
+  const alternate='alternate@example.org'
+  const changed={...data,applicationEmail:alternate}
+  const loaded=workspace(JSON.parse(JSON.stringify(changed)))
+  const role=loaded.jobs[0]
+  assert.equal(reviewEmail(loaded,role),input.email)
+  const docs=packet(role,reviewEmail(loaded,role))
+  const record=saveJob(loaded,{...role,appliedOn:'2020-01-01'},actor,'submit','Recorded answer')
+  const view=d=>archiveRows(joinCareer([],workspace(JSON.parse(JSON.stringify(d))).jobs,d.weights,'2026-12-15'))
+  assert.deepEqual(view(record)[0].docs,[['Saved résumé',docs.resume],['Saved cover letter',docs.coverLetter]])
+  const external=saveJob(loaded,{...role,appliedOn:'2020-01-01'},actor,'recordExternal','Edited outside Ascend','Helper')
+  const [row]=view(external)
+  assert.equal(row.recordedBy,actor)
+  assert.equal(row.appliedBy,'Helper')
+  assert.equal(row.reported,'Edited outside Ascend')
+  assert.deepEqual(row.docs,[])
+  const {data:pending,run}=reserve(data,input,actor)
+  const legacy=finish(pending,run,{reason:'confirmed',letter:true})
+  legacy.jobs[0].versions.at(-1).dispatch.email=alternate
+  const [prior]=view(legacy)
+  assert.equal(prior.docs.length,2)
+  assert.ok(prior.docs.every(([,text])=>text.includes(alternate)&&!text.includes(input.email)))
 })

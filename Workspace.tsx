@@ -377,7 +377,7 @@ function Settings({data,busy,error,save,close,done,actor,preview,profile}:any) {
       <p id="pause-help">{submissionHold?'Locked on until we verify receipt tracking and duplicate prevention. ':''}Pausing blocks new individual and batch submissions for both members. A submission already in progress may finish. Resuming never sends anything on its own.</p>
     </>}
     <label>Application email<input type="email" placeholder="Use the candidate’s profile or résumé" value={email} onChange={e=>setEmail(e.target.value.trim())}/></label>
-    <p>Both workspace members use this address for new résumés and applications. Your sign-in stays the same.</p>
+    <p>This is the default for new résumés. Approved files keep the email you reviewed. Your sign-in stays the same.</p>
     {email&&!validEmail(email)&&<p role="alert">Enter a valid email address.</p>}
     <h3>Weekly goal</h3>
     <p>Submitted applications from Monday to Sunday, Eastern time.</p>
