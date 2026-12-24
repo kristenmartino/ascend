@@ -9,6 +9,7 @@ import {destination,singleApproval,reserve,finish,reasons} from './delivery.mjs'
 import {menuLayout} from './greenhouse-menus.mjs'
 import {packetView,authorizeOnce,checkAgain} from './rechecked.mjs'
 import {requirePriorChecks} from './draft-review.mjs'
+import {requiresApplicant} from './helper-access.mjs'
 import {append,journal} from './attempt-journal.mjs'
 
 const hold={status:409}
@@ -19,7 +20,7 @@ function matches(job,{version,run,description,descriptionKind}){
   return job?.status==='Approved'&&!job.submittedAt&&!job.appliedOn&&
     isDeepStrictEqual(job.versions?.at(-1),version)&&job.description===description&&job.descriptionKind===descriptionKind&&
     same(job,version,fields)&&same(job.versions?.at(-1),version,[...fields,'number','approvedAt','approvedBy','submittedAt'])&&
-    same(job.dispatch,run,['id','state','url','version','at','email','by','screenDigest','formDigest','answerCount'])
+    same(job.dispatch,run,['id','state','url','version','at','email','by','initiatedBy','screenDigest','formDigest','answerCount'])
 }
 
 // Only a durable event drives projection. Every retry reads the latest workspace.
@@ -175,7 +176,7 @@ export async function deliver(store,input,actor,send){
   }
   return {status:409}
 }
-async function inspectReview(job,input,inspect,send,actor){
+async function inspectReview(job,input,inspect,send,actor,shared){
   const target=destination(job)
   const {company,title,reqId}=job
   const report=await inspect(target,{company,title,reqId,hasLetter:!!job.coverLetter})
@@ -184,6 +185,7 @@ async function inspectReview(job,input,inspect,send,actor){
     !Number.isSafeInteger(report.at)||!currentProof({...proof,at:report.at})||report.reason||report.blocked||report.digest!==proof.digest||
     report.letter!==proof.letter||!Array.isArray(report.questions)||
     report.questions.length!==proof.answers.length||!currentProof(proof))return {error:reasons.changed}
+  if(shared&&report.questions.some(requiresApplicant))return {error:reasons.verification}
   if(!report.questions.every((q,i)=>typeof q?.label==='string'&&q.label.trim()&&accepts(q,proof.answers[i]))||
     sponsorshipConflict(report.questions,proof.answers,job))return {error:reasons.questions}
   // Only the fresh server inspection and sender can opt into this exact
@@ -191,11 +193,11 @@ async function inspectReview(job,input,inspect,send,actor){
   const twoStep=report.twoStepReady===true&&report.menusCheckedOffline===true&&
     send.verifiesGreenhouseTwoStep===true&&menuLayout(target,report)
   if((report.literalMultipart===false||report.twoStepReady===true)&&!twoStep)return {error:reasons.unverified}
-  // singleApproval already matched the stored answer set. Require its
-  // approving member to be the authenticated applicant for this transport.
+  // Delegated approvals are independently witnessed against the saved packet.
+  const approver=shared?.approver??actor
   if(twoStep&&proof.letter&&(send.verifiesGreenhousePair!==true||report.twoFilesReady!==true||
-    job.versions.at(-1).approvedBy!==actor||proof.answers[0]!=='United States +1'))return {error:reasons.unverified}
-  if(twoStep&&!proof.letter&&(job.versions.at(-1).approvedBy!==actor||
+    job.versions.at(-1).approvedBy!==approver||proof.answers[0]!=='United States +1'))return {error:reasons.unverified}
+  if(twoStep&&!proof.letter&&(job.versions.at(-1).approvedBy!==approver||
     !isDeepStrictEqual(report.questions.map(q=>q.kind),['dial','city','textarea','textarea','text','combo'])||
     proof.answers[0]!=='United States +1'||!['Yes','No'].includes(proof.answers[5])))return {error:reasons.changed}
   const names=new Set(['first_name','last_name','email','phone','resume','cover_letter'])
@@ -242,6 +244,8 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
   if(original.externalSubmission||original.versions?.some(v=>v.contact||v.responses)||
     original.postingInfo?.validThrough&&!(Date.parse(original.postingInfo.validThrough)>Date.now()))return hold
   const once=input.scope==='rechecked'
+  const {shared}=store
+  if(shared&&(once||actor!==shared.initiator||!shared.accepts(original)))return hold
   try{
     const approval=once?await authorizeOnce(original,actor,input):await singleApproval(original,input)
     if(approval.reviewDigest!==input.reviewDigest)return hold
@@ -271,7 +275,8 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
   let reserved
   try{
     const data=once?{...row.data,jobs:row.data.jobs.map(j=>j===original?packetView(j,actor):j)}:row.data
-    reserved=reserve(data,input,actor)
+    reserved=reserve(data,input,shared?.applicant??actor)
+    if(shared)reserved.run.initiatedBy=actor
     if(once){
       const job=reserved.data.jobs.find(j=>j.id===original.id)
       job.versions=[{...job.versions[0],dispatch:original.dispatch},...job.versions.slice(1)]
@@ -287,7 +292,7 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
      await store.log.head(run.url)||!budget.canSend())return hold
   let labels,twoStep
   {
-    const review=await withinBrowserBudget(budget,42000,()=>inspectReview(original,input,inspect,send,actor),{error:reasons.preflight})
+    const review=await withinBrowserBudget(budget,42000,()=>inspectReview(original,input,inspect,send,actor,shared),{error:reasons.preflight})
     if(review.error)return {status:422,error:review.error}
     labels=review.labels
     twoStep=review.twoStep

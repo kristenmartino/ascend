@@ -7,8 +7,8 @@ import {reviewAccess,protectedChange,outcome} from './reconcile.mjs'
 import {readHistory,bindHistory} from './history/prior.mjs'
 import {singleApproval} from './delivery.mjs'
 import Hosted from './routing/Hosted'
-import {QuestionAccess,type QuestionAction} from './QuestionAccess'
-import {privateReview} from './private-review.mjs'
+import {sharedRole} from './helper-access.mjs'
+
 import {records,localRecords} from './career-store.mjs'
 import {pauseMessage,submissionsPaused} from './submission-pause.mjs'
 import {localDay,remoteDay,localPeriod,remotePeriod} from './planner-store.mjs'
@@ -112,11 +112,14 @@ export default function Home() {
       const auth=await sessionFor('password',{email:email.trim(),password})
       const snapshot=await shared(auth)
       const eligible=await matchesRecipient(auth.user.email)
+      const access=await sharedRole({base,key},auth).catch(()=>'member')
       if(pending&&!eligible)throw Error('This private review belongs to another sign-in. Remove it or use the intended account.')
       if(initial!==generation.current)throw Error('Sign in again.')
       session.current=auth
       prior.signIn()
       await prior.attach(snapshot,auth,()=>session.current===auth)
+      if(session.current!==auth||initial!==generation.current)throw Error('Sign in again.')
+      setRole(eligible?'applicant':access==='helper'?'helper':'member')
       setReviewOwner(eligible?auth.user.id:'')
       setImportIssue(false)
       if(pending&&eligible){
@@ -130,6 +133,7 @@ export default function Home() {
     })
   }
 
+  const [role,setRole]=useState('member')
   const [reviewOwner,setReviewOwner]=useState('')
   const [importIssue,setImportIssue]=useState(false)
   async function materialsAccess(action:string,change?:any){
@@ -207,15 +211,6 @@ export default function Home() {
     return response.json()
   }
 
-  const questions:QuestionAction=async(id,version,action,change)=>{
-    const start=generation.current
-    const auth=await activeSession()
-    const active=()=>session.current===auth&&generation.current===start&&!writing.current
-    if(!snapshot||snapshot.preview||!active())throw Error('Sign in again.')
-    return privateReview({config:{base,key},auth,snapshot,active,latest:()=>shared(auth),
-      scan:()=>checkForm(id,version,AbortSignal.timeout(65000),true)},id,version,action,change)
-  }
-
   async function sendOne(input:any,revision:number) {
     const auth=await activeSession()
     if(!snapshot||snapshot.preview||session.current!==auth)throw Error('Sign in to apply.')
@@ -256,6 +251,7 @@ export default function Home() {
       if(submissionsPaused(snapshot.data))throw Error(pauseMessage)
       const job=snapshot.data.jobs.find(j=>j.id===input.id)
       let request
+      if(role==='member'||role==='helper'&&recheck)throw Error('Reopen this application as the original reviewer.')
       if(recheck){
         const {input:reviewed}=reviewAgain(snapshot.data,job,snapshot.actor,recheck)
         if(JSON.stringify(input)!==JSON.stringify(reviewed))throw Error('Reopen this review.')
@@ -328,6 +324,15 @@ export default function Home() {
     return run(async()=>{
       if(!snapshot) throw Error('Sign in again.')
       if(next) validateSave(snapshot.data,next)
+      if(next&&!snapshot.preview){
+        const prior=new Map(snapshot.data.jobs.map(j=>[j.id,j.versions?.at(-1)?.approvedAt]))
+        for(const j of next.jobs){
+          const v=j.versions?.at(-1)
+          if(v?.approvedAt&&v.approvedAt!==prior.get(j.id)&&
+             (role==='member'||v.approvedBy!==snapshot.actor||role==='helper'&&(!v.reviewedForm||j.dispatch||j.attemptIds?.length)))
+            throw Error('Review this shared application with an authorized account.')
+        }
+      }
       const held=next&&protectedChange(snapshot.data,next,snapshot.actor,proof)
       if(snapshot.preview){
         const previous=local()
@@ -364,6 +369,7 @@ export default function Home() {
     prior.clear()
     ++generation.current
     const current=session.current
+    setRole('member')
     setReviewOwner('')
     setImportIssue(false)
     session.current=null
@@ -376,16 +382,16 @@ export default function Home() {
     if(isLocal()) location.reload()
   }
 
-  const workspaceView=snapshot?<QuestionAccess.Provider value={snapshot.preview?null:questions}><Workspace key={refreshId} data={snapshot.data} actor={snapshot.actor} preview={snapshot.preview}
+  const workspaceView=snapshot?<Workspace reviewRole={snapshot.preview?'applicant':role} key={refreshId} data={snapshot.data} actor={snapshot.actor} preview={snapshot.preview}
       privatePanel={!snapshot.preview&&reviewOwner&&session.current?.user.id===reviewOwner?
         (props:any)=><SignedMaterials {...props} key={reviewOwner} access={materialsAccess} issue={importIssue}/>:null}
       careerAccess={careerAccess} studyLinks={studyLinks} planHistory={planHistory} owner={session.current?.user.id||"preview"}
       planAccess={process.env.NEXT_PUBLIC_ASCEND_PLANNER==='0'?undefined:planAccess}
-      personal={snapshot.preview?undefined:personal}
+      personal={snapshot.preview||role!=='applicant'?undefined:personal}
       checkForm={snapshot.preview?undefined:checkForm}
       applySelected={snapshot.preview?undefined:applySelected}
-      recoverAttempt={snapshot.preview?undefined:recoverAttempt}
-      applyNow={snapshot.preview?undefined:applyNow} readPosting={snapshot.preview?undefined:readPosting} busy={busy} error={error} save={sync} refresh={()=>sync()} lock={lock}/></QuestionAccess.Provider>:null
+      recoverAttempt={snapshot.preview||role!=='applicant'?undefined:recoverAttempt}
+      applyNow={snapshot.preview||role==='member'?undefined:applyNow} readPosting={snapshot.preview?undefined:readPosting} busy={busy} error={error} save={sync} refresh={()=>sync()} lock={lock}/>:null
   return <>
     <Head>
       <title>Ascend · Applications, answer drafts and day planner</title>

@@ -6,8 +6,8 @@ import {bindReview} from './approved-answers.mjs'
 import {steps,ReviewSteps,useDraftFlow,DraftQuestions,DraftPreview} from './DraftFlow'
 import {currentProof} from './screening.mjs'
 import {answerText,materialsFallback,renewedApproval,requireDraftReview} from './draft-review.mjs'
-import EmployerQuestions from './EmployerQuestions'
-import {reviewEmail} from './private-review.mjs'
+import {mayApprove,requiresApplicant} from './helper-access.mjs'
+
 import {submissionHold,submissionsPaused} from './submission-pause.mjs'
 import ApplicationChat from './ApplicationChat'
 import {SortHeading,SortMenu} from './SortControls'
@@ -70,7 +70,7 @@ const pageSize = 20
 const filters = {q:'', stage:'', source:'', track:'', sort:'Priority'}
 const tabNames = ['Today','Pipeline','Review']
 
-export default function Workspace({personal,recoverAttempt,data,careerAccess,actor,preview,busy,error,save,refresh,lock,readPosting,applyNow,planAccess,studyLinks,planHistory,owner,applySelected,checkForm,privatePanel}:any) {
+export default function Workspace({reviewRole,personal,recoverAttempt,data,careerAccess,actor,preview,busy,error,save,refresh,lock,readPosting,applyNow,planAccess,studyLinks,planHistory,owner,applySelected,checkForm,privatePanel}:any) {
   const tabs = careerAccess ? ['Today',...(planAccess?['Planner','Activity']:[]),'Applications','Network','Insights','Review'] : planAccess ? ['Today','Planner','Activity','Pipeline','Review'] : tabNames
   const [preparing,prepare]=useState(false)
   const lockedUI=busy||preparing
@@ -179,7 +179,7 @@ export default function Workspace({personal,recoverAttempt,data,careerAccess,act
   },[view,filter,jobs,weights,day,privateRole,privatePanel])
   const start = Math.max(0,Math.min(page, Math.ceil(list.length/pageSize)-1))*pageSize
   const filtered = !!(filter.stage || filter.source || filter.track || filter.q)
-  const props = {recoverAttempt,data,actor,busy,error,save,done,close:()=>setModal('')}
+  const props = {reviewRole,recoverAttempt,data,actor,busy,error,save,done,close:()=>setModal('')}
   const title = view === 'Review' ? 'Application review' : view
   const stageOptions = view==='Today' ? ['Saved','Preparing','Approved','Due'] : view === 'Review' ? ['Saved','Preparing',...(privateRole?.status==='Approved'?['Approved']:[])] : [...stages,'Due']
   const shell = useRef<HTMLElement>(null)
@@ -478,7 +478,7 @@ function Posting({url}) {
   return href?<a className={s.link} href={href} target="_blank" rel="noopener noreferrer">Open posting <Icon name="out" size={15}/></a>:null
 }
 
-function Role({personal,recoverAttempt,threads,setThreads,revision,data,actor,busy,error,save,close,done,original,initialTab,profile,setProfile,readPosting,applyNow,checkForm}:any) {
+function Role({reviewRole,personal,recoverAttempt,threads,setThreads,revision,data,actor,busy,error,save,close,done,original,initialTab,profile,setProfile,readPosting,applyNow,checkForm}:any) {
   const [job,edit]=useState<any>(()=>({
     ...blankJob(),...original,...revision,
     ...(revision&&original?.tailoring?{tailoring:{...original.tailoring,edited:true}}:{}),
@@ -504,15 +504,11 @@ function Role({personal,recoverAttempt,threads,setThreads,revision,data,actor,bu
   const canRecordExternal=!submitted&&!lockedRun(original)&&original?.dispatch?.state!=='confirmed'
   const fit=scoreJob(job,data.weights)
   const allowTailor=!submitted && job.status!=='Closed'&&!lockedRun(job)
-  const [questionDirty,markQuestionDirty]=useState(false)
-  const [questionBusy,markQuestionBusy]=useState(false)
-  const questionTab=checkForm&&canSubmit&&!dirty&&last&&!submitted&&!original.dispatch&&!original.attemptIds?.length&&
-    ['lever','greenhouse'].includes(destination(original)?.provider)
   const flow=useDraftFlow({original,job,data,actor,checkForm,profile})
   const prior=previousAttempt(original)
   const note=useEvidence(original,flow,actor,personal)
   const mayRecord=!prior||note.available&&(flow.same||note.renewed&&!revised)&&note.status==='received'&&!note.waiting
-  const tabs=flow.renewing?steps.slice(1):flow.active?[...steps,'Role',...(allowTailor?['Tailor']:[]),'Fit','Versions',...(canRecordExternal?['External submission']:[])]:['Role',...(allowTailor?['Tailor']:[]),'Materials',...(questionTab?['Employer questions']:[]),'Fit',...(versions.length?['Versions']:[]),...(canSubmit?lockedRun(original)||note.renewed?['Apply']:['Apply','Submission']:[]),...(canRecordExternal?['External submission']:[])]
+  const tabs=flow.renewing?steps.slice(1):flow.active?[...steps,'Role',...(allowTailor?['Tailor']:[]),'Fit','Versions',...(canRecordExternal?['External submission']:[])]:['Role',...(allowTailor?['Tailor']:[]),'Materials','Fit',...(versions.length?['Versions']:[]),...(canSubmit?lockedRun(original)||note.renewed?['Apply']:['Apply','Submission']:[]),...(canRecordExternal?['External submission']:[])]
   const [newMatch,match]=useState('')
   const top=useRef<HTMLDivElement>(null)
   useEffect(()=>{
@@ -563,12 +559,11 @@ function Role({personal,recoverAttempt,threads,setThreads,revision,data,actor,bu
   }
   function move(tab) {
     if(note.renewed&&tab==='Submission')tab='External submission'
-    if(questionBusy||section===tab)return
+    if(section===tab)return
     if(flow.active&&tab===steps[2]){
       if((!flow.canPreview&&!flow.incomplete)||section!==steps[1])return
       if(flow.canPreview)flow.confirm()
     }else if(flow.active)flow.invalidate()
-    if(questionDirty&&!window.confirm('Discard unsaved private answers?'))return
     if(tab==='Tailor'&&section!=='Tailor'&&!problem&&paste===null&&job.postingInfo?.kind!=='edited')void retrieve()
     select(tab);report('');copyLabel('');confirmSubmit(false)
   }
@@ -587,11 +582,12 @@ function Role({personal,recoverAttempt,threads,setThreads,revision,data,actor,bu
     edit(current=>({...current,...values,...(!values.tailoring&&current.tailoring&&Object.keys(values).some(k=>['resume','coverLetter','title','company','description'].includes(k))?{tailoring:{...current.tailoring,edited:true}}:{})}))
     setDirty(true);report('');copyLabel('');match('')
   }
-  function cancel() { if(questionBusy)return; if((!dirty&&!paste&&!questionDirty&&!flow.edited) || window.confirm('Discard your unsaved changes?')){stopRead();close()} }
+  function cancel() { if((!dirty&&!paste&&!flow.edited) || window.confirm('Discard your unsaved changes?')){stopRead();close()} }
   const manualMaterials=!flow.held&&!flow.renewing&&flow.active&&flow.same&&!flow.reading&&!flow.canPreview&&
     (section===steps[0]||section===steps[1])&&materialsFallback(flow.check)
   async function commit(action='save'){
     if(pending||busy)return
+    if(['approve','materials'].includes(action)&&!canApprove)return
     if(prior&&(action==='recordExternal'&&!mayRecord||action==='approve'&&(!flow.held||note.reason)))return
     if(flow.renewing&&(action!=='approve'||!flow.same||dirty))return
     if(action==='materials'&&(!manualMaterials||!canApprove||!hasText(job)||flow.edited))return
@@ -638,7 +634,9 @@ function Role({personal,recoverAttempt,threads,setThreads,revision,data,actor,bu
     return <label key={k}>{label}{rows?<textarea {...props} rows={rows}/>:<input {...props} required={['company','title'].includes(k)}/>}</label>
   }
   const statusOptions=submitted ? ['Applied','Interview','Offer','Closed'] : original?.status==='Approved' ? ['Approved','Closed'] : ['Saved','Preparing','Closed']
-  const canApprove=(!prior||flow.held&&!note.reason)&&!submitted && job.status!=='Closed' && (!canSubmit||flow.renewing)
+  const applicantStep=reviewRole==='helper'&&flow.check?.questions?.some(requiresApplicant)
+  const authorized=mayApprove(reviewRole,flow.active&&flow.ready&&flow.rendered&&!dirty&&!applicantStep,prior)
+  const canApprove=authorized&&(!prior||flow.held&&!note.reason)&&!submitted && job.status!=='Closed' && (!canSubmit||flow.renewing)
   const posting=allowTailor&&(job.url||job.description||section==='Tailor')&&(partial||kind==='full'||section==='Tailor'||pending)&&
     <section className={s.posting} aria-label="Job posting">
       <div className={s.inline}>
@@ -672,7 +670,7 @@ function Role({personal,recoverAttempt,threads,setThreads,revision,data,actor,bu
        flow.held&&!flow.ready?<button className={s.btn} disabled={busy||pending||!flow.same} onClick={()=>commit()}>Save draft</button>:
        <>{!flow.renewing&&<button className={s.btn} disabled={busy||!flow.ready} onClick={()=>commit()}>Save draft</button>}
        <button className={s.primary} disabled={busy||!flow.rendered||!canApprove} onClick={()=>commit('approve')}>Approve only</button></>}
-    </>:section==='Employer questions'?<button className={s.btn} disabled={questionBusy} onClick={cancel}>Close questions</button>:section==='External submission'?<button className={s.primary} disabled={busy||pending||!mayRecord||!confirmed||!date||!externalAppliedBy.trim()} onClick={()=>commit('recordExternal')}>Record external application</button>:section==='Apply'?<><button className={s.btn} disabled={busy} onClick={()=>move('Role')}>Role details</button>{questionTab&&<button className={s.primary} disabled={busy} onClick={()=>move('Employer questions')}>Review questions privately</button>}</>:section==='Tailor' ? <>{staged&&<button className={s.btn} disabled={busy||pending} onClick={()=>commit()}>Save role</button>}<button className={s.btn} disabled={busy||pending} onClick={()=>move('Materials')}>Back to materials</button></> : section==='Submission' ?
+    </>:section==='External submission'?<button className={s.primary} disabled={busy||pending||!mayRecord||!confirmed||!date||!externalAppliedBy.trim()} onClick={()=>commit('recordExternal')}>Record external application</button>:section==='Apply'?<><button className={s.btn} disabled={busy} onClick={()=>move('Role')}>Role details</button></>:section==='Tailor' ? <>{staged&&<button className={s.btn} disabled={busy||pending} onClick={()=>commit()}>Save role</button>}<button className={s.btn} disabled={busy||pending} onClick={()=>move('Materials')}>Back to materials</button></> : section==='Submission' ?
       <button className={s.primary} disabled={busy||pending||!confirmed||!date||lockedRun(original)} onClick={()=>commit('submit')}>Mark as Applied</button> :
       <>
         <button className={section==='Materials'&&canApprove||canSubmit?s.btn:s.primary} disabled={busy||pending} onClick={()=>commit()}>{newMatch?'Save anyway':'Save'}</button>
@@ -681,8 +679,8 @@ function Role({personal,recoverAttempt,threads,setThreads,revision,data,actor,bu
       </>}
   </>
   return <Dialog wide title={original ? original.title:'Add role'} subtitle={original?original.company+' · '+original.status:'New opportunity'}
-    busy={busy||questionBusy} error={issue||newMatch||error} close={cancel} footer={footer}
-    tabs={<ReviewSteps {...{tabs,section,move}} disabled={pending||busy||questionBusy} ready={section===steps[2]||section===steps[1]&&(flow.canPreview||flow.incomplete)}/>}>
+    busy={busy} error={issue||newMatch||error} close={cancel} footer={footer}
+    tabs={<ReviewSteps {...{tabs,section,move}} disabled={pending||busy} ready={section===steps[2]||section===steps[1]&&(flow.canPreview||flow.incomplete)}/>}>
     <div ref={top}/>
     {(flow.held||note.renewed)&&<div className={s.caution} role="status">
       <strong>Review only · Previous attempt on file</strong>
@@ -696,6 +694,10 @@ function Role({personal,recoverAttempt,threads,setThreads,revision,data,actor,bu
       {flow.edited&&<p>Save your answer edits and reopen the draft first.</p>}
       <button className={s.btn} disabled={busy||pending||!hasText(job)||flow.edited} onClick={()=>commit('materials')}>Approve materials only</button>
     </div>}
+    {flow.active&&reviewRole==='helper'&&<p className={s.notice}>Shared review · You are reviewing for the applicant. Check the applicant’s contact and answers. Your approval is recorded under {actor}. Only the applicant can complete personal declarations or resolve a prior attempt.</p>}
+    {flow.active&&applicantStep&&<p className={s.caution}>The applicant needs to review and complete this personal step.</p>}
+    {flow.active&&reviewRole==='helper'&&dirty&&<p className={s.notice}>Save your changes and reopen the draft before approving.</p>}
+    {flow.active&&reviewRole==='member'&&<p className={s.notice}>The applicant or designated helper must approve this review.</p>}
     {flow.renewing&&section===steps[1]&&<p className={s.notice}>Your previous approval covers the materials. Review the answers to save a new version. Nothing is sent.</p>}
     {!flow.renewing&&flow.edited&&section!==steps[2]&&<p className={s.notice}>Saving this draft includes your edited answers in the shared workspace.</p>}
     {job.priorFlag && <p className={s.caution}><b>Check first</b> · {job.priorFlag}</p>}
@@ -756,7 +758,7 @@ function Role({personal,recoverAttempt,threads,setThreads,revision,data,actor,bu
         <textarea aria-label={label} rows={k==='resume'?8:5} value={job[k]||''} readOnly={submitted} onChange={e=>patch({[k]:e.target.value})}/>
         {allowTailor&&<ReviewAI {...{readPosting,job,profile,label}} field={k} value={job[k]||''} disabled={busy||pending} onUse={text=>patch({[k]:text})}/>}
       </div>)}
-      {!submitted&&original&&!hasAttempt(original)&&applyNow&&!dirty&&!pending&&<SingleDelivery {...{data,profile,applyNow,done,busy}} job={original}/>}
+      {reviewRole==='applicant'&&!submitted&&original&&!hasAttempt(original)&&applyNow&&!dirty&&!pending&&<SingleDelivery {...{data,profile,applyNow,done,busy}} job={original}/>}
       {!submitted&&!hasAttempt(original)&&applyNow&&!submissionsPaused(data)&&dirty&&destination(job)&&<p className={s.notice}>Save changes, then reopen the saved version to approve and apply.</p>}
     </>}
     {section==='Fit' && <>
@@ -800,8 +802,7 @@ function Role({personal,recoverAttempt,threads,setThreads,revision,data,actor,bu
       <p>Paste the exact questions and answers so both members can see them in Submitted archive. Leave unknowns blank and omit sensitive identifiers.</p>
       <label className={s.confirm}><input type="checkbox" checked={confirmed} onChange={e=>confirmSubmit(e.target.checked)}/>I confirm the application was already submitted outside Ascend on this date.</label>
     </>}
-    {!flow.active&&section==='Employer questions'&&questionTab&&<EmployerQuestions job={original} email={reviewEmail(data,original)} disabled={busy} onDirty={markQuestionDirty} onBusy={markQuestionBusy}/>}
-    {section==='Apply'&&canSubmit&&<ApplyPanel beginReview={value=>{if(!dirty&&!busy&&flow.beginReview(value))move(steps[1])}} {...{recoverAttempt,readPosting,job,profile,data,busy,dirty,applyNow,checkForm,move,done,save,actor}}/>}
+    {section==='Apply'&&canSubmit&&<ApplyPanel reviewRole={reviewRole} beginReview={value=>{if(!dirty&&!busy&&flow.beginReview(value))move(steps[1])}} {...{recoverAttempt,readPosting,job,profile,data,busy,dirty,applyNow,checkForm,move,done,save,actor}}/>}
     {section==='Submission' && canSubmit && !lockedRun(original) && <>
       <h3>{job.company} · {job.title}</h3>
       <p>Version {last?.number} approved by {last?.approvedBy}. Complete your application on the employer’s site, then record it here.</p>
