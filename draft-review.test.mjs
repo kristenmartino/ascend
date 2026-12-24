@@ -293,6 +293,9 @@ test('reopen a fresh zero-question packet without manufacturing a confirmation',
   const next=fictional(JSON.parse(JSON.stringify(bindReview(saveJob(data,review.draft,actor,'approve'),original.id,review))))
   const job=next.jobs[0]
   const reopen=changes=>reviewRow(next,job,'alex@example.invalid',prepareSaved(job,{...form,confirmed:false,...changes}))
+  const manual=reopen({literalMultipart:false,twoStepReady:false})
+  assert.equal(canOpenPacket(manual),true)
+  assert.equal(manual.check.confirmed,false)
   const row=reopen({})
   assert.ok(row.input,row.issue)
   assert.equal(row.check.confirmed,false)
