@@ -1,4 +1,4 @@
-import {onHold} from './attempt-hold.mjs'
+import {onHold,retainedManual} from './attempt-hold.mjs'
 import { rank } from './ranking.mjs'
 
 export const stages = ['Saved', 'Preparing', 'Approved', 'Applied', 'Interview', 'Offer', 'Closed']
@@ -190,7 +190,7 @@ export function saveJob(data,draft,actor,action='save',reportedResponses='',exte
     job.appliedOn=''
     delete job.submittedAt
     delete job.submittedBy
-    if(changed&&job.dispatch){
+    if(changed&&job.dispatch&&!retainedManual(old)){
       if(['manual','undelivered','paused'].includes(job.dispatch.state)){
         const i=job.versions.findIndex(v=>v.number===job.dispatch.version)
         if(i<0||!job.dispatch.id||(job.versions[i].dispatch&&job.versions[i].dispatch.id!==job.dispatch.id))

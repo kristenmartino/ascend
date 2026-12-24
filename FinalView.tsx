@@ -31,7 +31,8 @@ export default function FinalView({row,paused}:any){
 }
 
 export function Packet({row,paused,onRendered}:any){
-  const {docs,input,check}=row
+  const {docs,check}=row
+  const input=row.preview??row.input
   const [files,setFiles]=useState<any[]>([])
   const [failed,fail]=useState(false)
   useEffect(()=>{
@@ -62,7 +63,7 @@ export function Packet({row,paused,onRendered}:any){
       <div><h3>{docs.title}</h3><p>{docs.company} · {docs.reqId&&<>Requisition {docs.reqId} · </>}Version {input.version}</p></div>
       <span className={q.pill}>{paused?'Submission paused':'Read only'}</span>
     </header>
-    {(manualFinish(row.target,check)||twoStepReview(check))&&<p className={q.warn}>{reviewNotice(check)}</p>}
+    {!row.preview&&(manualFinish(row.target,check)||twoStepReview(check))&&<p className={q.warn}>{reviewNotice(check)}</p>}
     <dl className={q.facts}>
       <div><dt>Destination</dt><dd>{input.destination}</dd></div>
       <div><dt>Contact</dt><dd>{docs.first} {docs.last}<br/>{docs.email} · {docs.phone}</dd></div>

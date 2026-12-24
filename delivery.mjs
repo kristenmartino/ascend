@@ -1,6 +1,6 @@
-import {onHold as lockedRun} from './attempt-hold.mjs'
+import {onHold as lockedRun,hasAttempt} from './attempt-hold.mjs'
 import {assertReviewedForm} from './approved-answers.mjs'
-import {currentProof,needsScreen,recoverable} from './screening.mjs'
+import {currentProof,needsScreen} from './screening.mjs'
 import {assistedTarget,formMessages} from './assist.mjs'
 import {publicPosting,descriptionKind} from './posting.mjs'
 import {today,isSubmitted,matchJob,saveJob} from './workflow.mjs'
@@ -48,7 +48,7 @@ export {lockedRun}
 // A combined approval is persisted only with its successful reservation.
 export function reviewDelivery(data,job,email,version,actor='preview',check=null){
   if(!job||!['Saved','Preparing','Approved'].includes(job.status)||isSubmitted(job)||
-     lockedRun(job)||job.dispatch?.state==='confirmed'||job.dispatch?.state==='manual'&&!(needsScreen(destination(job))&&recoverable(job)&&currentProof(check?.proof)))throw Error('Check the existing application first.')
+     hasAttempt(job))throw Error('Check the existing application first.')
   const last=job.versions?.at(-1)
   if(!last||!Number.isInteger(version)||version<1||version!==last.number||last.submittedAt||
     ['company','title','reqId','url','resume','coverLetter','answers'].some(k=>(job[k]??'')!==(last[k]??'')))
@@ -56,19 +56,24 @@ export function reviewDelivery(data,job,email,version,actor='preview',check=null
   assertReviewedForm(job,check?.proof)
   const target=destination(job)||assistedTarget(job,check)
   if(!target)throw Error('Finish this role on the employer site.')
+  const next=job.status==='Approved'?data:saveJob(data,job,actor,'approve')
+  const approved=next.jobs.find(j=>j.id===job.id)
+  const docs=reviewDocuments(data,approved,email,target)
+  if(docs.version!==version)throw Error('Review and approve the new version separately.')
+  return {data:next,docs}
+}
+// Document validation is also used for a preview that has no delivery input.
+export function reviewDocuments(data,job,email,target){
   if(descriptionKind(job)!=='full')throw Error('Verify the full posting in Role before using automatic delivery.')
   if(job.postingInfo?.validThrough&&Date.parse(job.postingInfo.validThrough)<Date.now())throw Error('Check the posting deadline.')
   if(matchJob(job,data.jobs).kind!=='new')throw Error('Possible duplicate. Check the application history first.')
   if(/\[\s*(?:insert|name|company|placeholder|your|fill in)|\b(?:TODO|TBD|REPLACE_ME)\b/i.test([job.resume,job.coverLetter].join(' ')))throw Error('Resolve draft placeholders in Materials.')
-  const next=job.status==='Approved'?data:saveJob(data,job,actor,'approve')
-  const approved=next.jobs.find(j=>j.id===job.id)
-  const docs=packet(approved,email)
+  const docs=packet(job,email)
   checkDocument(docs.resume,'résumé')
   if(target.letter&&!docs.coverLetter)throw Error('This form needs a cover letter. Add one in Materials first.')
   if((target.provider==='greenhouse'||target.letter)&&docs.coverLetter)
     checkDocument(docs.resume.trim().split(/\r?\n/).slice(0,3).join('\n')+'\n\n'+docs.coverLetter,'cover letter')
-  if(docs.version!==version)throw Error('Review and approve the new version separately.')
-  return {data:next,docs}
+  return docs
 }
 // A comparison of what the owner reviewed against the current server packet.
 // This is not a credential. Identity, permission, revision and replay protection
@@ -114,13 +119,12 @@ export async function reviewCommitment(job,docs,screen,url){
 
 export function reserve(data,input,actor){
   let job=data.jobs.find(j=>j.id===input.id)
-  if(!actor||!job||lockedRun(job)||input.intent!=='apply-now')throw Error('Check the existing application before trying again.')
+  if(!actor||!job||hasAttempt(job)||input.intent!=='apply-now')throw Error('Check the existing application before trying again.')
   assertReviewedForm(job,input.screen)
   const direct=destination(job)
   const target=direct||assistedTarget(job,input.assist)
   if(needsScreen(direct)){
     if(!currentProof(input.screen))throw Error('Open the latest Ascend and check the employer questions before applying.')
-    if(job.dispatch?.state==='manual'&&(!recoverable(job)||input.approval!=='approve-and-apply'))throw Error('Review the earlier attempt before continuing.')
     target.screen=input.screen
   }else if(input.screen)throw Error('Unexpected answers for this form.')
   if(input.assist&&direct||target?.assist&&input.approval!=='approve-and-apply')throw Error('Check the form before approving this version.')
