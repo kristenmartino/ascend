@@ -23,7 +23,7 @@ try{
  await p.setViewport({width:1220,height:900})
  p.setDefaultTimeout(6000)
  const quotes=[],sends=[],errors=[]
- let seen=2
+ let seen=2,deviceOnly=false
  await p.setRequestInterception(true)
  p.on('pageerror',e=>errors.push(e.message))
  p.on('request',async req=>{
@@ -45,8 +45,8 @@ try{
    const b=JSON.parse(req.postData())
    const spending={spent:sends.length?'300000000':'299999999',seen,unverified:'1000000'}
    if(b.action==='status'){
-    assert.equal(b.automatic,applicant?true:undefined)
-    return json({spending,automatic:applicant})
+    assert.equal(b.automatic,applicant&&!deviceOnly?true:undefined)
+    return json({spending,automatic:applicant&&!deviceOnly})
    }
    if(b.action==='ack'){
     assert.equal(b.step,3)
@@ -92,7 +92,11 @@ try{
  await p.type('input[name=password]','fixture')
  await click('Sign in')
  await click('Daily applications')
- if(!applicant)await click('Enable hosted drafting')
+ if(!applicant){
+  await p.waitForFunction(()=>document.querySelector('[aria-label="Drafting provider"]')?.innerText.includes('Next alert at $30'))
+  assert.ok(await p.$('[aria-label="Drafting provider"] button[aria-pressed=false]'))
+  await click('Enable hosted drafting')
+ }
  await p.waitForSelector('[aria-label="Drafting provider"] button[aria-pressed=true]')
  await click('Edit Draft','article')
  await click('Tailor','dialog')
@@ -125,13 +129,23 @@ try{
   await p.waitForSelector('[aria-label="Drafting provider"] button[aria-pressed=true]')
   const bar='[aria-label="Drafting provider"]'
   assert.match(await p.$eval(bar,e=>e.innerText),/spending reached \$30/)
+  await click('Use on-device AI')
+  await p.waitForSelector(bar+' button[aria-pressed=false]')
+  deviceOnly=true
+  await p.goto('about:blank')
+  await p.goto(origin,{waitUntil:'networkidle0'})
+  await p.type('input[name=email]',email)
+  await p.type('input[name=password]','fixture')
+  await click('Sign in')
+  await p.waitForSelector(bar+' [role=alert]',{visible:true})
+  assert.ok(await p.$(bar+' button[aria-pressed=false]'))
+  assert.match(await p.$eval(bar,e=>e.innerText),/spending reached \$30/)
   await click('Dismiss $30 alert',bar)
   await p.waitForSelector(bar+' [role=alert]',{hidden:true})
-  await click('Use on-device AI')
-  await p.waitForSelector('[aria-label="Drafting provider"] button[aria-pressed=false]')
+  assert.equal(quotes.length,3)
   assert.equal(sends.length,3)
   assert.equal(seen,3)
-  console.log('Applicant started a package with three automatic calls. No approval or retry. Alert visible in editor and on next login. Dismissal and local switch incurred no calls.')
+  console.log('Applicant started a package with three automatic calls. No approval or retry. Alert visible in editor, on next login and after signing in with hosted AI off. Dismissal and local switch incurred no calls.')
  }else{
   await p.waitForSelector(modal)
   assert.match(await p.$eval(modal,e=>e.innerText),/Next alert at \$30/)

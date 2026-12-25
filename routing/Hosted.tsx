@@ -54,7 +54,8 @@ export default function Hosted({children,session,actor,autoEnable}:Props){
   useEffect(()=>{
     let enable=autoEnable
     try{if(sessionStorage.getItem(preference))enable=false}catch{}
-    if(enable)void start()
+    // Read pending alerts on every sign-in, even with the device-only preference.
+    void loadStatus(enable)
     return ()=>controller.current?.abort()
   },[actor,autoEnable])
   function record(row:any){
@@ -158,21 +159,22 @@ export default function Hosted({children,session,actor,autoEnable}:Props){
       else sessionStorage.removeItem(preference)
     }catch{}
     if(models){controller.current?.abort();set(null);notify('Hosted AI off.');return}
-    void start()
+    void loadStatus(true)
   }
-  async function start(){
+  async function loadStatus(enable:boolean){
     controller.current?.abort()
     const c=new AbortController()
     controller.current=c
-    wait(true)
+    wait(enable)
     try{
-      const result=await request({action:'status',...mode},c.signal)
+      const result=await request(enable?{action:'status',...mode}:{action:'status'},c.signal)
       c.signal.throwIfAborted()
-      if(autoEnable&&result.automatic!==true)throw Error()
       record(result.spending)
+      if(!enable)return
+      if(autoEnable&&result.automatic!==true)throw Error()
       set(connector(send,c.signal))
       notify(autoEnable?'Hosted AI is automatic. Drafting can incur charges.':'Hosted AI on. Review each request before sending.')
-    }catch{if(!c.signal.aborted)notify('Hosted drafting unavailable. Check access and pending charges.')}
+    }catch{if(enable&&!c.signal.aborted)notify('Hosted drafting unavailable. Check access and pending charges.')}
     finally{if(!c.signal.aborted)wait(false)}
   }
   async function acknowledge(step:number){
