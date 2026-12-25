@@ -111,16 +111,25 @@ export function twoStepDocuments(target,docs){
   if(target.screen?.letter!==false)return null
   return {...docs,coverLetter:''}
 }
-export function twoStepShape(pair=null){
+export function twoStepShape(pair=null,probe=false){
   const form=document.querySelector('form#application-form')
-  return !!form&&form.method==='get'&&form.action===location.href&&!form.target&&
+  const exact=!!form&&form.method==='get'&&form.action===location.href&&!form.target&&
     !form.querySelector('input[type=hidden],input[type=radio],button[formaction],input:checked')&&
     form.querySelectorAll('input[type=checkbox]').length===(pair?.ranges??0)&&
-    form.querySelectorAll('[role=combobox]').length===(pair?.combos??4)&&
     form.querySelectorAll('input[type=file]').length===(pair?2:1)&&
     !!form.querySelector('input#resume[type=file]:enabled')&&
     (!pair||!!form.querySelector('input#cover_letter[type=file]:enabled'))&&
     form.querySelectorAll('button[type=submit]').length===1
+  if(!exact)return false
+  const boxes=[...form.querySelectorAll('[role=combobox]')]
+  if(pair)return boxes.length===pair.combos
+  // The blank single-file form renders three controls first. Only the
+  // phone widget's own search control may still be mounting.
+  const [country,city,authorization]=[boxes[0],boxes.at(-2),boxes.at(-1)]
+  if(boxes.length<3||country.id!=='country'||city.id!=='candidate-location'||
+     authorization.id!=='question_9206145005'||!form.querySelector('input#phone:enabled'))return false
+  if(boxes.length===3)return probe?'phone_pending':false
+  return boxes.length===4&&boxes[1].type==='search'&&/^iti-\d+__search-input$/.test(boxes[1].id)
 }
 export async function attachTwoStep(page,target,guard){
   const url=target.url,post=url.replace('https://job-boards.greenhouse.io',board)
@@ -184,7 +193,10 @@ export async function attachTwoStep(page,target,guard){
         return await req.abort()
       }
       if(req.method()==='OPTIONS'&&![storage+'/',post].includes(u.href))return await req.abort()
-      if(!active()||nav||req.redirectChain().length||![storage+'/',post].includes(u.href))bail()
+      if(!active()||nav||req.redirectChain().length||![storage+'/',post].includes(u.href)){
+        if(!g.locked)g.unexpectedWrite=true
+        bail()
+      }
       if(req.method()==='OPTIONS'&&req.headers().origin===new URL(url).origin&&req.headers()['access-control-request-method']==='POST'&&
          (u.href===post?g.clicked&&!g.post:g.ready&&!g.ready.req))return await req.continue()
       if(req.method()!=='POST'||!fetching||!req.hasPostData())bail()
@@ -221,10 +233,14 @@ export async function attachTwoStep(page,target,guard){
       await req.abort().catch(()=>{})
     }
   })
+  page.on('requestfailed',req=>{if(req===g.setup)g.setupFailed=true})
   page.on('response',async res=>{
     try{
       const req=res.request()
-      if(req===g.setup)g.config=await setupFor(res,!!pair)
+      if(req===g.setup){
+        g.config=await setupFor(res,!!pair).catch(()=>null)
+        if(!g.config)g.bad=true
+      }
       if(req===g.lookup)g.city=selectedCity(await json(res,262144),place,!!query)
       const file=g.files.find(f=>f.req===req)
       if(file&&file.sent){
@@ -294,13 +310,48 @@ export function stopStage(g){
   if(!g.accepted||!g.responseOK)return 'application_response'
   return 'confirmation'
 }
+// Fixed labels only. Do not include browser text, network data or user fields.
+function verificationStop(stage,reason='unverified'){
+  console.warn('Greenhouse delivery stopped',stage)
+  return {reason}
+}
+
+// Poll the same blank document only. No reload, field entry, upload or
+// dispatch while waiting. One shared deadline covers hydration and setup.
+export async function verifyBlank(page,g,meta,inspectForm){
+  const {screen,...view}=meta,paired=!!g.pair
+  view.screened=true
+  const end=performance.now()+(paired?2200:4500)
+  const invalid=()=>{
+    if(g.unexpectedWrite)return 'unexpected_write'
+    if(g.setupFailed)return 'setup_network'
+    if(g.config===null)return 'setup_invalid'
+    if(g.bad||g.locked)return 'request_blocked'
+    if(page.url()!==g.url||meta.url!==g.url)return 'destination_changed'
+    if(!!meta.withLetter!==paired)return 'document_selection'
+    if(!currentProof(screen))return 'proof_expired'
+  }
+  for(;;){
+    const issue=invalid()
+    if(issue)return verificationStop(issue)
+    const shape=await page.evaluate(twoStepShape,g.pair,true)
+    if(shape!==true&&(paired||shape!=='phone_pending'))return verificationStop('form_structure')
+    const check=await page.evaluate(inspectForm,view)
+    if(check.reason||check.letter!==paired)return verificationStop('form_inspection',check.reason||'changed')
+    const changed=invalid()
+    if(changed)return verificationStop(changed)
+    if(performance.now()>=end)
+      return verificationStop(shape!==true?'phone_loading':g.setup?'setup_timeout':'setup_missing')
+    if(shape===true&&g.config)return null
+    await wait(100)
+  }
+}
+
 export async function driveTwoStep(page,g,meta,docs,guard,inspectForm){
   const {screen,...view}=meta,paired=!!g.pair
   view.screened=true
-  if(g.locked||g.bad||page.url()!==g.url||meta.url!==g.url||!!meta.withLetter!==paired||!currentProof(screen)||
-     !await page.evaluate(twoStepShape,g.pair)||!await until(g,()=>g.config,2200))return {reason:'unverified'}
-  const check=await page.evaluate(inspectForm,view)
-  if(check.reason||check.letter!==paired)return {reason:check.reason||'changed'}
+  const stop=await verifyBlank(page,g,meta,inspectForm)
+  if(stop)return stop
   const report=await screenPage(page,view)
   if(!menuLayout(view,{...report,literalMultipart:false,letter:paired})||report.digest!==screen.digest)return {reason:'changed'}
   const {first,last,email,phone}=docs,contact={first,last,email,phone}
@@ -324,7 +375,9 @@ export async function driveTwoStep(page,g,meta,docs,guard,inspectForm){
   let dispatched=false,confirmed=false
   try{
     await guard()
-    if(g.bad||page.url()!==g.url||await guard.final()===false)return held
+    if(g.bad||page.url()!==g.url||!currentProof(screen)||!await page.evaluate(twoStepShape,g.pair)||
+      g.bad||page.url()!==g.url)return verificationStop('pre_dispatch_change')
+    if(await guard.final()===false)return held
     dispatched=true
     const outcome=await observeReceipt(guard.budget,async active=>{
       g.active=active

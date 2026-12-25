@@ -211,6 +211,24 @@ export async function drive(page,meta,docs,beforeSubmit,guard=async()=>{}){
   }))
 }
 
+// Wait only on the blank single-file review, before isolating the tab for
+// dropdown checks. Late setup can never promote a timed-out review.
+export async function reviewReady(page,meta,configured){
+  const end=performance.now()+4500
+  while(page.url()===meta.url){
+    const shape=await page.evaluate(twoStepShape,null,true)
+    if(shape!==true&&shape!=='phone_pending')return {ready:false}
+    const check=await page.evaluate(inspectForm,meta)
+    if(check.reason)return {reason:check.reason}
+    if(check.letter!==false||page.url()!==meta.url||performance.now()>=end)return {ready:false}
+    const setup=configured()
+    if(setup===false)return {ready:false}
+    if(shape===true&&setup===true)return {ready:true}
+    await wait(100)
+  }
+  return {reason:'changed'}
+}
+
 export async function inspectDirect(target,job,privateReview=false){
   return runDirect(target,job,null,null,privateReview===true)
 }
@@ -258,15 +276,21 @@ async function runDirect(target,job,docs,guard,privateReview=false,twoStep=false
           : staticHosts.includes(u.hostname)&&['script','stylesheet','font'].includes(req.resourceType()))
         : ok&&['GET','HEAD','OPTIONS'].includes(req.method())
     }
-    let sealed=false,gate,setupRequest,configured=false
+    let sealed=false,gate,setupRequest,configured
     const pair=pairFor(target.url)
     const matching=target.provider==='greenhouse'&&(!!pair||boardMatches(target.url))
     if(docs&&twoStep)gate=await attachTwoStep(page,target,guard)
     else if(docs)await restrictDelivery(page,target.url,read)
     else{
       await page.setRequestInterception(true)
+      if(matching)page.on('requestfailed',req=>{
+        if(req===setupRequest)configured=false
+      })
       if(matching)page.on('response',async res=>{
-        if(res.request()===setupRequest)configured=!!await setupFor(res,!!pair).catch(()=>null)
+        if(res.request()===setupRequest){
+          const setup=await setupFor(res,!!pair).catch(()=>null)
+          if(configured===undefined)configured=!!setup
+        }
       })
       page.on('request',req=>{
         if(sealed){
@@ -309,6 +333,12 @@ async function runDirect(target,job,docs,guard,privateReview=false,twoStep=false
         if(view!==null)return privateReview&&view?.preview?view:{reason:view?.reason||'questions'}
       }
       if(checked.reason&&!mismatch)return {reason:checked.reason}
+      let ready=true
+      if(matching&&!pair&&!privateReview&&!mismatch){
+        const result=await reviewReady(page,meta,()=>configured)
+        if(result.reason)return {reason:result.reason}
+        ready=result.ready
+      }
       const report=await screenPage(page,meta)
       if(target.provider==='lever'){
         if(await leverPreview(page,meta)!==null)return {reason:'questions'}
@@ -321,7 +351,7 @@ async function runDirect(target,job,docs,guard,privateReview=false,twoStep=false
       const literal=await page.evaluate(inspectForm,{...meta,delivering:true})
       const result={...report,letter:!!checked.letter,literalMultipart:!literal.reason}
       if(!privateReview&&await verifyMenusOffline(page,target,result,()=>{sealed=true}))result.menusCheckedOffline=true
-      if(result.menusCheckedOffline&&configured&&await page.evaluate(twoStepShape,pair)){
+      if(ready&&result.menusCheckedOffline&&configured&&page.url()===target.url&&await page.evaluate(twoStepShape,pair)){
         result.twoStepReady=true
         if(pair)result.twoFilesReady=true
       }

@@ -249,7 +249,9 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
     original.postingInfo?.validThrough&&!(Date.parse(original.postingInfo.validThrough)>Date.now()))return hold
   const once=input.scope==='rechecked'
   const previous=store.boundaryRun
-  if(previous&&(!store.beforeApplication||input.scope!=='single'||input.revision!==66||
+  const verified=!!previous&&input.revision===68
+  if(previous&&(!store.beforeApplication||input.scope!=='single'||(!verified&&input.revision!==66)||
+    original.attemptIds?.length!==(verified?2:1)||
     !boundaryReview(original,actor)||original.dispatch.id!==previous||store.shared))return hold
   const {shared}=store
   if(shared&&(once||actor!==shared.initiator||!shared.accepts(original)))return hold
@@ -275,7 +277,7 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
         if(!runId)reviewedPacket(current.data,job,actor)
         else{
           if(job.dispatch?.id!==runId||job.dispatch.state!=='running'||job.dispatch.url!==input.destination||
-            !isDeepStrictEqual(job.attemptIds,[previous,runId])||!isDeepStrictEqual(job.versions,original.versions))return false
+            !isDeepStrictEqual(job.attemptIds,[...original.attemptIds,runId])||!isDeepStrictEqual(job.versions,original.versions))return false
           requirePriorChecks(current.data,job,actor,input.version)
         }
       }else if(!once)requireClear(current.data,job,{destination:input.destination,runId})
@@ -295,7 +297,7 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
     const data=previous?reviewedPacket(row.data,original,actor).view:once?{...row.data,jobs:row.data.jobs.map(j=>j===original?packetView(j,actor):j)}:row.data
     reserved=reserve(data,input,shared?.applicant??actor)
     if(shared)reserved.run.initiatedBy=actor
-    if(previous)reserved.data.jobs.find(j=>j.id===original.id).attemptIds.unshift(previous)
+    if(previous)reserved.data.jobs.find(j=>j.id===original.id).attemptIds.unshift(...original.attemptIds)
     if(once){
       const job=reserved.data.jobs.find(j=>j.id===original.id)
       job.versions=[{...job.versions[0],dispatch:original.dispatch},...job.versions.slice(1)]
@@ -310,10 +312,12 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
   if(input.retryRunId||input.decisionId||!budget.canSend())return hold
   const head=await store.log.head(run.url)
   if(previous){
-    if(head?.kind!=='result'||head.seq!==2||head.run_id!==previous||
-      head.payload?.outcome?.reason!=='uncertain'||head.payload.at!==original.dispatch.finishedAt)return hold
+    if(head?.kind!=='result'||head.seq!==(verified?5:2)||head.run_id!==previous||
+      head.payload?.outcome?.reason!==(verified?'unverified':'uncertain')||head.payload.at!==original.dispatch.finishedAt||
+      (verified&&head.payload.dispatchMs!=null))return hold
     snapshot.retryOf=previous
-    snapshot.decisionId=crypto.randomUUID()
+    if(verified)snapshot.previousResult=head.event_id
+    else snapshot.decisionId=crypto.randomUUID()
   }else if((!once&&original.dispatch)||original.attemptIds?.length||head)return hold
   let labels,twoStep
   {
@@ -324,7 +328,7 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
     if(store.beforeApplication&&(!twoStep||input.screen.letter||once||shared))return hold
     if(!budget.canSend())return hold
   }
-  const entry={destination:run.url,seq:previous?4:1,event_id:crypto.randomUUID(),run_id:run.id,kind:'start',payload:snapshot}
+  const entry={destination:run.url,seq:verified?6:previous?4:1,event_id:crypto.randomUUID(),run_id:run.id,kind:'start',payload:snapshot}
   const start=await store.reserveStart(row.revision,reserved.data,entry,pin,once)
     .catch(()=>{throw Error('Receipt storage unavailable')})
   if(!start||start.run_id!==run.id||start.kind!=='start'||start.event_id!==entry.event_id||start.seq!==entry.seq)return hold

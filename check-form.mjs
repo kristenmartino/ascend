@@ -20,10 +20,11 @@ export async function inspectJob(store,input,visit=visitForm,directVisit=inspect
   if(!job||row.revision!==input.revision||job.versions?.at(-1)?.number!==input.version)return {status:409,reason:'stale'}
   const path=browserPath(job)
   const target=destination(job)
-  const reviewing=lockedRun(job)&&row.revision===66&&row.data.automatedSubmissionsPaused===true&&
+  const reviewing=((row.revision===66&&lockedRun(job))||
+    (row.revision===68&&job.dispatch?.state==='manual'))&&row.data.automatedSubmissionsPaused===true&&
     directVisit!==privateInspection&&boardMatches(target?.url)&&typeof store.account==='function'&&
     boundaryReview(job,await store.account())
-  if(isSubmitted(job)||job.dispatch?.state==='confirmed'||(lockedRun(job)&&!reviewing)||job.dispatch?.state==='manual'&&!recoverable(job)||
+  if(isSubmitted(job)||job.dispatch?.state==='confirmed'||(lockedRun(job)&&!reviewing)||job.dispatch?.state==='manual'&&!reviewing&&!recoverable(job)||
     !['Saved','Preparing','Approved'].includes(job.status))return {status:422,reason:'unverified'}
   const {company,title,reqId}=job
   if(needsScreen(target)){

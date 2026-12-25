@@ -1,6 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {accepted,citySearch,stopStage,selectedCity,isSetup,setupFor,attachTwoStep,twoStepDocuments} from './greenhouse-two-step.mjs'
+import {runInNewContext} from 'node:vm'
+import {twoStepShape,verifyBlank,accepted,citySearch,stopStage,selectedCity,isSetup,setupFor,attachTwoStep,twoStepDocuments} from './greenhouse-two-step.mjs'
 
 test('two-step uses the reviewed résumé without changing the stored cover letter',()=>{
  const docs=Object.freeze({resume:'Reviewed résumé',coverLetter:'Saved letter',version:2})
@@ -114,4 +115,125 @@ test('stop diagnostics contain only fixed progress labels and distinguish upload
  step({packetChecked:true},'application_authorization')
  step({postSent:true},'application_response')
  step({accepted:true,responseOK:true},'confirmation')
+})
+
+test('only a missing phone search can be a transient single-file layout',()=>{
+  const href='https://example.invalid/job'
+  const country={id:'country'},city={id:'candidate-location'},auth={id:'question_9206145005'}
+  const phone={id:'iti-0__search-input',type:'search'}
+  function layout(boxes,probe=true,extra=false){
+    const form={method:'get',action:href,target:'',
+      querySelector:selector=>selector.startsWith('input[type=hidden]')?extra:true,
+      querySelectorAll:selector=>selector.includes('checkbox')?[]:selector.includes('combobox')?boxes:[{}]}
+    return runInNewContext('('+twoStepShape.toString()+')(null,probe)',{
+      location:{href},probe,document:{querySelector:()=>form}})
+  }
+  assert.equal(layout([country,city,auth],false),false)
+  assert.equal(layout([country,city,auth]),'phone_pending')
+  assert.equal(layout([country,phone,city,auth]),true)
+  assert.equal(layout([country,city,auth],true,true),false)
+  for(const boxes of [[country,phone,auth],[country,city,{}],[country,{},city,auth],
+    [country,{...phone,type:'text'},city,auth],[country,phone,city,auth,{}],[]])
+    assert.equal(layout(boxes),false)
+})
+
+function probe(){
+  const secret='private-content-never-log'
+  const meta={url:'https://example.invalid/'+secret,withLetter:false,
+    screen:{digest:'a'.repeat(64),answers:[secret],at:Date.now()}}
+  const gate={pair:null,url:meta.url,config:{secret}}
+  const page={url:()=>meta.url,async evaluate(fn){
+    if(fn===twoStepShape)return true
+    return {letter:false}
+  }}
+  return {meta,gate,page,check:()=>verifyBlank(page,gate,meta,()=>{})}
+}
+test('a delayed phone control and configuration must both finish on the original document',async()=>{
+  const {page,gate,check}=probe()
+  delete gate.config
+  let shapes=0
+  page.evaluate=async fn=>{
+    if(fn!==twoStepShape)return {letter:false}
+    if(++shapes===1)return 'phone_pending'
+    if(shapes===3)gate.config={}
+    return true
+  }
+  assert.equal(await check(),null)
+  assert.equal(shapes,3)
+})
+test('pre-dispatch diagnostics are fixed labels, and revoked, blocked or changed forms stay closed',async t=>{
+  const log=t.mock.method(console,'warn',()=>{})
+  for(const [mutate,stage,reason='unverified'] of [
+    [x=>x.gate.config=null,'setup_invalid'],
+    [x=>x.gate.setupFailed=true,'setup_network'],
+    [x=>x.gate.unexpectedWrite=true,'unexpected_write'],
+    [x=>x.gate.bad=true,'request_blocked'],
+    [x=>x.gate.locked=true,'request_blocked'],
+    [x=>x.page.url=()=>'', 'destination_changed'],
+    [x=>x.meta.withLetter=true,'document_selection'],
+    [x=>x.meta.screen.at=0,'proof_expired'],
+    [x=>x.page.evaluate=async()=>false,'form_structure'],
+    [x=>x.page.evaluate=async fn=>fn===twoStepShape?'phone_pending':{reason:'verification'},'form_inspection','verification'],
+    [x=>x.page.evaluate=async fn=>fn===twoStepShape?'phone_pending':{reason:'prior'},'form_inspection','prior'],
+    [x=>x.page.evaluate=async fn=>{x.gate.bad=true;return fn===twoStepShape?true:{letter:false}},'request_blocked'],
+    [x=>x.page.evaluate=async fn=>{x.meta.screen.at=0;return fn===twoStepShape?true:{letter:false}},'proof_expired'],
+    [x=>{x.gate.pair={};x.meta.withLetter=true;x.page.evaluate=async()=>'phone_pending'},'form_structure']
+  ]){
+    const x=probe()
+    mutate(x)
+    const n=log.mock.callCount()
+    assert.deepEqual(await x.check(),{reason})
+    assert.equal(log.mock.callCount(),n+1)
+    assert.deepEqual(log.mock.calls[n].arguments,['Greenhouse delivery stopped',stage])
+  }
+})
+test('late configuration cannot extend the blank-page deadline',async t=>{
+  let now=0
+  t.mock.method(performance,'now',()=>now)
+  const log=t.mock.method(console,'warn',()=>{})
+  for(const expected of ['phone_loading','setup_missing','setup_timeout','setup_timeout']){
+    const x=probe()
+    delete x.gate.config
+    if(expected==='setup_timeout')x.gate.setup={}
+    x.page.evaluate=async fn=>{
+      if(fn===twoStepShape)return expected==='phone_loading'?'phone_pending':true
+      now+=4501
+      if(log.mock.callCount()===3)x.gate.config={}
+      return {letter:false}
+    }
+    assert.deepEqual(await x.check(),{reason:'unverified'})
+    assert.deepEqual(log.mock.calls.at(-1).arguments,['Greenhouse delivery stopped',expected])
+  }
+})
+
+test('blank review waits for both prerequisites before the offline menu check',async()=>{
+  const {reviewReady}=await import('./employer-browser.mjs')
+  const {page,meta}=probe()
+  let rounds=0
+  page.evaluate=async fn=>{
+    if(fn===twoStepShape)return ++rounds===1?'phone_pending':true
+    return {letter:false}
+  }
+  assert.deepEqual(await reviewReady(page,meta,()=>rounds===3?true:undefined),{ready:true})
+  assert.equal(rounds,3)
+  assert.deepEqual(await reviewReady(page,meta,()=>false),{ready:false})
+  page.evaluate=async fn=>fn===twoStepShape?'phone_pending':{reason:'consent'}
+  assert.deepEqual(await reviewReady(page,meta,()=>true),{reason:'consent'})
+  page.evaluate=async()=>false
+  assert.deepEqual(await reviewReady(page,meta,()=>true),{ready:false})
+  page.url=()=>''
+  assert.deepEqual(await reviewReady(page,meta,()=>true),{reason:'changed'})
+})
+
+test('setup received past the blank review deadline cannot validate a review',async t=>{
+  const {reviewReady}=await import('./employer-browser.mjs')
+  const {page,meta}=probe()
+  let now=0
+  t.mock.method(performance,'now',()=>now)
+  page.evaluate=async fn=>{
+    if(fn===twoStepShape)return true
+    now+=4501
+    return {letter:false}
+  }
+  assert.deepEqual(await reviewReady(page,meta,()=>true),{ready:false})
 })
