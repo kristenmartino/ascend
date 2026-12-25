@@ -10,6 +10,8 @@ export function boundaryReview(job,actor){
   const ids=job?.attemptIds
   const held=Array.isArray(ids)&&(
     (run?.state==='uncertain'&&run.reason==='uncertain'&&ids.length===1&&ids[0]===run.id)||
+    (run?.state==='uncertain'&&run.reason==='uncertain'&&ids.length===3&&ids[2]===run.id&&
+      new Set(ids).size===3&&ids.every(id=>typeof id==='string'&&id.length>0)&&run.letter===false&&!!run.finishedAt)||
     (run?.state==='manual'&&run.reason==='unverified'&&ids.length===2&&ids[1]===run.id&&
       typeof ids[0]==='string'&&ids[0].length>0&&ids[0]!==run.id&&run.letter===false&&!!run.finishedAt))
   return !!(held&&actor&&job?.status==='Approved'&&job.reqId==='105'&&job.versions?.length===2&&

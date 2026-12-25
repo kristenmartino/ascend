@@ -16,6 +16,58 @@ const held={reason:'uncertain'}
 const bail=()=>{throw Error('Check application')}
 const clean=(res,statuses)=>statuses.includes(res.status())&&!res.fromCache()&&!res.fromServiceWorker()&&
   !res.headers().location&&!res.headers().refresh&&!res.request().redirectChain().length
+// For S3 POST 201, Location identifies the created object. It is never
+// followed. Require the receipt for this exact multipart key even when
+// the browser exposes no Location header. Do not relax clean() elsewhere.
+const bucket=new URL(storage).hostname.split('.')[0]
+const receiptLimit=16384
+function storageReceipt(text){
+  // Accept just the four scalar fields of PostResponse, in any order.
+  // No nested markup, DTDs, arbitrary entities or repeated fields.
+  const root=/^(?:<\?xml version="1\.0"(?: encoding="UTF-8")?\?>\s*)?<PostResponse(?: xmlns="http:\/\/s3\.amazonaws\.com\/doc\/2006-03-01\/")?>([\s\S]+)<\/PostResponse>$/.exec(text.trim())
+  if(!root)return null
+  let rest=root[1].trim()
+  const result={}
+  for(let i=0;i<4;i++){
+    const field=/^<(Location|Bucket|Key|ETag)>([^<>]+)<\/\1>/.exec(rest)
+    if(!field||Object.hasOwn(result,field[1]))return null
+    result[field[1]]=field[2]
+    rest=rest.slice(field[0].length).trimStart()
+  }
+  if(rest)return null
+  const tag=/^(?:"([a-fA-F0-9]{32})"|&quot;([a-fA-F0-9]{32})&quot;)$/.exec(result.ETag)
+  if(!tag)return null
+  result.ETag='"'+(tag[1]||tag[2])+'"'
+  return result
+}
+export async function uploadResponseIssue(res,file){
+  try{
+    const req=res.request(),headers=res.headers(),status=res.status()
+    if(req!==file.req||req.method()!=='POST'||req.url()!==storage+'/'||res.url()!==req.url())
+      return 'attachment_origin'
+    if(req.redirectChain().length||status>=300&&status<400||'refresh' in headers)
+      return 'attachment_redirect'
+    if(res.fromCache()||res.fromServiceWorker())return 'attachment_replay'
+    if(status!==file.config.status||![201,204].includes(status))return 'attachment_status'
+    if(status===204)return 'location' in headers?'attachment_location':null
+    if(!/^application\/xml(?:;\s*charset=utf-8)?$/i.test(headers['content-type'])||
+      'content-length' in headers&&(!/^\d+$/.test(headers['content-length'])||
+        Number(headers['content-length'])>receiptLimit))return 'attachment_headers'
+    const bytes=await res.content()
+    if(!bytes?.length||bytes.length>receiptLimit)return 'attachment_xml'
+    const receipt=storageReceipt(new TextDecoder('utf-8',{fatal:true}).decode(bytes))
+    if(!receipt)return 'attachment_xml'
+    const {Key:key,Location,Bucket,ETag}=receipt
+    if(Bucket!==bucket||key.length>1024||!/^[a-zA-Z0-9._/-]+$/.test(key)||
+      key.split('/').some(s=>!s||s==='.'||s==='..')||
+      !file.attachment.matches(storage+'/'+key,file.name))return 'attachment_reference'
+    const locationMatches=value=>value===storage+'/'+key||value===storage+'/'+encodeURIComponent(key)
+    if(!locationMatches(Location)||'location' in headers&&!locationMatches(headers.location))
+      return 'attachment_location'
+    if('etag' in headers&&headers.etag!==ETag)return 'attachment_headers'
+    return null
+  }catch{return 'attachment_unreadable'}
+}
 async function json(res,limit=65536){
   if(!clean(res,[200,201])||!/^application\/json(?:;|$)/i.test(res.headers()['content-type'])||
      Number(res.headers()['content-length'])>limit)return null
@@ -286,7 +338,14 @@ export async function attachTwoStep(page,target,guard){
       await req.abort().catch(()=>{})
     }
   })
-  page.on('requestfailed',req=>{if(req===g.setup)g.setupFailed=true})
+  page.on('requestfailed',req=>{
+    if(req===g.setup)g.setupFailed=true
+    const file=g.files.find(f=>f.req===req)
+    if(file?.sent){
+      file.responseIssue??='attachment_network'
+      g.bad=true
+    }
+  })
   page.on('response',async res=>{
     try{
       const req=res.request()
@@ -296,8 +355,17 @@ export async function attachTwoStep(page,target,guard){
       }
       if(req===g.lookup)g.city=selectedCity(await json(res,262144),place,!!query)
       const file=g.files.find(f=>f.req===req)
-      if(file&&file.sent){
-        if(file.uploaded||!clean(res,[file.config.status]))bail()
+      if(file){
+        if(file.responseSeen||!file.sent||file!==g.ready){
+          file.responseIssue='attachment_replay'
+          bail()
+        }
+        file.responseSeen=true
+        const issue=await uploadResponseIssue(res,file)
+        if(issue||!active()||file!==g.ready){
+          file.responseIssue??=issue||'attachment_expired'
+          bail()
+        }
         file.uploaded=true
       }
       if(req===g.post&&g.postSent)g.responseOK=clean(res,[200,201])
@@ -313,6 +381,11 @@ async function until(g,check,ms){
     await wait(75)
   }
   return false
+}
+async function uploaded(g,file,ms){
+  const ok=await until(g,()=>file.uploaded,ms)
+  if(!ok&&!g.bad&&file.sent)file.responseIssue??='attachment_timeout'
+  return ok
 }
 function attachLetter(doc){
   const form=document.querySelector('form#application-form')
@@ -354,7 +427,7 @@ export function stopStage(g){
     if(!file.bodyRead)return 'attachment_body'
     if(!file.fieldsChecked)return file.mismatch||'attachment_fields'
     if(!file.sent)return 'attachment_verification'
-    return 'attachment_response'
+    return file.responseIssue||'attachment_response'
   }
   if(!g.clicked)return 'form_readback'
   if(!g.post)return 'application_request'
@@ -455,13 +528,13 @@ export async function driveTwoStep(page,g,meta,docs,guard,inspectForm){
       }
       g.ready=resume
       const filled=await page.evaluate(inspectForm,{...view,deferLetter:paired},{...contact,resume:doc(resume)})
-      if(filled.reason||filled.letter!==paired||!await until(g,()=>resume.uploaded,guard.beforeUpload?16000:5000)||!g.allowed())return held
+      if(filled.reason||filled.letter!==paired||!await uploaded(g,resume,guard.beforeUpload?16000:5000)||!g.allowed())return held
       g.ready=null
       if(paired){
         await page.waitForFunction(()=>!document.querySelector('#application-form input#resume[type=file]'),{timeout:1500})
         if(!await unchanged()||await guard.beforeLetter()===false||!g.allowed())return held
         g.ready=letter
-        if(!await page.evaluate(attachLetter,doc(letter))||!await until(g,()=>letter.uploaded,5000)||!g.allowed())return held
+        if(!await page.evaluate(attachLetter,doc(letter))||!await uploaded(g,letter,5000)||!g.allowed())return held
         g.ready=null
       }
       await wait(350)

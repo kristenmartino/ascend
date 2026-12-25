@@ -21,6 +21,7 @@ export async function inspectJob(store,input,visit=visitForm,directVisit=inspect
   const path=browserPath(job)
   const target=destination(job)
   const reviewing=((row.revision===66&&lockedRun(job))||
+    (row.revision===70&&lockedRun(job)&&job.attemptIds?.length===3)||
     (row.revision===68&&job.dispatch?.state==='manual'))&&row.data.automatedSubmissionsPaused===true&&
     directVisit!==privateInspection&&boardMatches(target?.url)&&typeof store.account==='function'&&
     boundaryReview(job,await store.account())

@@ -249,9 +249,10 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
     original.postingInfo?.validThrough&&!(Date.parse(original.postingInfo.validThrough)>Date.now()))return hold
   const once=input.scope==='rechecked'
   const previous=store.boundaryRun
-  const verified=!!previous&&input.revision===68
+  const reconciled=!!previous&&input.revision===70
+  const verified=reconciled||!!previous&&input.revision===68
   if(previous&&(!store.beforeApplication||input.scope!=='single'||(!verified&&input.revision!==66)||
-    original.attemptIds?.length!==(verified?2:1)||
+    original.attemptIds?.length!==(reconciled?3:verified?2:1)||
     !boundaryReview(original,actor)||original.dispatch.id!==previous||store.shared))return hold
   const {shared}=store
   if(shared&&(once||actor!==shared.initiator||!shared.accepts(original)))return hold
@@ -265,6 +266,7 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
     if(once&&!await store.log.eligible(original.dispatch.id))return hold
   }catch{return hold}
   const deferred=store.deferred===true
+  if(reconciled&&!deferred)return hold
   if(deferred&&(!verified||once||shared||!store.beforeApplication))return hold
   const pin=deferred?'before-upload':await store.log.pin()
   if(!pin||typeof pin!=='string')return hold
@@ -314,12 +316,12 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
   if(input.retryRunId||input.decisionId||!budget.canSend())return hold
   const head=await store.log.head(run.url)
   if(previous){
-    if(head?.kind!=='result'||head.seq!==(verified?5:2)||head.run_id!==previous||
-      head.payload?.outcome?.reason!==(verified?'unverified':'uncertain')||head.payload.at!==original.dispatch.finishedAt||
-      (verified&&head.payload.dispatchMs!=null))return hold
+    if(head?.kind!=='result'||head.seq!==(reconciled?7:verified?5:2)||head.run_id!==previous||
+      head.payload?.outcome?.reason!==(verified&&!reconciled?'unverified':'uncertain')||head.payload.at!==original.dispatch.finishedAt||
+      (reconciled?!Number.isSafeInteger(head.payload.dispatchMs):verified&&head.payload.dispatchMs!=null))return hold
     snapshot.retryOf=previous
     if(verified)snapshot.previousResult=head.event_id
-    else snapshot.decisionId=crypto.randomUUID()
+    if(!verified||reconciled)snapshot.decisionId=crypto.randomUUID()
   }else if((!once&&original.dispatch)||original.attemptIds?.length||head)return hold
   const preclaim={status:422,preclaim:true,error:'Stopped before upload. Check permission again.'}
   let labels,twoStep
@@ -331,7 +333,7 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
     if(store.beforeApplication&&(!twoStep||input.screen.letter||once||shared))return hold
     if(!budget.canSend())return hold
   }
-  const entry={destination:run.url,seq:verified?6:previous?4:1,event_id:crypto.randomUUID(),run_id:run.id,kind:'start',payload:snapshot}
+  const entry={destination:run.url,seq:reconciled?9:verified?6:previous?4:1,event_id:crypto.randomUUID(),run_id:run.id,kind:'start',payload:snapshot}
   let start=deferred?null:await store.reserveStart(row.revision,reserved.data,entry,pin,once)
     .catch(()=>{throw Error('Receipt storage unavailable')})
   if(!deferred&&(!start||start.run_id!==run.id||start.kind!=='start'||start.event_id!==entry.event_id||start.seq!==entry.seq))return hold

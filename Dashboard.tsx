@@ -195,7 +195,7 @@ export default function Home() {
     if(!snapshot||snapshot.preview||session.current!==auth)throw Error('Sign in first.')
     const job=snapshot.data.jobs.find(j=>j.id===id)
     const check=()=>{
-      if(!once&&!privateTab&&role==='applicant'&&snapshot.revision===68&&version===2&&boundaryReview(job,auth.user.email)){
+      if(!once&&!privateTab&&role==='applicant'&&snapshot.revision===70&&version===2&&boundaryReview(job,auth.user.email)){
         reviewedPacket(snapshot.data,job,auth.user.email)
         return
       }
@@ -236,7 +236,7 @@ export default function Home() {
     throw Error('Delivery paused. Check your inbox and refresh the workspace. Do not resend. The application status may have changed.')
   }
   async function oneReview(input:any,phase:'check'|'send'){
-    if(!snapshot||snapshot.preview||snapshot.revision!==68||role!=='applicant'||
+    if(!snapshot||snapshot.preview||snapshot.revision!==70||role!=='applicant'||
       snapshot.data.automatedSubmissionsPaused!==true||writing.current)throw Error(pauseMessage)
     const current=session.current,start=generation.current
     const job=snapshot.data.jobs.find(j=>j.id===input.id)
@@ -407,7 +407,7 @@ export default function Home() {
   }
 
   const workspaceView=snapshot?<Workspace reviewRole={snapshot.preview?'applicant':role} key={refreshId} data={snapshot.data} actor={snapshot.actor} preview={snapshot.preview}
-      oneReview={!snapshot.preview&&role==='applicant'&&snapshot.revision===68&&snapshot.data.automatedSubmissionsPaused===true?oneReview:undefined}
+      oneReview={!snapshot.preview&&role==='applicant'&&snapshot.revision===70&&snapshot.data.automatedSubmissionsPaused===true?oneReview:undefined}
       privatePanel={!snapshot.preview&&reviewOwner&&session.current?.user.id===reviewOwner?
         (props:any)=><SignedMaterials {...props} key={reviewOwner} access={materialsAccess} issue={importIssue}/>:null}
       careerAccess={careerAccess} studyLinks={studyLinks} planHistory={planHistory} owner={session.current?.user.id||"preview"}
