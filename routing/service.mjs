@@ -1,3 +1,4 @@
+import {matchesRecipient} from '../signed-materials.mjs'
 import {createHmac,createHash,randomUUID,timingSafeEqual} from 'node:crypto'
 import {summary} from './spending.mjs'
 import {prepare,rates,providerWait} from './packet.mjs'
@@ -127,16 +128,20 @@ export async function handle(req,host){
     demand(h['sec-fetch-site']==='same-origin'&&h.origin==='https://'+h.host&&
       /^application\/json(?:;|$)/i.test(h['content-type']||''),403)
     demand(host.enabled&&host.origin===h.origin&&validHash(host.secret),503)
-    const actor=await host.account(h.authorization)
-    demand(uuid(actor)&&host.actors.includes(actor),403)
     const b=req.body
+    // The server checks the verified account, independently of the dashboard.
+    const automatic=b?.automatic===true
+    const identify=()=>automatic?host.automaticAccount?.(h.authorization):host.account(h.authorization)
+    const actor=await identify()
+    demand(uuid(actor)&&host.actors.includes(actor),403)
+    const mode=automatic?{automatic:true}:{}
     const ledger=(action,id=null,amount=0,model='')=>host.ledger(h.authorization,actor,action,id,amount,model)
     const spending=row=>{
       const result=summary(row)
       demand(result,409)
       return result
     }
-    if(b?.action==='status')return [200,{spending:spending(await ledger('usage'))}]
+    if(b?.action==='status')return [200,{...mode,spending:spending(await ledger('usage'))}]
     if(b?.action==='ack'){
       demand(Number.isSafeInteger(b.step)&&b.step>0&&b.step<=2147483647)
       return [200,{spending:spending(await ledger('ack',null,b.step))}]
@@ -144,14 +149,16 @@ export async function handle(req,host){
     const now=host.now()
     if(b?.action==='quote'){
       demand(validHash(b.hash)&&Number.isSafeInteger(b.reserve)&&b.reserve>0&&b.reserve<=5_000_000&&Object.hasOwn(rates,b.model))
-      return [200,{spending:spending(await ledger('usage')),ticket:receipt({actor,id:randomUUID(),hash:b.hash,reserve:b.reserve,model:b.model,expires:now+120000},host.secret)}]
+      return [200,{spending:spending(await ledger('usage')),ticket:receipt({...mode,actor,id:randomUUID(),hash:b.hash,reserve:b.reserve,model:b.model,expires:now+120000},host.secret)}]
     }
-    demand(b?.action==='dispatch'&&b.consent==='send-once'&&b.ticket)
+    demand(b?.action==='dispatch'&&b.ticket)
+    demand(automatic?b.consent===undefined&&b.ticket.automatic===true:
+      b.consent==='send-once'&&b.ticket.automatic===undefined,403)
     const {id,expires,signature}=b.ticket
     demand(uuid(id)&&validHash(signature)&&Number.isSafeInteger(expires)&&expires>now&&expires<=now+120000,403)
     const spec=prepare(b.packet)
     const {route,reserve,wire}=spec
-    const signed={actor,id,hash:digest(JSON.stringify([route,wire])),reserve,model:route.model,expires}
+    const signed={...mode,actor,id,hash:digest(JSON.stringify([route,wire])),reserve,model:route.model,expires}
     demand(Object.entries(signed).every(([k,v])=>b.ticket[k]===v),403)
     demand(timingSafeEqual(Buffer.from(signature),Buffer.from(sign(host.secret,signed))),403)
     let granted
@@ -167,8 +174,8 @@ export async function handle(req,host){
     reserved=true
     started=now
     model=route.model
-    // Membership can change, or consent can expire, during the database wait.
-    const eligible=await host.account(h.authorization)===actor&&
+    // Recheck the same authorization after the reservation wait.
+    const eligible=await identify()===actor&&
       await ledger('inspect',id,reserve,route.model)==='pending'
     if(!eligible||host.now()>=expires||req.signal?.aborted){
       stage='cancellation'
@@ -214,14 +221,19 @@ export function production(env=process.env,send=fetch){
     demand(r.ok,body?409:401)
     return r.json()
   }
+  async function verified(auth){
+    const user=await internal('/auth/v1/user',auth)
+    demand(user.email_confirmed_at&&!user.is_anonymous&&uuid(user.id),403)
+    return user
+  }
   return {
     enabled:env.VERCEL_ENV==='production'&&env.ASCEND_AI_ENABLED==='1'&&/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(base)&&
       !!key&&actors.length>0&&Object.values(keys).every(k=>typeof k==='string'&&/^[!-~]{32,1024}$/.test(k)),
     origin:'https://ascend.kristenmartino.ai',actors,secret,now:Date.now,
-    async account(auth){
-      const user=await internal('/auth/v1/user',auth)
-      demand(user.email_confirmed_at&&!user.is_anonymous&&uuid(user.id),403)
-      return user.id
+    async account(auth){return (await verified(auth)).id},
+    async automaticAccount(auth){
+      const user=await verified(auth)
+      return await matchesRecipient(user.email)?user.id:null
     },
     async ledger(auth,actor,action,id,amount,model){
       const proof=createHmac('sha256',secret).update('ascend-ledger-v1').digest('hex')

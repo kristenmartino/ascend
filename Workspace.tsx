@@ -1,3 +1,4 @@
+import {useHosted} from './routing/ModelContext'
 import {useEvidence,EarlierAttempt,PersonalPreferences} from './PersonalReview'
 import OneTimeReview from './OneTimeReview'
 import {previousAttempt} from './reconcile.mjs'
@@ -336,6 +337,7 @@ export default function Workspace({supervisedStatus,oneReview,reviewRole,persona
 }
 
 function Dialog({title,subtitle,close,children,footer,busy,error,wide=false,tabs,dismiss='Cancel'}:any){
+  const {alert:spendingAlert}=useHosted()
   const ref=useRef<HTMLDialogElement>(null)
   useEffect(()=>{
     const el=ref.current!
@@ -349,6 +351,7 @@ function Dialog({title,subtitle,close,children,footer,busy,error,wide=false,tabs
         <button disabled={busy} className={s.icon} aria-label="Close dialog" onClick={close}><Icon name="close" size={21}/></button>
       </div>
       {tabs}
+      {spendingAlert}
       <div className={s.scroll}>{children}</div>
       {error && <div className={s.error} role="alert">{error}</div>}
       <div className={s.footer} aria-busy={busy}>

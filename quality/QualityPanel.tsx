@@ -2,7 +2,7 @@ import {coverageNote} from './editorial.mjs'
 import {localWorkshop} from './local-writer.mjs'
 import {useEffect,useRef,useState} from 'react'
 import {prepare,renderPackage} from './package.mjs'
-import {useModels} from '../routing/ModelContext'
+import {useHosted,useModels} from '../routing/ModelContext'
 import {selectModel} from '../routing/models.mjs'
 import {onDevice,routedPackage} from './on-device.mjs'
 import {styleOptions} from './library.mjs'
@@ -27,6 +27,7 @@ export default function QualityPanel({profile,job,ids,family,focus,sample,status
     progress('')
   }
   const models=useModels()
+  const {automatic}=useHosted()
   const packageRoute=(persona:string)=>selectModel(models,{task:'package',persona,complex:preview?.ctx?.strategy.questions.length>1}).route
   const writer=packageRoute('writer'),critic=packageRoute('critic')
   async function write(routed=false){
@@ -129,7 +130,7 @@ export default function QualityPanel({profile,job,ids,family,focus,sample,status
         {stage?<button type="button" onClick={cancel}>Cancel · {stage}</button>:
           <button type="button" onClick={()=>write()}>{offline?'Draft and audit with local AI':'Draft, critique and revise on device'}</button>}
         {!offline&&!stage&&writer.provider!=='browser'&&critic.provider!=='browser'&&<>
-          <p>Automatic selection uses {writer.label} for writing and {critic.label} for critique. The final factual audit runs on this device. Each hosted request requires your permission.</p>
+          <p>Automatic selection uses {writer.label} for writing and {critic.label} for critique. The final factual audit runs on this device. {automatic?'Starting review sends the selected material to hosted models for several paid steps.':'Each hosted request requires your permission.'}</p>
           <button type="button" onClick={()=>write(true)}>Review with automatic model selection</button>
         </>}
       </>}

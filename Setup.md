@@ -4,7 +4,7 @@ Use Node 22.17+ or 24+ and run npm ci, npm test, then npm run dev. The predev an
 
 ## Optional hosted drafting
 
-Hosted drafting starts for the designated applicant after the server confirms access. Choose **Use on-device AI** to turn it off in this tab. Other members still start on device. Each paid request shows the exact text, model and maximum spend for approval. There is no cumulative Ascend spending limit. [Routing and consent](routing/README.md) explain the shared usage ledger and persistent $10 alerts. Drafting does not change the submission pause.
+Hosted drafting starts for the designated applicant after the server confirms access. Choose **Use on-device AI** to turn it off in this tab. Ask AI, application chat and automatic package review send eligible requests without further prompts for that applicant. One package review can incur several charges. Other members still start on device and must approve each paid request. There is no cumulative Ascend spending limit. [Routing and consent](routing/README.md) explain the shared usage ledger and persistent $10 alerts. Drafting does not change the submission pause.
 
 ## Shared workspace
 
