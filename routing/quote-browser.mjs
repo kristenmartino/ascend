@@ -14,6 +14,7 @@ const origin='https://ascend-test.invalid',actor='mock',email='fixture@example.o
 const applicant=process.env.ASCEND_AUTO_FIXTURE==='1'
 const match=createHash('sha256').update(JSON.stringify(['recipient.v1',pin,email])).digest('hex')
 const original=(await readFile('signed-materials.mjs','utf8')).match(/const recipient='([0-9a-f]{64})'/)[1]
+const audit=process.env.ASCEND_AUDIT_FIXTURE==='1'
 const hybrid=process.env.ASCEND_HYBRID_FIXTURE==='1'
 const example='Built Orbit, an independent AI assistant for sales reporting.'
 const profile=structuredClone(sampleProfile)
@@ -77,14 +78,23 @@ try{
      assert.doesNotMatch(JSON.stringify(b.packet),/PrivateOrbit|alex@example/)
      return json({id:b.ticket.id,charge:1,spending,value:JSON.stringify({feedback:'Mock career review',changes:[]})})
     }
-    if(applicant&&b.packet.persona==='revision'){
+    if(audit&&b.packet.persona==='audit'){
+     const {reviewId,passages}=b.packet.input
+     assert.equal(passages.length,1)
+     assert.equal(passages[0].records[0].id,'report')
+     assert.equal(b.ticket.model,'gpt-6.3-astra')
+     return json({id:b.ticket.id,charge:1,spending,value:JSON.stringify({rows:[
+       {reviewId,part:'letter',reason:'Checked the example.',supported:true,complete:true,references:{P1E1:true}}
+     ]})})
+    }
+    if(!audit&&applicant&&b.packet.persona==='revision'){
      // A metered failure must stop the workflow without another paid call.
      return req.respond({status:422,contentType:'application/json',body:JSON.stringify({
       id:b.ticket.id,charge:1,settled:true,discard:'output-limit',spending})})
     }
-    const draft={resume:'• '+sampleProfile.items[0].text,coverLetter:'I built Power BI reports.',answers:[],
+    const draft={resume:'[CONTACT]\n• '+sampleProfile.items[0].text,coverLetter:'Dear team,\nI built internal reports.\n[NAME]',answers:[],
       notes:{letterIds:['report'],answerIds:[],gaps:[]}}
-    return json({id:b.ticket.id,charge:1,spending,value:b.packet.persona==='writer'?JSON.stringify(draft):'Keep the internal scope.'})
+    return json({id:b.ticket.id,charge:1,spending,value:['writer','revision'].includes(b.packet.persona)?JSON.stringify(draft):'Keep the internal scope.'})
    }
   }
   if(path==='/rest/v1/career_profiles'){
@@ -99,8 +109,8 @@ try{
   if(path==='/favicon.ico'||path.startsWith('/rest/v1/'))return json([])
   return deny()
  })
- // Stop before final review. The fixture never supplies an audit verdict.
- await p.evaluateOnNewDocument(()=>Object.defineProperty(window,'LanguageModel',{value:{availability:async()=>'available'}}))
+ // The entire hosted path must work without an installed device model.
+ await p.evaluateOnNewDocument(()=>Object.defineProperty(window,'LanguageModel',{value:undefined}))
  const click=async(name,scope='body')=>{
   const el=await p.waitForFunction((n,s)=>[...document.querySelectorAll(s+' :is(button,summary)')].find(e=>
     e.getClientRects().length&&!e.disabled&&e.textContent.trim().startsWith(n)),{},name,scope)
@@ -176,7 +186,15 @@ try{
  assert.equal(quotes.length,0)
  const modal='dialog[aria-labelledby="draft-consent"][open]'
  await click('Review with automatic')
- if(applicant){
+ if(audit){
+  assert.ok(applicant)
+  await p.waitForFunction(()=>document.querySelector('dialog[open]')?.textContent.includes('Final factual review · Astra Medium'))
+  assert.equal(await p.$(modal),null)
+  assert.deepEqual(sends.map(x=>x.slice(1)),['writer','critic','revision','audit'].map(stage=>[stage,undefined]))
+  assert.equal(quotes.length,4)
+  assert.deepEqual(errors,[])
+  console.log('Four automatic stages including the hosted audit. No browser model, Send once or application writes.')
+ }else if(applicant){
   await p.waitForFunction(()=>document.querySelector('[aria-label="Drafting provider"]')?.innerText.includes('output limit'))
   assert.equal(await p.$(modal),null)
   assert.deepEqual(sends,[['test1','writer',undefined],['test2','critic',undefined],['test3','revision',undefined]])

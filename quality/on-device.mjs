@@ -1,6 +1,6 @@
-import {selectModel} from '../routing/models.mjs'
+import {deviceModel,selectModel} from '../routing/models.mjs'
 import {correctionTask} from './correction.mjs'
-import {evidenceTask,reviewEvidence} from './evidence-review.mjs'
+import {evidenceTask,hostedEvidenceTask,reviewEvidence} from './evidence-review.mjs'
 import {languageOptions} from '../tailor.mjs'
 import {contact} from '../review-ai.mjs'
 import {instructions,workshop} from './desktop.mjs'
@@ -8,7 +8,7 @@ import {instructions,workshop} from './desktop.mjs'
 // The caller offers this action only for an installed browser model. Fresh
 // sessions keep the critic independent from writer history. No hosted fallback.
 export async function onDevice(ctx,model,signal,status=(_message)=>{}){
-  return routedPackage(ctx,selectModel(model,{task:'package',persona:'audit'}).client,signal,status)
+  return routedPackage(ctx,deviceModel(model),signal,status)
 }
 
 // Trusted hosts may supply a scoped registry. The explicit device-only UI
@@ -16,7 +16,10 @@ export async function onDevice(ctx,model,signal,status=(_message)=>{}){
 export async function routedPackage(ctx,models,signal,status=(_message)=>{}){
   const complex=ctx.strategy.questions.length>1
   const pick=persona=>selectModel(models,{task:'package',persona,complex})
-  if(await pick('audit').client?.availability(languageOptions)!=='available')
+  const hosted=pick('writer').route.provider!=='browser'
+  if(['critic','revision','correction','audit'].some(p=>(pick(p).route.provider!=='browser')!==hosted))
+    throw Error('The full review requires all selected models.')
+  if(!hosted&&await pick('audit').client?.availability(languageOptions)!=='available')
     throw Error('A local factual audit is required.')
   async function run(persona,stage,task,input,structured){
     signal.throwIfAborted()
@@ -41,5 +44,12 @@ export async function routedPackage(ctx,models,signal,status=(_message)=>{}){
     critique:p=>run('critic','Checking scope and relevance…',instructions.reviewer,p,false),
     revise:p=>run('revision','Revising the package…',instructions.revise,p,true),
     correct:p=>run('correction','Correcting flagged passages…',correctionTask,p,true),
-    audit:p=>reviewEvidence(p,data=>run('audit','Checking the revised claims…',evidenceTask,data,true))})
+    audit:p=>reviewEvidence(p,async data=>{
+      const stage='Checking the revised claims…'
+      if(!hosted)return run('audit',stage,evidenceTask,data,true)
+      // No writer history, earlier drafts, preferences or generated instructions.
+      const {reviewId,role,reference,passages}=data
+      const result=await run('audit',stage,hostedEvidenceTask,{reviewId,role,reference,passages},true)
+      return result&&Object.keys(result).length===1&&Array.isArray(result.rows)?result.rows:[]
+    })})
 }

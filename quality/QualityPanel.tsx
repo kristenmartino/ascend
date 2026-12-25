@@ -29,7 +29,8 @@ export default function QualityPanel({profile,job,ids,family,focus,sample,status
   const models=useModels()
   const {automatic}=useHosted()
   const packageRoute=(persona:string)=>selectModel(models,{task:'package',persona,complex:preview?.ctx?.strategy.questions.length>1}).route
-  const writer=packageRoute('writer'),critic=packageRoute('critic')
+  const writer=packageRoute('writer'),critic=packageRoute('critic'),auditor=packageRoute('audit')
+  const hostedReview=!offline&&[writer,critic,auditor].every(route=>route.provider!=='browser')
   async function write(routed=false){
     if(active.current||!preview||routed&&offline)return
     const controller=new AbortController()
@@ -39,7 +40,7 @@ export default function QualityPanel({profile,job,ids,family,focus,sample,status
       const result=offline?await localWorkshop(preview.ctx,localGenerate,controller.signal,progress):
         routed?await routedPackage(preview.ctx,models,controller.signal,progress):
         await onDevice(preview.ctx,(window as any).LanguageModel,controller.signal,progress)
-      if(!controller.signal.aborted)offer({...result,routed})
+      if(!controller.signal.aborted)offer({...result,routed,auditLabel:auditor.label})
     }catch{
       if(!controller.signal.aborted)fail('The selected models could not produce a checked package. Your original preview is unchanged.')
     }finally{if(active.current===controller)cancel()}
@@ -125,12 +126,13 @@ export default function QualityPanel({profile,job,ids,family,focus,sample,status
         {draft.answers.map((a,i)=><div className={s.priority} key={i}><b>{a.label}</b>
           <pre>{a.text||'No answer drafted'}</pre><small>{a.text.length} / {a.limit} · {a.ids.join(', ')} {a.review}</small></div>)}
       </>}
-      {(offline||status==='available')&&<>
-        <p>{offline?'Local AI uses the job, professional questions and selected evidence on this Mac.':'Optional on-device review uses the posting, professional questions, employer note, selected examples, employment and education.'} Review all claims before use.</p>
-        {stage?<button type="button" onClick={cancel}>Cancel · {stage}</button>:
-          <button type="button" onClick={()=>write()}>{offline?'Draft and audit with local AI':'Draft, critique and revise on device'}</button>}
-        {!offline&&!stage&&writer.provider!=='browser'&&critic.provider!=='browser'&&<>
-          <p>Automatic selection uses {writer.label} for writing and {critic.label} for critique. The final factual audit runs on this device. {automatic?'Starting review sends the selected material to hosted models for several paid steps.':'Each hosted request requires your permission.'}</p>
+      {stage?<button type="button" onClick={cancel}>Cancel · {stage}</button>:<>
+        {(offline||status==='available')&&<>
+          <p>{offline?'Local AI uses the job, professional questions and selected evidence on this Mac.':'Optional on-device review uses the posting, professional questions, employer note, selected examples, employment and education.'} Review all claims before use.</p>
+          <button type="button" onClick={()=>write()}>{offline?'Draft and audit with local AI':'Draft, critique and revise on device'}</button>
+        </>}
+        {hostedReview&&<>
+          <p>Automatic selection uses {writer.label} for writing and {critic.label} for critique. {auditor.label} checks the final claims in a separate hosted session. {automatic?'Starting review sends the selected material to hosted models for several paid steps.':'Each hosted request requires your permission.'}</p>
           <button type="button" onClick={()=>write(true)}>Review with automatic model selection</button>
         </>}
       </>}
@@ -151,7 +153,7 @@ export default function QualityPanel({profile,job,ids,family,focus,sample,status
             <small>{text.length} / {questions[i].limit} · {alternative.samples.includes(i+1)?'Writing sample · Verify against employer note':alternative.proposals.includes(i+1)?'Proposed action · Check any stated gaps':alternative.notes.answerIds[i].join(', ')}</small></div>)}
           <details><summary>Critique and open questions</summary>
             <p>Letter sources · {alternative.notes.letterIds.join(', ')}</p>
-            <h5>Final factual review</h5>
+            <h5>Final factual review{alternative.routed?' · '+alternative.auditLabel:''}</h5>
             {alternative.auditRows.map(row=><div key={row.part}><b>{row.part}</b> · {row.reason}
               {row.citations.map((c,i)=><p key={i}>{c.id} · {c.quote}</p>)}</div>)}
             <h5>Feedback on the first draft</h5><p>{alternative.feedback}</p><p>{alternative.notes.gaps.join(' · ')}</p>

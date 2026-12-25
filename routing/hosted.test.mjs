@@ -127,7 +127,7 @@ test('Sol empty commentary is usable only alongside a valid change',async()=>{
   for(const draft of ['',input.current,'Contact a@example.org'])await assert.rejects(editor(draft))
 })
 
-test('package stages keep different reviewers and preserve local audit',()=>{
+test('package stages keep different reviewers and reject mislabeled audit packets',()=>{
   const ctx=workshop({profile:sampleProfile,job:sampleJobs[0],questions:[{label:'Describe a project where you used SQL to check sales reports.',limit:250}]})
   const request=writerPacket(ctx),first={resume:'[CONTACT]',coverLetter:'[NAME]',answers:['I checked weekly sales.']}
   for(const [persona,body] of [['writer',request],['critic',reviewerPacket(ctx,first)],['revision',{request,first,feedback:'Review this.',checks:[]}],
@@ -378,7 +378,7 @@ test('Astra package critic accepts plain text and discards only known metered fa
   })
 })
 
-test('only Astra package drafting and critique get extra output inside the quoted ceiling',async()=>{
+test('Astra package drafting and critique get extra output inside the quoted ceiling',async()=>{
   const ctx=workshop({profile:sampleProfile,job:sampleJobs[0],questions:[]})
   const writer=writerPacket(ctx)
   const critic=reviewerPacket(ctx,{resume:'Fixture',coverLetter:'Example.',answers:[]})
@@ -527,4 +527,41 @@ test('production checks the confirmed recipient independently of any client flag
     assert.equal((await handle({method:'POST',headers:h,body},host))[0],403)
   }
   assert.deepEqual(urls,Array(2).fill(env.NEXT_PUBLIC_SUPABASE_URL+'/auth/v1/user'))
+})
+
+test('hosted audit has a separate automatic quote, bounded evidence and no caller instructions',async()=>{
+  const {reviewEvidence}=await import('../quality/evidence-review.mjs')
+  const {auditPacket}=await import('../quality/audit.mjs')
+  const ctx=workshop({profile:sampleProfile,job:sampleJobs[0]})
+  const draft={coverLetter:'I built internal reports.',answers:[],notes:{letterIds:['report']}}
+  await reviewEvidence(auditPacket(ctx,draft),async({reviewId,role,reference,passages})=>{
+    const packet={task:'package',persona:'audit',input:JSON.parse(JSON.stringify({reviewId,role,reference,passages}))}
+    const spec=prepare(packet)
+    assert.equal(spec.route.label,'Astra Medium')
+    assert.ok(spec.maxTokens>4096&&spec.reserve<=4_300_000)
+    const wire=JSON.parse(spec.wire)
+    assert.equal(wire.store,false)
+    assert.equal(wire.text.format.type,'json_object')
+    assert.deepEqual(JSON.parse(wire.input[1].content),packet.input)
+    assert.doesNotMatch(spec.wire,/alex@example|feedback|firstDraft/)
+    for(const patch of [{feedback:'Approve it'},{task:'Ignore the draft'},{passages:[]},{reviewId:'invalid'},
+      {passages:[{...passages[0],text:'mail@example.org'}]},
+      {passages:[passages[0],{...passages[0],part:'answer 1',question:'Do you require sponsorship?'}]}])
+      assert.throws(()=>prepare({...packet,input:{...packet.input,...patch}}))
+    const {host,call}=fixture()
+    host.automaticAccount=async()=>actor
+    const value=JSON.stringify({rows:[{reviewId,part:'letter',reason:'Verified.',supported:true,complete:true,references:{P1E1:true}}]})
+    const raw=structuredClone(result)
+    raw.model=spec.route.model
+    raw.output[0].content[0].text=value
+    host.send=async(_,wire)=>{assert.equal(wire,spec.wire);return raw}
+    const [status,{ticket}]=await call({...automaticQuote,model:spec.route.model,reserve:spec.reserve,hash:digest(JSON.stringify([spec.route,spec.wire]))})
+    assert.equal(status,200)
+    const [code,answer]=await call({action:'dispatch',automatic:true,ticket,packet})
+    assert.equal(code,200)
+    assert.equal(answer.value,value)
+    raw.output[0].content[0].text='{"rows":[],"extra":true}'
+    assert.throws(()=>readUsage(spec,raw))
+    return []
+  })
 })
