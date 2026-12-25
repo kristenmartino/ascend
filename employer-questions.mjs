@@ -128,14 +128,14 @@ export async function screenPage(page,meta){
     questions.some(q=>q.blocked)?'One or more required controls need a manual answer on the employer site.':''
   return {screen:true,questions,digest,at:Date.now(),blocked}
 }
-export async function fillScreen(page,meta,guard){
+export async function fillScreen(page,meta,guard,cityQuery){
   const report=await screenPage(page,meta)
   const proof=meta.screen
   if(!currentProof(proof)||report.digest!==proof.digest||report.blocked||report.questions?.length!==proof.answers.length||
     !report.questions.every((q,i)=>accepts(q,proof.answers[i])))return {reason:'changed'}
   await guard()
   const answers={fields:report.questions,answers:proof.answers}
-  const selected=await checkDropdowns(page,answers,true)
+  const selected=await checkDropdowns(page,answers,true,cityQuery)
   if(!selected)return {reason:'questions'}
   const result=await page.evaluate(questionControls,meta.provider,'fill',answers)
   if(!result?.ok)return {reason:result?.reason||'questions'}
@@ -153,9 +153,15 @@ function comboState(id,action){
     return document.activeElement===el
   }
   if(action==='blur'){el.blur();return true}
-  if(action==='selected'){
+  if(action==='selected'||action==='city-label'){
     const control=el.closest('.select__control')||el.parentElement?.parentElement
     const chosen=control?.querySelector('.select__single-value,[class*="singleValue"],[class*="single-value"]')
+    if(action==='city-label'){
+      if(id!=='candidate-location'||!chosen?.getClientRects().length||el.value||
+         el.getAttribute('aria-expanded')!=='false'||el.getAttribute('aria-invalid')==='true'||
+         !chosen.checkVisibility({opacityProperty:true,visibilityProperty:true}))return null
+      return chosen.innerText.trim()
+    }
     // Greenhouse renders only a flag and the shared +1 prefix after selection.
     // Require the same country as the reviewed label, never infer it from +1.
     if(id==='country'&&chosen?.innerText.trim()==='+1'){
@@ -171,6 +177,7 @@ function comboState(id,action){
   const rows=box?[...box.querySelectorAll('[role=option]')].filter(o=>o.getClientRects().length&&o.getAttribute('aria-disabled')!=='true'):[]
   return rows.map(o=>o.innerText.replace(/\s+/g,' ').trim())
 }
+export const cityReadback=page=>page.evaluate(comboState,'candidate-location','city-label')
 function matches(kind,actual,expected){
   const normalize=s=>String(s||'').toLowerCase().trim().replace(/\s+/g,' ')
   const city=s=>normalize(s).replace(/,\s*(?:united states(?: of america)?|usa|us)$/,'').replace(/,\s*florida$/,', fl')
@@ -178,7 +185,7 @@ function matches(kind,actual,expected){
   if(kind==='dial')return normalize(actual).replace(/\s/g,'')===normalize(expected).replace(/\s/g,'')
   return actual===expected
 }
-async function dropdown(page,q,value){
+async function dropdown(page,q,value,cityQuery){
   const state=action=>page.evaluate(comboState,q.key,action)
   const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
   if(!await state('focus'))return []
@@ -191,7 +198,7 @@ async function dropdown(page,q,value){
         const el=await page.evaluateHandle(id=>document.getElementById(id),q.key)
         try{await el.asElement()?.click()}finally{await el.dispose()}
       }
-      if(q.kind==='city'&&value&&pass===0)await page.keyboard.sendCharacter(value)
+      if(q.kind==='city'&&value&&pass===0)await page.keyboard.sendCharacter(cityQuery??value)
       for(let k=0;k<(q.kind==='city'?22:8);k++){
         options=await state('options')||[]
         if(options.length&&(q.kind!=='city'||options.some(x=>matches(q.kind,x,value))))break
@@ -217,13 +224,13 @@ async function dropdown(page,q,value){
     await state('blur')
   }
 }
-export async function checkDropdowns(page,approved,fill=false){
+export async function checkDropdowns(page,approved,fill=false,cityQuery){
   for(const [i,q] of approved.fields.entries()){
     if(!['dial','city','combo'].includes(q.kind))continue
     const value=approved.answers[i]
     const selected=async()=>matches(q.kind,await page.evaluate(comboState,q.key,'selected'),value)
     if(await selected())continue
-    if(!fill||!(await dropdown(page,q,value)).length||!(await selected()))return false
+    if(!fill||!(await dropdown(page,q,value,cityQuery)).length||!(await selected()))return false
   }
   return true
 }

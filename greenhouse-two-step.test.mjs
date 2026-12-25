@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {accepted,selectedCity,isSetup,setupFor,attachTwoStep,twoStepDocuments} from './greenhouse-two-step.mjs'
+import {accepted,citySearch,stopStage,selectedCity,isSetup,setupFor,attachTwoStep,twoStepDocuments} from './greenhouse-two-step.mjs'
 
 test('two-step uses the reviewed résumé without changing the stored cover letter',()=>{
  const docs=Object.freeze({resume:'Reviewed résumé',coverLetter:'Saved letter',version:2})
@@ -71,4 +71,47 @@ test('two uploads require the exact ordered pair of setup fields and independent
  assert(pair.resume.matches(fd)&&!pair.coverLetter.matches(fd))
  fd.set('key',data.cover_letter.key)
  assert(pair.coverLetter.matches(fd)&&!pair.resume.matches(fd))
+})
+
+test('short city query keeps the approved answer and binds the expanded display to a unique US feature',()=>{
+ const reviewed='Orlando, FL, United States'
+ for(const answer of [reviewed,'Orlando, FL','Orlando, Florida, USA'])assert.equal(citySearch(answer),'Orlando, FL')
+ for(const invalid of ['Orlando','Orlando, FL, Canada','Orlando, CA','Orlando, FL, US, FL',null])assert.equal(citySearch(invalid),null)
+ const properties={name:'Orlando',locality:'Orlando',label:'Orlando, FL, USA',layer:'locality',
+   region:'Florida',region_a:'FL',country:'United States',country_a:'USA'}
+ const geometry={type:'Point',coordinates:[-81.3792,28.5383]}
+ const select=(...features)=>selectedCity({features},reviewed,true)
+ const row={properties,geometry}
+ const other={geometry,properties:{...properties,name:'Orlando Island',locality:'Orlando Island',label:'Orlando Island, FL, USA'}}
+ assert.deepEqual(select(other,row),{reviewed,label:'Orlando, Florida, United States',longitude:-81.3792,latitude:28.5383})
+ assert.equal(select(other),null)
+ assert.equal(select(row,{...row,properties:{...properties,label:'Orlando, Florida, United States'}}),null)
+ for(const change of [{name:'Orlando Island'},{locality:'Town of Orlando'},{region:'Other'},{region_a:'GA'},
+     {country:'Other'},{country_a:'CAN'},{layer:'county'},{label:'Orlando, GA, USA'}]){
+   assert.equal(select({geometry,properties:{...properties,...change}}),null)
+ }
+ for(const coordinates of [[],[2,3,4],[180,91],['-81',28],null,{}]){
+   assert.equal(select({properties,geometry:{...geometry,coordinates}}),null)
+ }
+})
+test('stop diagnostics contain only fixed progress labels and distinguish upload from application',()=>{
+ const marker='private data must never appear'
+ const g={url:marker,error:marker}
+ const step=(extra,expected)=>assert.equal(stopStage(Object.assign(g,extra)),expected)
+ step({},'before_city_lookup')
+ step({lookup:marker},'city_response')
+ step({city:marker},'city_selection')
+ step({cityChecked:true},'form_answers')
+ const ready={name:marker}
+ step({expected:marker,ready},'attachment_input')
+ for(const [key,stage] of [['req','attachment_body'],['bodyRead','attachment_fields'],
+    ['fieldsChecked','attachment_verification'],['sent','attachment_response'],['uploaded','form_readback']]){
+   ready[key]=true
+   step({},stage)
+ }
+ step({clicked:true},'application_request')
+ step({post:marker},'application_payload')
+ step({packetChecked:true},'application_authorization')
+ step({postSent:true},'application_response')
+ step({accepted:true,responseOK:true},'confirmation')
 })
