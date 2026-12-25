@@ -1,3 +1,4 @@
+import CareerEvidence from './CareerEvidence'
 import {useModels} from './routing/ModelContext'
 import {reviewTask,selectModel} from './routing/models.mjs'
 import {guidance,sections} from './resume-sections.mjs'
@@ -45,7 +46,7 @@ function Conversation({readPosting,job,profile,field,q,label,value,part,mode,onU
   const prompt=useRef<HTMLTextAreaElement>(null)
   const [resolved,setResolved]=useState<any>(null)
   const role=resolved?.original===job?resolved.role:job
-  const base=useMemo(()=>reviewInput({job:role,profile,q,label,part,text:part.text,request:'',turns}),[role,profile,q,label,part,turns])
+  const base=useMemo(()=>reviewInput({job:role,profile,q,label,part,text:part.text,request:question,turns}),[role,profile,q,label,part,turns,question])
   const input={...base,request:question}
   const lookup=lookupKind(input)
   const {route:routing,client}=selectModel(models,reviewTask(input,field))
@@ -97,6 +98,7 @@ function Conversation({readPosting,job,profile,field,q,label,value,part,mode,onU
     <div className={c.bar}><b>{field?label:explain?'Understand this question':'Review this answer'}</b>
       <small>{status==='checking'?'Checking AI…':available?lookup?'Posting lookup · No model':routing.label+' · '+routing.persona:'On-device AI unavailable'}</small>
     </div>
+    <CareerEvidence career={input.career} hosted={backend!=='browser'}/>
     {part.section&&<small>{guidance(part.section)}</small>}
     {status==='unavailable'&&<p>Open Ascend in a browser with built-in AI, such as a supported desktop version of Chrome. You can still edit and save your answers here.</p>}
     {download&&<p>The first request downloads the browser’s AI model, which can take several GB.</p>}

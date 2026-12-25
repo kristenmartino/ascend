@@ -12,7 +12,7 @@ import s from './Quality.module.css'
 export default function QualityPanel({profile,job,ids,family,focus,sample,status,courseChoices,localGenerate}:any){
   const [questions,change]=useState<any[]>([])
   const [library,load]=useState<any>({})
-  const [styleCodes,selectStyle]=useState<string[]>([])
+  const [styleCodes,selectStyle]=useState<string[]>(profile.library?.styles||[])
   const [research,note]=useState({url:'',checkedOn:'',note:''})
   const [error,fail]=useState('')
   const [preview,show]=useState<any>()

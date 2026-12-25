@@ -1,4 +1,5 @@
 import {useHosted} from './routing/ModelContext'
+import {withHistory} from './career-context.mjs'
 import {useEvidence,EarlierAttempt,PersonalPreferences} from './PersonalReview'
 import OneTimeReview from './OneTimeReview'
 import {previousAttempt} from './reconcile.mjs'
@@ -76,7 +77,8 @@ export default function Workspace({supervisedStatus,oneReview,reviewRole,persona
   const [preparing,prepare]=useState(false)
   const lockedUI=busy||preparing
   const [threads,setThreads]=useState<any>({})
-  const [profile,setProfile]=useState<any>(null)
+  const [file,setProfile]=useState<any>(null)
+  const profile=useMemo(()=>withHistory(file,data.jobs),[file,data.jobs])
   const [page, pageTo] = useState(0)
   const [view, setView] = useState(()=>{
     const hash=typeof window!=='undefined'?window.location.hash:''

@@ -118,6 +118,18 @@ Test sign-in with two authorized accounts and check denial with an unlisted acco
 
 ## Tailoring
 
+### Career library and application chat
+
+Connect a profile in **Tailor** or **Materials → Chat about this application**. The same profile applies in this tab to batch preparation, single-role drafting and review. Use **Tailor → Career library** to attach the matching Knowledge Base projects.json, choose writing preferences or star the current résumé for the selected role family. **Download private profile** saves these choices locally. Reconnect the downloaded copy next time. Keep it private.
+
+The starting reference is the closest star in the chosen family. Ascend also compares up to three other approved résumé versions from matching shared applications. Each reference can prioritize existing approved examples and skills. The original documents, contact headers and unsupported claims are never copied into new drafts. Check the matched references in Career library. Closely matching edited bullets under a recognized employer can be explicitly confirmed for future use. Preserve the original file to revert. Saving a draft alone never updates your profile.
+
+Hybrid batch preparation requests a complete posting and leaves an incomplete job for individual review. **Tailor** still allows a preliminary preview. Review **Choose examples**, **Credentials & coursework** and the requirement check before replacing any material. Check every suggestion and the final PDF.
+
+In application chat use **Add AI projects** or type “Add all relevant AI projects to my résumé.” Check the proposed independent and course projects before inserting them. Review-only records stay local and cannot be inserted. Saving in Materials creates a new version. To compare instead, use **Evaluate project selection**. The browser can fall back to local matching if a model cannot rank the alternatives.
+
+Expand **Career evidence** to inspect the matches before asking. A refreshed posting may change the selection. Hosted résumé and letter editing and application chat can receive approved examples, scope limits, skills, education and selected style instructions. The designated applicant's hosted requests run automatically and may incur charges. Choose **Use on-device AI** to keep model review local. No raw library, other applications, screening answers or prior chat turns enter hosted application chat.
+
 To test without an account, open `/sample`. The two fictional jobs use the same preview as the private workspace. The sample has no access to workspace data and cannot save a draft.
 
 Open an unsubmitted role, choose Tailor and select your private Ascend-Profile.json on this device. The app keeps the parsed profile in the current tab until you disconnect, refresh or sign out. Each member who wants to generate drafts needs a local copy. Members can review saved materials without a profile.

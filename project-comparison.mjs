@@ -43,7 +43,7 @@ export function candidates(rows,p,job){
   for(const item of p?.learning?.projects||[])if(item.projectStatus==='Passed')
     if(!current.some(r=>norm(r.text).includes(norm(item.name))))add(item.name+': '+item.text,false,['Course project'])
   const sorted=[...pool.values()].sort((a,b)=>b.score-a.score)
-  const options=sorted.filter(x=>!x.selected).slice(0,3)
+  const options=sorted.filter(x=>!x.selected)
   return sorted.filter(x=>x.selected||options.includes(x)).map((x,i)=>({...x,id:'P'+(i+1)}))
 }
 const str={type:'string'}
@@ -103,7 +103,7 @@ export function comparison(items,raw,posting,connected,failure='',reduced=false)
   })
   const intro=[ranked?(reduced?'On-device AI ranked projects using posting excerpts and project details.':'On-device AI ranked projects by fit for this role.'):
     (failure||'The AI response failed checks for a complete ranking with verifiable posting excerpts.')+' Ranked locally by shared terms in the job description and project examples.',
-    list.some(x=>!x.selected)?'Alternatives include up to three profile projects shortlisted by shared terms.':'',
+    list.some(x=>!x.selected)?'Compared all identified profile alternatives.':'',
     !connected?'Connect a matching profile to compare additional projects.':!list.some(x=>x.selected)?'No current project section identified.':!list.some(x=>!x.selected)?'No additional projects found.':''].filter(Boolean).join(' ')
   return [intro,...lines].join('\n\n')
 }

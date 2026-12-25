@@ -18,9 +18,10 @@ export function relevance(kind,item){
   if(kind==='reporting'&&reports(t))return /\bsynthetic\b/i.test(t)||item.job==='EMP-INDEPENDENT'?1:7
   return 0
 }
-export function previewPlan(profile,job,family='',focus=''){
+export function previewPlan(profile,job,family='',focus='',options={}){
   const kind=focusOf(job)
-  const plan=planDraft(profile,job,family||(kind==='rollout'?'RF-TPM':''),focus)
+  const delivery=kind==='rollout'||/\b(?:program|project) manager\b/i.test(job.title)&&!/\bproduct manager\b/i.test(job.title)
+  const plan=planDraft(profile,job,family||(delivery?'RF-TPM':''),focus,options)
   if(plan.learning)for(const c of plan.learning.credentials){
     if(c.id==='EDU-MSFT-AGENTIC'&&profile.education.includes(c.label))c.selected=true
   }
