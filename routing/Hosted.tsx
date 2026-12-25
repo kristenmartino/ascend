@@ -1,7 +1,8 @@
 import {useEffect,useRef,useState,type ReactNode} from 'react'
 import {ModelContext} from './ModelContext'
 import {createRouter,plan} from './models.mjs'
-import {prepare,project,dollars,cap,clientWait} from './packet.mjs'
+import {prepare,project,dollars,clientWait} from './packet.mjs'
+import {summary,cost} from './spending.mjs'
 import s from './Hosted.module.css'
 
 const pick:any=plan
@@ -11,21 +12,20 @@ async function digest(text:string){
   return [...new Uint8Array(buf)].map(n=>n.toString(16).padStart(2,'0')).join('')
 }
 function connector(send:Function,root:AbortSignal){
-  let left=8
   function open(route:any,options:any){
     const session=new AbortController()
     let used=false
     return {
       destroy(){session.abort()},
       async prompt(input:string,opts:any={}){
-        if(used||left<1)throw Error('Start a new drafting session.')
+        if(used)throw Error('Start a new drafting session.')
         used=true
         const signal=AbortSignal.any([root,session.signal,options.signal,opts.signal].filter(Boolean))
         signal.throwIfAborted()
         const packet=project(route,input)
         const spec=prepare(packet)
         if(spec.route.model!==route.model||spec.route.effort!==route.effort)throw Error('Selection changed.')
-        const result=await send(spec,packet,signal,()=>{if(left<1)throw Error('Session complete.');left--})
+        const result=await send(spec,packet,signal)
         signal.throwIfAborted()
         return result
       }
@@ -34,9 +34,13 @@ function connector(send:Function,root:AbortSignal){
   return createRouter({device:(window as any).LanguageModel,allows:(r:any)=>r.task!=='tailoring',
     connectors:targets.map(({model,effort})=>({model,effort,open}))})
 }
-type Props={children:ReactNode,session:()=>Promise<any>,actor:string}
-export default function Hosted({children,session,actor}:Props){
+type Props={children:ReactNode,session:()=>Promise<any>,actor:string,autoEnable:boolean}
+export default function Hosted({children,session,actor,autoEnable}:Props){
   const [models,set]=useState<any>(null)
+  const [ledger,update]=useState<ReturnType<typeof summary>>(null)
+  const [saving,save]=useState(false)
+  const [ackError,warn]=useState(false)
+  const preference='ascend.deviceOnly.'+actor
   const [notice,notify]=useState('')
   const [busy,wait]=useState(false)
   const [pending,show]=useState<any>(null)
@@ -46,7 +50,18 @@ export default function Hosted({children,session,actor}:Props){
   const dialog=useRef<HTMLDialogElement>(null)
   const current=useRef(session)
   current.current=session
-  useEffect(()=>()=>controller.current?.abort(),[])
+  useEffect(()=>{
+    let enable=autoEnable
+    try{if(sessionStorage.getItem(preference))enable=false}catch{}
+    if(enable)void start()
+    return ()=>controller.current?.abort()
+  },[actor,autoEnable])
+  function record(row:any){
+    const next=summary(row)
+    if(!next)throw Error('Usage unavailable')
+    update(prev=>prev&&BigInt(prev.spent)>BigInt(next.spent)?prev:
+      {...next,seen:Math.max(next.seen,prev?.seen??0)})
+  }
   useEffect(()=>{
     if(!pending)return
     const el=dialog.current!
@@ -66,14 +81,17 @@ export default function Hosted({children,session,actor}:Props){
       const ref=failure?.id
       if(body.action==='dispatch'&&response.status===422&&ref===body.ticket.id&&failure.settled===true&&
         Number.isSafeInteger(failure.charge)&&failure.charge>0&&failure.charge<=body.ticket.reserve)
-        throw Object.assign(Error('Draft withheld'),{metered:failure.charge,limited:failure.discard==='output-limit'})
+        {
+          record(failure.spending)
+          throw Object.assign(Error('Draft withheld'),{metered:failure.charge,limited:failure.discard==='output-limit'})
+        }
       if(body.action==='dispatch'&&ref===body.ticket.id)
         throw Object.assign(Error('Check request'),{reference:ref})
       throw Error()
     }
     return response.json()
   }
-  async function send(spec:any,packet:any,signal:AbortSignal,count:Function){
+  async function send(spec:any,packet:any,signal:AbortSignal){
     if(active.current)throw Error('Finish the current request.')
     active.current=true
     let sent=false
@@ -86,6 +104,7 @@ export default function Hosted({children,session,actor}:Props){
       for(;;){
         const quote=await request({action:'quote',hash,reserve,model:route.model},signal)
         signal.throwIfAborted()
+        record(quote.spending)
         ticket=quote.ticket
         if(ticket.actor!==actor||ticket.hash!==hash||ticket.model!==route.model||ticket.reserve!==reserve||
           !Number.isSafeInteger(ticket.expires)||ticket.expires<=Date.now())throw Error()
@@ -103,55 +122,81 @@ export default function Hosted({children,session,actor}:Props){
           function cancel(){finish('cancel')}
           signal.addEventListener('abort',cancel,{once:true})
           setExpired(false)
-          show({ticket,available:quote.available,route,wire,finish})
+          show({ticket,route,wire,finish})
         })
         signal.throwIfAborted()
         if(choice==='cancel'){notify('Cancelled. Nothing sent to the provider.');throw Error('Cancelled')}
         if(choice==='send'&&Date.now()<ticket.expires)break
         if(choice!=='refresh')throw Error()
       }
-      count()
       sent=true
       notify('Waiting for '+route.label+'…')
       const result=await request({action:'dispatch',consent:'send-once',ticket,packet},signal)
       signal.throwIfAborted()
       if(result.id!==ticket.id||typeof result.value!=='string'||!(result.charge>0&&result.charge<=reserve))throw Error()
-      notify(route.label+' · '+dollars(result.charge)+' counted against the shared limit.')
+      record(result.spending)
+      notify(route.label+' · '+cost(result.charge)+' counted.')
       return result.value
     }catch(e:any){
       if(!signal.aborted&&e.metered)notify((e.limited?'The response reached its output limit. ':'The response was unusable. ')+
-        'No draft was saved. '+(e.metered/10000000).toFixed(7).replace(/0+$/,'').replace(/\.$/,'')+' USD counted against the shared limit.')
+        'No draft was saved. '+cost(e.metered)+' counted.')
       else if(!signal.aborted&&e.reference)notify('Check request '+e.reference+' before trying again. Uncertain charges stay reserved.')
-      else if(!signal.aborted&&e.message!=='Cancelled')notify(sent?'Draft unavailable. Check usage before trying again. Uncertain charges stay reserved.':'Cannot reserve this request. Check permissions and budget.')
+      else if(!signal.aborted&&e.message!=='Cancelled')notify(sent?'Draft unavailable. Check usage before trying again. Uncertain charges stay reserved.':'Cannot reserve this request. Check permissions and pending charges.')
       throw e
     }finally{active.current=false}
   }
-  async function toggle(){
+  function toggle(){
+    try{
+      if(models)sessionStorage.setItem(preference,'1')
+      else sessionStorage.removeItem(preference)
+    }catch{}
+    if(models){controller.current?.abort();set(null);notify('Hosted AI off.');return}
+    void start()
+  }
+  async function start(){
     controller.current?.abort()
-    if(models){set(null);notify('Hosted AI off.');return}
     const c=new AbortController()
     controller.current=c
     wait(true)
     try{
-      const {available}=await request({action:'status'},c.signal)
+      const result=await request({action:'status'},c.signal)
       c.signal.throwIfAborted()
-      if(!(available>0))throw Error()
+      record(result.spending)
       set(connector(send,c.signal))
-      notify(dollars(available)+' available. Review each request before sending.')
-    }catch{notify('Hosted drafting unavailable. Check your access and the shared spending limit.')}
-    finally{wait(false)}
+      notify('Hosted AI on. Review each request before sending.')
+    }catch{if(!c.signal.aborted)notify('Hosted drafting unavailable. Check access and pending charges.')}
+    finally{if(!c.signal.aborted)wait(false)}
   }
+  async function acknowledge(step:number){
+    save(true)
+    warn(false)
+    try{
+      const result=await request({action:'ack',step},AbortSignal.timeout(15000))
+      record(result.spending)
+    }catch{warn(true)}
+    finally{save(false)}
+  }
+  const total=ledger&&<>Shared usage {cost(ledger.spent)}{ledger.unverified!=='0'&&
+    <> including {cost(ledger.unverified)} unverified</>}. No spending limit. Next alert at ${(ledger.reached+1)*10}.</>
+  const alert=ledger&&ledger.reached>ledger.seen&&<div className={s.alert} role="alert">
+    <strong>Hosted AI spending reached ${(ledger.seen+1)*10}.</strong>
+    <button type="button" disabled={saving} onClick={()=>acknowledge(ledger.seen+1)}>Dismiss ${(ledger.seen+1)*10} alert</button>
+    {ackError&&<span>Could not dismiss. Try again later.</span>}
+  </div>
   return <ModelContext.Provider value={models}>
     <section className={s.bar} aria-label="Drafting provider">
       <button type="button" onClick={toggle} disabled={busy} aria-pressed={!!models}>{models?'Use on-device AI':'Enable hosted drafting'}</button>
-      <span role="status">{notice||'On-device AI · Hosted requests require separate approval.'}</span>
+      <span role="status">{busy?'Checking hosted AI…':notice||'On-device AI · Hosted requests require separate approval.'}</span>
+      {ledger&&<span>{total}</span>}
+      {!pending&&alert}
     </section>
     {children}
     <dialog ref={dialog} className={s.modal} aria-labelledby="draft-consent" onCancel={e=>{e.preventDefault();pending?.finish('cancel')}}>
       {pending&&<>
         <h2 id="draft-consent">Review before sending</h2>
         <p>{pending.route.provider==='google'?'Google':'OpenAI'} · {pending.route.model} · {pending.route.effort} · {pending.route.task} {pending.route.persona}</p>
-        <p>One request, up to <b>{dollars(pending.ticket.reserve)}</b>. Shared balance {dollars(pending.available)} of {dollars(cap)}. No automatic refill.</p>
+        <p>One request, up to <b>{dollars(pending.ticket.reserve)}</b>. {total}</p>
+        {alert}
         <p>The provider receives the text below. Review it for private details. Storage is disabled for this request. Provider retention policies may still apply. No application will be submitted.</p>
         <pre dir="ltr" tabIndex={0} aria-label="Exact provider request">{pending.wire}</pre>
         {expired&&<p role="status">This quote expired. Your draft is still here. Refresh the quote, then review the request again before sending.</p>}

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {handle,production,generate,digest,readUsage} from './service.mjs'
-import {prepare,project,cap} from './packet.mjs'
+import {prepare,project} from './packet.mjs'
 import {askReview,reviewInput} from '../review-ai.mjs'
 import {sampleJobs,sampleProfile} from '../sample-data.mjs'
 import {prepare as workshop} from '../quality/package.mjs'
@@ -16,12 +16,13 @@ const packet=project({task:'letter',persona:'editor'},JSON.stringify(input))
 const spec=prepare(packet)
 const result={model:spec.route.model,status:'completed',usage:{input_tokens:300,output_tokens:50,total_tokens:350},
   output:[{type:'message',status:'completed',role:'assistant',content:[{type:'output_text',text:'{"feedback":"","draft":"I prepared reports weekly."}'}]}]}
+const counted={spent:'3200000000',unverified:'10000',seen:31,reached:32}
 function fixture(){
   const calls=new Set(),sent=[]
   let pending=false
   const host={actors:[actor,other],origin,secret:'a'.repeat(64),enabled:true,account:async()=>actor,now:()=>500,
     ledger:async(auth,user,action,id)=>{
-      if(action==='balance')return pending?null:cap
+      if(action==='usage')return pending?null:counted
       if(action==='reserve'){
         if(pending||calls.has(id))return false
         pending=true;calls.add(id);return true
@@ -30,7 +31,7 @@ function fixture(){
       assert.ok(['settle','cancel'].includes(action))
       assert.ok(pending)
       pending=false
-      return true
+      return action==='settle'?counted:true
     },
     send:async(route,wire)=>{sent.push(wire);return result}}
   const call=(body,h=headers)=>handle({method:'POST',headers:h,body},host)
@@ -57,12 +58,12 @@ test('independent server selection, two minute binding, stale activity, member c
   assert.equal(calls.size,0)
   host.now=()=>600
   const [status,r]=await call(request)
-  assert.equal(status,200);assert.equal(r.charge,11000)
+  assert.equal(status,200);assert.equal(r.charge,11000);assert.deepEqual(r.spending,counted)
   assert.equal((await call(request))[0],409)
   assert.deepEqual(sent,[spec.wire])
 })
 
-test('fail closed on missing configuration, anonymous or unapproved identities and insufficient budget',async()=>{
+test('fail closed on missing configuration, anonymous or unapproved identities and invalid spending ledger',async()=>{
   const {call,host,quote,sent}=fixture()
   const request=await quote()
   for(const env of [{},{VERCEL_ENV:'preview',ASCEND_AI_ENABLED:'1'}])assert.ok(!production(env).enabled)
@@ -72,7 +73,7 @@ test('fail closed on missing configuration, anonymous or unapproved identities a
   assert.equal((await call(request))[0],403)
   host.account=async()=>actor;host.ledger=async()=>0
   assert.equal((await call(request))[0],409)
-  assert.equal((await call({action:'quote',reserve:1,hash:'a'.repeat(64),model:spec.route.model}))[0],402)
+  assert.equal((await call({action:'quote',reserve:1,hash:'a'.repeat(64),model:spec.route.model}))[0],409)
   assert.equal(sent.length,0)
 })
 
@@ -153,7 +154,7 @@ test('expired consent, disconnect and identity changes before dispatch release o
       return r
     }
     assert.equal((await handle({method:'POST',body:request,headers,signal:ctrl.signal},host))[0],403)
-    assert.equal(await ledger('',actor,'balance'),cap)
+    assert.equal(await ledger('',actor,'usage'),counted)
     assert.equal(calls.size,1)
     assert.equal(sent.length,0)
   }
@@ -174,7 +175,7 @@ test('a lost reserve reply is reconciled by nonce and never causes a second send
   assert.equal(r.id,request.ticket.id)
   assert.deepEqual(actions,[['reserve',r.id],['inspect',r.id]])
   assert.equal(sent.length,0)
-  assert.equal(await ledger('',actor,'balance'),null)
+  assert.equal(await ledger('',actor,'usage'),null)
 })
 
 test('Astra gets time for generation and reconciliation only on dispatch',async t=>{
@@ -309,7 +310,7 @@ test('Astra package writer checks the meter separately and never releases discar
     else{
       const charge=300*80+response.usage.output_tokens*400
       assert.deepEqual(settles,[[q.ticket.id,charge,model]])
-      if(status===422)assert.deepEqual(r,{id:q.ticket.id,settled:true,discard:reason,charge})
+      if(status===422)assert.deepEqual(r,{id:q.ticket.id,settled:true,spending:counted,discard:reason,charge})
     }
     assert.equal((await call(request))[0],409)
     assert.equal((await call({action:'status'}))[0],status===502?409:200)
@@ -367,7 +368,7 @@ test('Astra package critic accepts plain text and discards only known metered fa
       assert.equal(events[0].reason,reason)
       assert.ok(!('value' in r))
       assert.ok(!JSON.stringify([events,r]).includes('private'))
-      if(status===422)assert.deepEqual(r,{id:q.ticket.id,settled:true,discard:reason,charge:300*80+raw.usage.output_tokens*400})
+      if(status===422)assert.deepEqual(r,{id:q.ticket.id,settled:true,spending:counted,discard:reason,charge:300*80+raw.usage.output_tokens*400})
       else assert.equal(r.settled,undefined)
     }
     assert.equal((await call(request))[0],409)
@@ -450,4 +451,16 @@ test('long revisions retain every source, check and instruction under the existi
   assert.throws(()=>prepare(packet({...original,feedback:original.feedback+'y'.repeat(101)})))
   assert.equal(packet({...original,task:task+'!'}).input.task,task+'!')
   assert.equal(project({...route,persona:'writer'},clean(original)).input.task,task)
+})
+
+test('a spending notice can be acknowledged only for the signed-in actor without dispatch',async()=>{
+  const {host,call,sent}=fixture()
+  assert.deepEqual(await call({action:'status'}),[200,{spending:counted}])
+  const actions=[]
+  host.ledger=async(...args)=>{actions.push(args);return {...counted,seen:32,irrelevant:'private'}}
+  for(const step of [null,0,-1,0.5,'32',2147483648])
+    assert.equal((await call({action:'ack',step}))[0],400)
+  assert.deepEqual(await call({action:'ack',actor:other,step:32}),[200,{spending:{...counted,seen:32}}])
+  assert.deepEqual(actions,[[headers.authorization,actor,'ack',null,32,'']])
+  assert.deepEqual(sent,[])
 })

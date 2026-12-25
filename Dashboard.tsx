@@ -443,7 +443,7 @@ export default function Home() {
     </Head>
     <style jsx global>{`body{margin:0}`}</style>
     {snapshot ? !snapshot.preview&&process.env.NEXT_PUBLIC_ASCEND_HOSTED==='1'?
-      <Hosted key={refreshId} session={activeSession} actor={session.current!.user.id}>{workspaceView}</Hosted>:workspaceView
+      <Hosted autoEnable={role==='applicant'} key={refreshId} session={activeSession} actor={session.current!.user.id}>{workspaceView}</Hosted>:workspaceView
       : <SignIn login={login} busy={busy} error={error} configured={configured}/>}
   </>
 }

@@ -1,5 +1,7 @@
 // Run on a hosted build compiled only with the fictional Supabase URL.
 // Every request is intercepted. There is no real provider, account or payment.
+import {createHash} from 'node:crypto'
+import {pin} from '../signed-materials.mjs'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {launchBrowser} from '../employer-browser.mjs'
@@ -8,6 +10,10 @@ import {sampleProfile,sampleJobs} from '../sample-data.mjs'
 import {submissionHold,workspacePaused} from '../submission-pause.mjs'
 
 const origin='https://ascend-test.invalid',actor='mock',email='fixture@example.org'
+// Only the intercepted fixture assets use the synthetic applicant identity.
+const applicant=process.env.ASCEND_AUTO_FIXTURE==='1'
+const match=createHash('sha256').update(JSON.stringify(['recipient.v1',pin,email])).digest('hex')
+const original=(await readFile('signed-materials.mjs','utf8')).match(/const recipient='([0-9a-f]{64})'/)[1]
 const data=saveJob(workspace(),{...blankJob(),...sampleJobs[0],postingInfo:{kind:'edited'}},email,'save')
 data.dailyBatch={ids:[data.jobs[0].id],date:today()}
 assert(submissionHold&&workspacePaused(data))
@@ -17,6 +23,7 @@ try{
  await p.setViewport({width:1220,height:900})
  p.setDefaultTimeout(6000)
  const quotes=[],sends=[],errors=[]
+ let seen=2
  await p.setRequestInterception(true)
  p.on('pageerror',e=>errors.push(e.message))
  p.on('request',async req=>{
@@ -27,23 +34,32 @@ try{
   if(req.method()==='GET'&&(path==='/'||path.startsWith('/_next/static/'))){
    const file=path==='/'?'.next/server/pages/index.html':'.next'+path.slice(6)
    const contentType=path==='/'?'text/html; charset=utf-8':path.endsWith('.css')?'text/css':'application/javascript'
-   return req.respond({status:200,contentType,body:await readFile(file)})
+   let body=await readFile(file)
+   if(applicant&&path.endsWith('.js'))body=Buffer.from(body.toString().replaceAll(original,match))
+   return req.respond({status:200,contentType,body})
   }
   const json=body=>req.respond({status:200,contentType:'application/json',body:JSON.stringify(body)})
   if(path==='/auth/v1/token')return json({access_token:'mock',expires_at:2100000000,user:{email,id:actor}})
+  if(path==='/rest/v1/rpc/shared_review_role')return json('member')
   if(path==='/api/draft'&&req.method()==='POST'){
    const b=JSON.parse(req.postData())
-   const available=300000000
-   if(b.action==='status')return json({available})
+   const spending={spent:sends.length?'300000000':'299999999',seen,unverified:'1000000'}
+   if(b.action==='status')return json({spending})
+   if(b.action==='ack'){
+    assert.equal(b.step,3)
+    seen=b.step
+    return json({spending:{...spending,seen}})
+   }
    if(b.action==='quote'){
     const n=quotes.push(b)
-    return json({ticket:{...b,id:'test'+n,actor,expires:Date.now()+(n===2?850:120000)},available})
+    return json({ticket:{...b,id:'test'+n,actor,expires:Date.now()+(n===2?850:120000)},spending})
    }
    if(b.action==='dispatch'){
     sends.push([b.ticket.id,b.packet.persona,b.consent])
+    spending.spent=String(299999999+sends.length)
     const draft={resume:'• '+sampleProfile.items[0].text,coverLetter:'I built Power BI reports.',answers:[],
       notes:{letterIds:['report'],answerIds:[],gaps:[]}}
-    return json({id:b.ticket.id,charge:1,value:b.packet.persona==='writer'?JSON.stringify(draft):'Keep the internal scope.'})
+    return json({id:b.ticket.id,charge:1,spending,value:b.packet.persona==='writer'?JSON.stringify(draft):'Keep the internal scope.'})
    }
   }
   if(req.method()!=='GET')return deny()
@@ -66,7 +82,7 @@ try{
  await p.type('input[name=password]','fixture')
  await click('Sign in')
  await click('Daily applications')
- await click('Enable hosted drafting')
+ if(!applicant)await click('Enable hosted drafting')
  await p.waitForSelector('[aria-label="Drafting provider"] button[aria-pressed=true]')
  await click('Edit Draft','article')
  await click('Tailor','dialog')
@@ -81,8 +97,16 @@ try{
  await click('Preview package')
  await click('Review with automatic')
  const modal='dialog[aria-labelledby="draft-consent"][open]'
+ assert.equal(sends.length,0)
+ await p.waitForSelector(modal)
+ assert.match(await p.$eval(modal,e=>e.innerText),/Next alert at \$30/)
  await click('Send once',modal)
  await p.waitForFunction(s=>document.querySelector(s)?.innerText.includes('package critic'),{},modal)
+ const banner=modal+' [role=alert]'
+ assert.match(await p.$eval(banner,e=>e.innerText),/spending reached \$30/)
+ await click('Dismiss $30 alert',modal)
+ await p.waitForSelector(banner,{hidden:true})
+ assert.equal(sends.length,1)
  const wire=()=>p.$eval(modal+' pre',e=>e.textContent)
  const before=await wire()
  assert.equal(JSON.parse(before).reasoning.effort,'medium')
@@ -97,6 +121,7 @@ try{
  await p.waitForFunction(s=>document.querySelector(s)?.innerText.includes('Send once'),{},modal)
  assert.equal(await wire(),before)
  assert.deepEqual(quotes[1],quotes[2])
+ assert.equal(await p.$(banner),null)
  assert.equal(sends.length,1)
  await click('Send once',modal)
  await p.waitForFunction(s=>document.querySelector(s)?.innerText.includes('package revision'),{},modal)
@@ -104,6 +129,19 @@ try{
  await p.waitForSelector(modal,{hidden:true})
  assert.deepEqual(sends,[['test1','writer','send-once'],['test3','critic','send-once']])
  assert.equal(quotes.length,4)
+ assert.equal(seen,3)
+ if(applicant){
+  await p.goto("about:blank")
+  await p.goto(origin,{waitUntil:"networkidle0"})
+  await p.type('input[name=email]',email)
+  await p.type('input[name=password]','fixture')
+  await click('Sign in')
+  await p.waitForSelector('[aria-label="Drafting provider"] button[aria-pressed=true]')
+  assert.equal(await p.$('[aria-label="Drafting provider"] [role=alert]'),null)
+  await click('Use on-device AI')
+  await p.waitForSelector('[aria-label="Drafting provider"] button[aria-pressed=false]')
+  assert.equal(sends.length,2)
+ }
  assert.deepEqual(errors,[])
  console.log('Writer sent once. Expired critic stopped. Manual refresh preserved the text and required separate approval. Revision cancelled.')
 }finally{await browser.close()}
