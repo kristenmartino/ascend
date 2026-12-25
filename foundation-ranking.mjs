@@ -1,3 +1,4 @@
+import {responsibilities} from './duty-signals.mjs'
 import {clean,classify} from './foundation-roles.mjs'
 import {ranker} from './evidence-terms.mjs'
 
@@ -65,6 +66,48 @@ const signals={
 function strengths(text){
   return Object.fromEntries(Object.entries(signals).map(([topic,rules])=>[topic,rules.filter(re=>re.test(text)).length]))
 }
+// Evaluate paired signals in one sentence or bullet. An optional tool
+// several paragraphs away should not turn analysis into a dashboard job.
+function dutyFit(raw,heading){
+  const signals=responsibilities(raw,heading)
+  const {parts,text:description}=signals
+  const duties=strengths(description),title=strengths(heading)
+  const has=re=>re.test(description)
+  const owns=(verb,object)=>parts.some(t=>verb.test(t)&&object.test(t))
+
+  // Assessments for training data ask for domain expertise. An AI team
+  // or a model consuming the output does not imply AI product ownership.
+  const assessment=/\b(?:assessment|annotation|evaluators?)\b/.test(heading)&&
+    has(/\b(?:ai training|training (?:examples|data)|annotation|training systems)\b/)
+  if(assessment)title.ai=0
+  if(assessment||(!signals.aiProduct&&!signals.solutions&&!(title.ai&&title.product)))duties.ai=0
+
+  if(signals.product)duties.platform=Math.max(1,duties.platform)
+
+  const pricing=has(/\b(?:pricing models?|pricing strategy)\b/)&&
+    has(/\b(?:optimi[sz]\w*|test) (?:\w+ ){0,3}pricing\b|\bpricing plans?\b/)
+  const clients=/\b(?:client|customer) analytics\b/.test(heading)||has(/\b(?:client|customer) reporting\b/)
+  const reusable=clients&&has(/\b(?:trusted|reusable|curated|governed) (?:data ?sets?|data models?|data assets?)\b/)&&
+    has(/\b(?:automat\w*|self service)\b/)
+  if(reusable)duties.insights=Math.max(2,duties.insights)
+  const accuracy=/\b(?:revenue operations|sales operations|revops)\b/.test(heading)&&
+    owns(/\b(?:validate|accurate|accuracy|reliable)\b/,/\b(?:dashboards?|reports?|metrics)\b/)
+  const tracking=owns(/\b(?:build|develop|create|maintain)\w*\b/,
+    /\bdashboards?\b.{0,50}\b(?:track|monitor|measure)\w* (?:kpis?|key performance indicators?)\b/)
+  // One emphasis per specialty, even if several related signals fire.
+  const commercial=signals.forecast||signals.commercial||accuracy
+  const reporting=signals.reporting&&!signals.discovery&&!title.insights&&!reusable
+  const emphasis={
+    'AI Solutions Architect':signals.solutions?2:0,
+    'Project Manager / Delivery Lead':signals.delivery&&!signals.solutions&&!title.insights?2:0,
+    'Data Product Manager':signals.product?2:0,
+    'Data Analyst':signals.discovery?2:pricing?1:0,
+    'BI Analyst':commercial||tracking?2:reporting?1.25:0,
+    'Product Manager / Product Owner':signals.integration||assessment&&title.product?1:0
+  }
+  return {description,duties,title,emphasis}
+}
+
 function alignment(label,s){
   switch(label){
     case 'AI Product Manager':return s.ai && s.ai+.8*s.product
@@ -84,8 +127,7 @@ const mean=values=>values.reduce((sum,x)=>sum+x,0)/Math.max(1,values.length)
 export function rankFoundations(p,job,family){
   const stars=p.library?.stars||[]
   if(!stars.length)return []
-  const description=clean(job.description||'')
-  const duties=strengths(description),title=strengths(clean(job.title))
+  const {description,duties,title,emphasis}=dutyFit(job.description||'',clean(job.title))
   // A specialty may follow the role, as in "Product Manager, AI".
   const generic=classify(p,job.title)?.label
   const heading=generic!=='Product Manager / Product Owner'?generic:
@@ -107,7 +149,7 @@ export function rankFoundations(p,job,family){
     // Mix strongest passages with overall coverage. Never sum by résumé length.
     const examples=mean(matches.slice(0,3))+mean(matches)
     const tools=ref.skills.filter(id=>skills.has(id)).length
-    const work=alignment(ref.label,duties)
+    const work=alignment(ref.label,duties)+(emphasis[ref.label]||0)
     const hint=alignment(ref.label,title)
     const score=2*work+2*Math.log1p(examples)+Math.min(2,tools)+Math.min(2,hint)+(exact?1:0)+(same ? .35 : 0)
     // Legacy stars with no imported role metadata remain scoped to their family.

@@ -126,3 +126,38 @@ test('linked evidence breaks ties across families and daily preparation uses the
   assert.deepEqual(staged.jobs[0].tailoring.foundation,expected.trace.foundation)
   for(const ref of refs)assert(!JSON.stringify(staged).includes(ref.key))
 })
+
+test('distinguish product ownership from training tasks, partner teams and delivery',()=>{
+  const profile=library()
+  const pick=(title,description)=>previewPlan(profile,{...job,title,description},'bi').references.star?.label
+  const integrations='Own the roadmap and backlog for partner APIs. '
+  assert.equal(pick('Product Manager',integrations+'Partner with the AI team. Exposure to LLMs preferred.'),labels[0])
+  assert.equal(pick('Product Manager',integrations+'Build an AI platform for LLM inference.'),labels[2])
+  assert.equal(pick('Product Manager, AI training assessment','Document backlog decisions and product discovery for training data.'),labels[0])
+  assert.equal(pick('AI Project Manager','Project management for AI deployments. Plan workstreams, schedules, adoption and handoff.'),labels[5])
+  assert.equal(pick('Analytics Lead','Define requirements for data products. Run workshops on workflows and UAT.'),labels[4])
+  assert.equal(pick('Product Lead','Own a roadmap and backlog. Write code for database integrations.'),labels[4])
+  assert.equal(pick('Product Lead','Own a roadmap and backlog. Discuss database integrations.'),labels[0])
+})
+
+test('distinguish primary reporting work from administration, research and exclusions',()=>{
+  const profile=library()
+  const pick=(title,description)=>previewPlan(profile,{...job,title,description},'bi').references.star?.label
+  const crm='Manage Salesforce workflows and reports in revenue operations. '
+  assert.equal(pick('Revenue Operations Analyst',crm+'Validate key metrics and dashboards for forecast reviews and sales performance.'),labels[8])
+  assert.equal(pick('Revenue Operations Analyst',crm+'Administer Salesforce and support quota and commission workflows.'),labels[9])
+  assert.equal(pick('Analyst','Build dashboards to monitor KPIs. Support experimentation and SQL analysis.'),labels[8])
+  assert.equal(pick('Analyst','Maintain reports in Tableau. Design Power BI dashboards.'),labels[8])
+  assert.equal(pick('Analyst','This is not a BI role. Tableau dashboards and reports alone will not qualify. Use SQL for data mining.'),labels[6])
+  assert.equal(pick('Analyst','Develop pricing models. Test pricing plans with statistics. Reports directly to finance.'),labels[6])
+  assert.equal(pick('Customer Analytics','Automate reporting on trusted datasets. Develop self-service SQL tools.'),labels[7])
+})
+
+test('recognize BI professional summaries even with a different filename hint',async()=>{
+  const profile={...p,roles:[...p.roles,{id:'RF-SR-DATA-ANALYST',name:'Data Analyst',targets:[],keywords:[]}]}
+  for(const heading of ['Analytics and BI professional','BI Developer','Business Intelligence Analyst']){
+    const ref=await foundation(profile,body.replace('BI Developer',heading),'Data Analyst.docx')
+    assert.equal(ref.label,'BI Analyst')
+    assert.equal(ref.family,'RF-SR-DATA-ANALYST')
+  }
+})
