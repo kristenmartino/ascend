@@ -1,3 +1,5 @@
+import {completeInView} from '../../completion-server.mjs'
+import {media} from '../../completion-view.mjs'
 import {receiptSyncHold,canRecover} from '../../recovery-policy.mjs'
 import type {NextApiRequest,NextApiResponse} from 'next'
 import {submissionHold,pauseMessage,workspacePaused} from '../../submission-pause.mjs'
@@ -48,6 +50,10 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse){
       try{
         const claim=await releaseStore(store,req.body,phase,actor,channel,budget)
         if(phase==='check')return res.status(200).json({ready:claim.ready===true})
+        if(phase==='send'&&req.headers.accept===media){
+          return await completeInView(res,submitApplication,(send:any)=>
+            deliverSingle(claim,req.body,actor,send,budget,store.owner(),inspectDirect))
+        }
         const result=await deliverSingle(claim,req.body,actor,submitApplication,budget,store.owner(),inspectDirect)
         return res.status(result.status).json(result)
       }catch{return res.status(409).end()}

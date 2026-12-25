@@ -42,20 +42,26 @@ export default function SupervisedPanel({check,job,busy}:any){
     if(busy)return
     const observer=watchAttempt({
       read:async(inspect:boolean,signal:AbortSignal)=>{
+        // A manual read also satisfies the one outstanding refresh. Cancel
+        // the timer before awaiting authentication so it cannot race this read.
         if(inspect)clear()
+        else currentProof.current?.cancelReturn()
         const status=await latest.current(id,version,attemptId,inspect,signal)
         if(inspect&&status?.inspection==='matched'){
           const next=await prepareWindow(job,status,signal)
           if(!next||signal.aborted)throw Error()
           currentProof.current=next
           allow(next)
-          timer=setTimeout(clear,120000)
+          // Expire the launch capability without losing the return listener
+          // if the applicant spends more than two minutes in another tab.
+          timer=setTimeout(()=>allow(null),120000)
         }
         return status
       },
       show:next=>{
         if(!next.loading&&next.tracking!=='unverified')clear()
-        setState(old=>next.loading?{...old,...next}:next)
+        const checkedAt=next.tracking?new Date().toLocaleTimeString():null
+        setState(old=>next.loading?{...old,...next}:{...next,checkedAt})
       }
     })
     watch.current=observer
@@ -73,8 +79,9 @@ export default function SupervisedPanel({check,job,busy}:any){
     <strong>Supervised browser · On hold</strong>
     <p>Workspace and server submissions are paused. Receipt sync is off.</p>
     <p role="status">{state.loading?'Checking the original record…':state.error?
-      'Status unavailable. Refresh Ascend to check the original record. Do not resend.':
+      'Status refresh failed. Select Check Ascend status to try again. Do not resend.':
       messages[state.tracking as keyof typeof messages]}</p>
+    {!busy&&!state.loading&&state.checkedAt&&<p role="status">Ascend status checked at {state.checkedAt}.</p>}
     {state.tracking==='waiting'&&<p>Only you can respond to a verification prompt in your original Greenhouse tab.
       Ascend can check this record when you return. A completed prompt does not confirm receipt.</p>}
     <button type="button" className={s.btn} disabled={busy||!!state.loading} onClick={()=>watch.current?.refresh()}>Check Ascend status</button>
@@ -84,15 +91,15 @@ export default function SupervisedPanel({check,job,busy}:any){
       <button type="button" className={s.btn} disabled={busy||!!state.loading} onClick={()=>watch.current?.refresh(true)}>
         {state.loading==='form'?'Checking blank form…':'Check blank form'}</button>
       <p role="status">{blank[state.inspection as keyof typeof blank]}</p>
-      {canOpen&&<div>
+      {canOpen&&!opened&&<div>
         <p>Open the public posting in a new tab for viewing only. Your browser may autofill saved details.
           Do not enter information or submit the form.</p>
-        <button type="button" className={s.btn} disabled={opened||!!state.loading} onClick={e=>{
+        <button type="button" className={s.btn} disabled={!!state.loading} onClick={e=>{
           if(!opened&&!state.loading&&proof?.open(e.nativeEvent,()=>watch.current?.refresh()))mark(true)
         }}>Open blank Greenhouse form</button>
-        {opened&&<p role="status">Tab requested. If it was blocked, allow pop-ups and check the blank form again.</p>}
       </div>}
-      {!canOpen&&state.inspection==='matched'&&!state.loading&&<p>Check the blank form again to open a fresh preview.</p>}
+      {opened&&state.inspection==='matched'&&!state.loading&&<p role="status">Tab requested. Ascend will check the original record automatically. If the tab was blocked, check the blank form again.</p>}
+      {!opened&&!canOpen&&state.inspection==='matched'&&!state.loading&&<p>Check the blank form again to open a fresh preview.</p>}
     </>}
     {configured()&&!busy&&(pending||canOpen)&&<details>
       <summary>Optional Chrome helper</summary>

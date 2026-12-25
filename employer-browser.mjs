@@ -240,11 +240,11 @@ export async function reviewReady(page,meta,configured,mark=()=>{}){
 export async function inspectDirect(target,job,privateReview=false){
   return runDirect(target,job,null,null,privateReview===true)
 }
-export async function submitApplication({target,docs,twoStep=false},guard){
+export async function submitApplication({target,docs,twoStep=false},guard,progress){
   if(twoStep===true&&!target.assist){
     const selected=twoStepDocuments(target,docs)
     if(!selected)return {reason:'unverified'}
-    return runDirect(target,selected,selected,guard,false,true)
+    return runDirect(target,selected,selected,guard,false,true,progress)
   }
   if(target.assist)return visitForm(launchBrowser,target,{company:docs.company,title:docs.title,reqId:target.reqId},docs,guard)
   return runDirect(target,docs,docs,guard)
@@ -253,7 +253,7 @@ export async function submitApplication({target,docs,twoStep=false},guard){
 submitApplication.verifiesLiteralMultipart=true
 submitApplication.verifiesGreenhouseTwoStep=true
 submitApplication.verifiesGreenhousePair=true
-async function runDirect(target,job,docs,guard,privateReview=false,twoStep=false){
+async function runDirect(target,job,docs,guard,privateReview=false,twoStep=false,progress){
   let browser,attempted=false
   try{
     let mismatch=''
@@ -407,7 +407,7 @@ async function runDirect(target,job,docs,guard,privateReview=false,twoStep=false
       }
       return result
     }
-    if(gate)return await driveTwoStep(page,gate,{...target,title:docs.title,withLetter:!!docs.coverLetter,priorReceipt},docs,guard,inspectForm)
+    if(gate)return await driveTwoStep(page,gate,{...target,title:docs.title,withLetter:!!docs.coverLetter,priorReceipt},docs,guard,inspectForm,progress)
     return await drive(page,{...target,title:docs.title,withLetter:!!docs.coverLetter},docs,async()=>{
       if(!target.screen)await guard()
       attempted=true
