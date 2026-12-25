@@ -1,4 +1,5 @@
 import test from 'node:test'
+import postgres from 'postgres'
 import assert from 'node:assert/strict'
 import {connection} from './journal-connection.mjs'
 import {journal} from './attempt-journal.mjs'
@@ -15,6 +16,7 @@ function stub(mode,settings={}){
    assert.equal(options.prepare,false)
    const role='ascend_'+mode+'_runtime'
    const sql=async()=>[{login:role,acting:settings.wrong?'anonymous':role}]
+   sql.json=postgres({max:1}).json
    sql.unsafe=async(q,args)=>{seen.push({q,args});return settings.rows??[]}
    return {begin:async f=>f(sql),end:async()=>{closed=true}}
  })
@@ -96,4 +98,34 @@ test('the single application operations are parameterized and unavailable to rec
   assert.equal(closed.seen.length,0)
   await test.channel.close()
   await closed.channel.close()
+})
+
+test('postgres.js binds workspace and event objects as JSONB once across delivery and recovery',async()=>{
+  const member_id=randomUUID(),pin=randomUUID(),evidence=randomUUID(),expected=64
+  const entry={payload:{id:'fictional',answers:['quoted "answer"','new\nline','東京'],letter:false,empty:null}}
+  const proposed={jobs:[entry.payload],automatedSubmissionsPaused:true}
+  for(const [mode,op,body] of [
+    ...['reserve_delivery','reserve_rechecked','reserve_single'].map(op=>['delivery',op,{expected,proposed,entry,pin}]),
+    ['delivery','delivery_result',{entry}],
+    ['delivery','project_reserved',{expected,proposed,evidence}],
+    ['recovery','decide_delivery',{expected,entry}],
+    ['recovery','project_delivery',{expected,proposed,evidence}]
+  ]){
+    const {channel,seen}=stub(mode)
+    const args={member_id,...body}
+    await channel.call(op,args,500)
+    for(const key of ['proposed','entry']){
+      if(!(key in args))continue
+      const i=Object.keys(args).indexOf(key)
+      const bound=seen[0].args[i]
+      assert.equal(bound.type,3802)
+      assert.deepEqual(bound.value,args[key])
+      assert.ok(seen[0].q.includes('$'+(i+1)+'::jsonb'))
+      for(const invalid of [JSON.stringify(args[key]),[],true,42,null,{toJSON:()=>''}]){
+        await assert.rejects(channel.call(op,{...args,[key]:invalid},500))
+      }
+    }
+    assert.equal(seen.length,1)
+    await channel.close()
+  }
 })
