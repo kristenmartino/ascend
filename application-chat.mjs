@@ -176,7 +176,7 @@ export async function chat({job,profile,questions,turns,request,model,readPostin
     const choices=p?projectChoices(p,{...job,description:found.description},request):[]
     const ready=choices.filter(x=>x.kind!=='review')
     return {request,changes:[],issues:[],skipped:0,partial:!!found.reviewUnavailable,sectioned:false,
-      projectRequest:true,options:choices.map(x=>x.id),selected:ready.map(x=>x.id),
+      projectRequest:true,projectDescription:found.description,options:choices.map(x=>x.id),selected:ready.map(x=>x.id),
       feedback:!p?'Connect the matching profile to add projects.':ready.length?
         'Review the matching projects below. Only checked examples will be inserted.':
         'No additional approved matches. Check your project library and the current résumé.'}

@@ -68,10 +68,13 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
   },[open,context])
   const snapshot=verified?.context===context?verified.digest:null
   const stale=!snapshot||last?.snapshot!==snapshot
-  const projects=connected&&last?.projectRequest&&!stale?inventory(profile,job,last.request).filter(x=>last.options.includes(x.id)):[]
+  // Keep the public posting resolved for this turn. The snapshot still
+  // invalidates the whole selection after a local edit or profile change.
+  const projectJob=last?.projectRequest&&!stale?{...job,description:last.projectDescription}:null
+  const projects=connected&&projectJob?inventory(profile,projectJob,last.request).filter(x=>last.options.includes(x.id)):[]
   function addProjects(){
-    if(stale||!connected||disabled||pending.current)return
-    try{onUse(insertProjects(profile,job,last.selected,last.request))}
+    if(!projectJob||!connected||disabled||pending.current)return
+    try{onUse(insertProjects(profile,projectJob,last.selected,last.request))}
     catch(e){report(e.message,true)}
   }
   const working=!!status

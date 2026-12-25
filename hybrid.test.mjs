@@ -115,3 +115,18 @@ test('batch and Tailor share the selection, avoid partial postings, preserve exi
   assert.deepEqual(staged.jobs[0].tailoring.sources.map(x=>x.id),previewPlan(p,job).selected.map(x=>x.id))
   assert.doesNotMatch(JSON.stringify(staged),/HiddenLab|never-share/)
 })
+
+test('project additions retain posting evidence found only after refreshing a summary',async()=>{
+  const saved={...job,title:'Regional Director',url:'https://job-boards.greenhouse.io/example/jobs/12345',
+    description:'Operate a regional warehouse.',descriptionKind:'summary'}
+  const request='Add relevant projects to my resume'
+  const description='Create forecasting models for sales reports.'
+  const reply=await ask({job:saved,request,readPosting:async()=>({...saved,description})})
+  assert.equal(reply.projectDescription,description)
+  assert(reply.selected.includes('Orbit'))
+  assert.throws(()=>insertProjects(p,saved,['Orbit'],request))
+  const resolved={...saved,description:reply.projectDescription}
+  assert(inventory(p,resolved,request).find(x=>x.id==='Orbit').matches.includes('forecasting'))
+  assert.match(insertProjects(p,resolved,['Orbit'],request).resume,/Orbit:/)
+  assert.equal(saved.description,'Operate a regional warehouse.')
+})
