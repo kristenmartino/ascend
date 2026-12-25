@@ -70,7 +70,7 @@ const pageSize = 20
 const filters = {q:'', stage:'', source:'', track:'', sort:'Priority'}
 const tabNames = ['Today','Pipeline','Review']
 
-export default function Workspace({reviewRole,personal,recoverAttempt,data,careerAccess,actor,preview,busy,error,save,refresh,lock,readPosting,applyNow,planAccess,studyLinks,planHistory,owner,applySelected,checkForm,privatePanel}:any) {
+export default function Workspace({oneReview,reviewRole,personal,recoverAttempt,data,careerAccess,actor,preview,busy,error,save,refresh,lock,readPosting,applyNow,planAccess,studyLinks,planHistory,owner,applySelected,checkForm,privatePanel}:any) {
   const tabs = careerAccess ? ['Today',...(planAccess?['Planner','Activity']:[]),'Applications','Network','Insights','Review'] : planAccess ? ['Today','Planner','Activity','Pipeline','Review'] : tabNames
   const [preparing,prepare]=useState(false)
   const lockedUI=busy||preparing
@@ -179,7 +179,7 @@ export default function Workspace({reviewRole,personal,recoverAttempt,data,caree
   },[view,filter,jobs,weights,day,privateRole,privatePanel])
   const start = Math.max(0,Math.min(page, Math.ceil(list.length/pageSize)-1))*pageSize
   const filtered = !!(filter.stage || filter.source || filter.track || filter.q)
-  const props = {reviewRole,recoverAttempt,data,actor,busy,error,save,done,close:()=>setModal('')}
+  const props = {oneReview,reviewRole,recoverAttempt,data,actor,busy,error,save,done,close:()=>setModal('')}
   const title = view === 'Review' ? 'Application review' : view
   const stageOptions = view==='Today' ? ['Saved','Preparing','Approved','Due'] : view === 'Review' ? ['Saved','Preparing',...(privateRole?.status==='Approved'?['Approved']:[])] : [...stages,'Due']
   const shell = useRef<HTMLElement>(null)
@@ -478,7 +478,7 @@ function Posting({url}) {
   return href?<a className={s.link} href={href} target="_blank" rel="noopener noreferrer">Open posting <Icon name="out" size={15}/></a>:null
 }
 
-function Role({reviewRole,personal,recoverAttempt,threads,setThreads,revision,data,actor,busy,error,save,close,done,original,initialTab,profile,setProfile,readPosting,applyNow,checkForm}:any) {
+function Role({oneReview,reviewRole,personal,recoverAttempt,threads,setThreads,revision,data,actor,busy,error,save,close,done,original,initialTab,profile,setProfile,readPosting,applyNow,checkForm}:any) {
   const [job,edit]=useState<any>(()=>({
     ...blankJob(),...original,...revision,
     ...(revision&&original?.tailoring?{tailoring:{...original.tailoring,edited:true}}:{}),
@@ -802,7 +802,7 @@ function Role({reviewRole,personal,recoverAttempt,threads,setThreads,revision,da
       <p>Paste the exact questions and answers so both members can see them in Submitted archive. Leave unknowns blank and omit sensitive identifiers.</p>
       <label className={s.confirm}><input type="checkbox" checked={confirmed} onChange={e=>confirmSubmit(e.target.checked)}/>I confirm the application was already submitted outside Ascend on this date.</label>
     </>}
-    {section==='Apply'&&canSubmit&&<ApplyPanel reviewRole={reviewRole} beginReview={value=>{if(!dirty&&!busy&&flow.beginReview(value))move(steps[1])}} {...{recoverAttempt,readPosting,job,profile,data,busy,dirty,applyNow,checkForm,move,done,save,actor}}/>}
+    {section==='Apply'&&canSubmit&&<ApplyPanel oneReview={oneReview} reviewRole={reviewRole} beginReview={value=>{if(!dirty&&!busy&&flow.beginReview(value))move(steps[1])}} {...{recoverAttempt,readPosting,job,profile,data,busy,dirty,applyNow,checkForm,move,done,save,actor}}/>}
     {section==='Submission' && canSubmit && !lockedRun(original) && <>
       <h3>{job.company} · {job.title}</h3>
       <p>Version {last?.number} approved by {last?.approvedBy}. Complete your application on the employer’s site, then record it here.</p>

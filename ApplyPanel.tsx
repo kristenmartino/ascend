@@ -1,3 +1,4 @@
+import ReleaseWindow from './ReleaseWindow'
 import {canOpenPacket} from './approved-answers.mjs'
 import {canReviewAgain} from './draft-review.mjs'
 import AttemptRecovery from './AttemptRecovery'
@@ -17,7 +18,7 @@ import {useMemo,useRef,useState} from 'react'
 import {destination,packet,emailIn,validEmail,lockedRun,reasons} from './delivery.mjs'
 import s from './Workspace.module.css'
 
-export default function ApplyPanel({reviewRole,beginReview,recoverAttempt,readPosting,job,profile,data,busy,dirty,applyNow,checkForm,move,done,save,actor}:any){
+export default function ApplyPanel({oneReview,reviewRole,beginReview,recoverAttempt,readPosting,job,profile,data,busy,dirty,applyNow,checkForm,move,done,save,actor}:any){
   const run=job.dispatch
   const paused=submissionsPaused(data)
   const locked=lockedRun(job)
@@ -104,6 +105,8 @@ export default function ApplyPanel({reviewRole,beginReview,recoverAttempt,readPo
     {error&&<p className={s.caution} role="alert">{error}</p>}
     {paused&&applyNow&&!locked&&<p className={s.notice}>{pauseMessage} You can download your files and record an application you completed on the employer’s site.</p>}
     {final&&<Packet row={row} paused={paused} onRendered={rendered}/>}
+    {oneReview&&reviewRole==='applicant'&&paused&&target&&final&&shown===row&&!manual&&!locked&&!applicantStep&&
+      !forms.reading&&job.versions.at(-1)?.approvedBy===actor&&<ReleaseWindow row={row} action={oneReview} busy={busy} done={done}/>}
     {applicantStep&&<p className={s.caution}>Only the applicant can complete this step.</p>}
     {reviewRole!=='member'&&!applicantStep&&target&&final&&!manual&&!locked&&!paused&&applyNow&&<div className={s.posting}>
       <b>Submit this application</b>

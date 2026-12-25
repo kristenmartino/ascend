@@ -79,3 +79,21 @@ test('one-use checks keep single-column RPCs named and private to delivery',asyn
  assert.equal(recovery.seen.length,0)
  await assert.rejects(channel.call('confirm_negative',{member_id,attempt},100))
 })
+
+test('the single application operations are parameterized and unavailable to recovery',async()=>{
+  const member_id=randomUUID(),test=stub('delivery'),closed=stub('recovery')
+  for(const [op,args] of [
+    ['single_window',{member_id,job_key:'fictional',commitment:'a'.repeat(64),action:'check'}],
+    ['reserve_single',{member_id,expected:64,proposed:{},entry:{},pin:randomUUID()}],
+    ['dispatch_single',{member_id,attempt:randomUUID(),evidence:randomUUID()}]
+  ]){
+    await assert.rejects(closed.channel.call(op,args,100))
+    await assert.rejects(test.channel.call(op,{...args,extra:true},100))
+    await test.channel.call(op,args,100)
+    assert.ok(test.seen.at(-1).q.includes('public.'+op+'('))
+    assert.ok(!test.seen.at(-1).q.includes(member_id))
+  }
+  assert.equal(closed.seen.length,0)
+  await test.channel.close()
+  await closed.channel.close()
+})

@@ -234,11 +234,14 @@ function validReceipt(outcome,snapshot,labels){
   return seen.size===Object.keys(expected).length
 }
 
+// The isolated single-use path requires the workspace to stay paused.
+const stoppedFor=(store,data)=>store.beforeApplication?data?.automatedSubmissionsPaused!==true:workspacePaused(data)
+
 async function attempt(store,input,actor,send,budget,owner,inspect){
   if(!budget.canSend())return hold
   const row=await store.read()
   if(!row||!Number.isInteger(input.revision)||row.revision!==input.revision)return hold
-  if(workspacePaused(row.data))return {status:423,error:pauseMessage}
+  if(stoppedFor(store,row.data))return {status:423,error:pauseMessage}
   const original=row.data.jobs.find(j=>j.id===input.id)
   if(!original||row.data.jobs.filter(j=>j.id===input.id).length!==1)return hold
   if(original.externalSubmission||original.versions?.some(v=>v.contact||v.responses)||
@@ -296,6 +299,7 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
     if(review.error)return {status:422,error:review.error}
     labels=review.labels
     twoStep=review.twoStep
+    if(store.beforeApplication&&(!twoStep||input.screen.letter||once||shared))return hold
     if(!budget.canSend())return hold
   }
   const entry={destination:run.url,seq:1,event_id:crypto.randomUUID(),run_id:run.id,kind:'start',payload:snapshot}
@@ -307,7 +311,7 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
     if(!active||!budget.canSend()||blocked||stopped||store.held)throw Error('Delivery held')
     const current=await store.read()
     const job=current?.data.jobs.find(j=>j.id===input.id)
-    if(current?.data&&workspacePaused(current.data)){stopped=true;throw Error(pauseMessage)}
+    if(stoppedFor(store,current?.data)){stopped=true;throw Error(pauseMessage)}
     if(!matches(job,snapshot)||JSON.stringify(keys(job))!==JSON.stringify(snapshot.identity)||
        (current.revision!==row.revision+1||!currentProof(input.screen)||
         original.country!==job.country||original.location!==job.location||
@@ -348,6 +352,7 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
     const originalStart=await store.log.start(run.id)
     if(!isDeepStrictEqual(originalStart,start)||await store.account()!==actor)throw Error('Delivery held')
     await recheck()
+    if(store.beforeApplication)await store.beforeApplication()
     if(!current())throw Error('Delivery held')
     if(letter)letterReady=true
     else applicationReady=true
