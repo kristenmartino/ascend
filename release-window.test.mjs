@@ -85,3 +85,24 @@ test('a manual verification stop preserves both prior attempts and never authori
     assert.equal(boundaryReview({...job,dispatch:{...dispatch,...change}},actor),false)
   assert.equal(windowRequest({...input,revision:68},'send'),false)
 })
+
+test('the third stopped run remains unresolved and never authorizes the application from the client',()=>{
+  const actor=input.email
+  const dispatch={id:'third',state:'uncertain',reason:'uncertain',version:2,by:actor,email:actor,
+    screenDigest:formKey,answerCount:6,url:input.destination,letter:false,finishedAt:'2026-12-24T13:00:00Z'}
+  const v={number:2,approvedBy:actor,reviewedForm:{jobId:input.id,version:2,digest:formKey,letter:false,answers:input.screen.answers}}
+  const job={id:input.id,reqId:'105',status:'Approved',company:'Sample',title:'Analyst',url:input.destination,
+    versions:[{number:1},v],dispatch,attemptIds:['first','second','third']}
+  const data={automatedSubmissionsPaused:true,jobs:[job]},copy=structuredClone(job)
+  assert.equal(boundaryReview(job,actor),true)
+  assert.equal(boundaryReview(job,'other'),false)
+  bindHistory(data,{owner:'actor',session:'fixture',revision:70,items:historyItems('actor',[],0),complete:true,current:()=>true})
+  assert.equal(reviewedPacket(data,job,actor).packet.dispatch,undefined)
+  assert.deepEqual(job,copy)
+  assert.throws(()=>requireClear(data,job))
+  for(const ids of [['a','a','third'],['a','third','b'],['a','','third'],['a','b','c','third']])
+    assert.equal(boundaryReview({...job,attemptIds:ids},actor),false)
+  for(const change of [{state:'confirmed'},{reason:'unverified'},{letter:true},{initiatedBy:actor},{finishedAt:''}])
+    assert.equal(boundaryReview({...job,dispatch:{...dispatch,...change}},actor),false)
+  assert.equal(windowRequest({...input,revision:70},'send'),false)
+})

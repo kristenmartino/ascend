@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {runInNewContext} from 'node:vm'
-import {twoStepShape,verifyBlank,accepted,citySearch,stopStage,selectedCity,isSetup,setupFor,attachTwoStep,twoStepDocuments} from './greenhouse-two-step.mjs'
+import {uploadResponseIssue,twoStepShape,verifyBlank,accepted,citySearch,stopStage,selectedCity,isSetup,setupFor,attachTwoStep,twoStepDocuments} from './greenhouse-two-step.mjs'
 
 test('two-step uses the reviewed résumé without changing the stored cover letter',()=>{
  const docs=Object.freeze({resume:'Reviewed résumé',coverLetter:'Saved letter',version:2})
@@ -325,4 +325,55 @@ test('the three blank form checks tolerate a late phone menu without accepting a
   }
   assert.deepEqual(await reviewReady(x.page,x.meta,()=>true,label=>labels.push(label)),{ready:false})
   assert.deepEqual(labels,['phone_timeout'])
+})
+
+const storeBucket='grnhse-prod-jben-us-east-1'
+const endpoint='https://'+storeBucket+'.s3.amazonaws.com/'
+const objectKey='fixture/resume123.pdf',objectURL=endpoint+objectKey
+const encodedURL=endpoint+encodeURIComponent(objectKey)
+const entityTag='"'+'f'.repeat(32)+'"'
+const receiptXML='<PostResponse><Location>'+encodedURL+'</Location><Bucket>'+storeBucket+
+  '</Bucket><Key>'+objectKey+'</Key><ETag>'+entityTag+'</ETag></PostResponse>'
+function responseCase({status=201,expected=201,headers={},xml=receiptXML,request={},response={},file={}}={}){
+  const req={url:()=>endpoint,method:()=>'POST',redirectChain:()=>[],...request}
+  const res={status:()=>status,request:()=>req,url:()=>endpoint,fromCache:()=>false,fromServiceWorker:()=>false,
+    headers:()=>({'content-type':'application/xml',...headers}),content:async()=>Buffer.from(xml),...response}
+  const attachment={matches:(ref,name)=>ref===objectURL&&name==='sample.pdf'}
+  return uploadResponseIssue(res,{req,config:{status:expected},attachment,name:'sample.pdf',...file})
+}
+test('201 confirms only the reviewed object with or without a matching Location header',async()=>{
+  for(const location of [objectURL,encodedURL,undefined]){
+    const headers=location?{location,etag:entityTag}:{}
+    assert.equal(await responseCase({headers}),null)
+    const xml='<?xml version="1.0" encoding="UTF-8"?>\n'+receiptXML.replaceAll('"','&quot;').replace(encodedURL,objectURL)
+    assert.equal(await responseCase({headers,xml}),null)
+  }
+  for(const value of [objectURL+'.other',objectURL+'?x',objectURL+'#',objectURL.replace('https','http'),
+      objectURL.replace('https://','https://other.invalid/'),encodedURL.replace('%2F','%252F'),'/'+objectKey,'']){
+    assert.ok(await responseCase({headers:{location:value}}))
+    assert.ok(await responseCase({xml:receiptXML.replace(encodedURL,value)}))
+  }
+})
+test('201 refuses unrelated, missing, ambiguous, mismatched and unreadable storage receipts',async()=>{
+  for(const xml of ['', '<Error><Code>AccessDenied</Code></Error>', '<!DOCTYPE PostResponse>'+receiptXML,
+    receiptXML+receiptXML,receiptXML.replace('<Key>','<Key>extra</Key><Key>'),receiptXML.replace('<Key>','<Key>other/'),
+    receiptXML.replace('<Bucket>','<Bucket>another.'),receiptXML.replace(entityTag,'bad'),
+    receiptXML.replace('</Location>','</Location><Extra/>'),' '.repeat(16385)+receiptXML,
+    Buffer.concat([Buffer.from([255]),Buffer.from(receiptXML)])]){
+    assert.match(await responseCase({xml}),/^attachment_(xml|reference|unreadable)$/)
+  }
+  assert.equal(await responseCase({file:{name:'letter.pdf'}}),'attachment_reference')
+  assert.equal(await responseCase({response:{content:async()=>{throw Error('private')}}}),'attachment_unreadable')
+  for(const headers of [{'content-type':'text/html'},{'content-length':'NaN'},{'content-length':'16385'},
+    {etag:'"other"'}])assert.equal(await responseCase({headers}),'attachment_headers')
+})
+test('upload status is bound to the original unredirected POST and configured success code',async()=>{
+  assert.equal(await responseCase({status:204,expected:204,xml:''}),null)
+  assert.equal(await responseCase({status:204,expected:204,headers:{location:objectURL}}),'attachment_location')
+  for(const options of [{status:204},{expected:204},{expected:200,status:200},{status:403},
+    {status:307,headers:{location:objectURL}},{headers:{refresh:''}},{request:{method:()=>'GET'}},
+    {request:{redirectChain:()=>[{}]}},{response:{fromCache:()=>true}},{response:{fromServiceWorker:()=>true}},
+    {request:{url:()=>endpoint+'other'}},{response:{url:()=>endpoint+'other'}},{response:{request:()=>({})}}]){
+    assert.match(await responseCase(options),/^attachment_(origin|replay|redirect|status)$/)
+  }
 })
