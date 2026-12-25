@@ -11,7 +11,7 @@ import {bindHistory,requireClear} from './history-check.mjs'
 const deny=()=>{throw Error('Permission closed')}
 export function windowRequest(input,phase){
   return submissionHold&&receiptSyncHold&&['check','send'].includes(phase)&&
-    input?.scope==='single'&&[64,66].includes(input.revision)&&matchingReview(input)&&boardMatches(input.destination)&&
+    input?.scope==='single'&&[64,66,68].includes(input.revision)&&matchingReview(input)&&boardMatches(input.destination)&&
     typeof input.id==='string'&&input.id.length>0&&input.id.length<=128&&
     typeof input.email==='string'&&typeof input.reviewDigest==='string'&&/^[0-9a-f]{64}$/.test(input.reviewDigest)&&
     Object.keys(input).length===10&&Object.keys(input.screen).length===4&&
@@ -22,8 +22,9 @@ export async function releaseStore(store,input,phase,actor,channel,budget){
      channel.expires<=Date.now()+135000||!windowRequest(input,phase)||actor!==input.email)deny()
   const member_id=store.owner()
   if(!member_id||!store.candidate(member_id)||await store.account()!==actor)deny()
-  const repeat=input.revision===66
-  const control=(action)=>channel.call(repeat?'boundary_window':'single_window',{member_id,job_key:input.id,commitment:input.reviewDigest,action},budget.timeout(4000))
+  const verified=input.revision===68
+  const repeat=verified||input.revision===66
+  const control=(action)=>channel.call(verified?'verified_window':repeat?'boundary_window':'single_window',{member_id,job_key:input.id,commitment:input.reviewDigest,action},budget.timeout(4000))
   // A send burns the matching checked permission before preflight. Never
   // issue another pin, even on timeout, stale data, or a failed inspection.
   const grant=phase==='send'?await control('claim'):null
@@ -33,7 +34,7 @@ export async function releaseStore(store,input,phase,actor,channel,budget){
   if(row?.revision!==input.revision||row.data.automatedSubmissionsPaused!==true||job?.status!=='Approved'||
     job.versions.length!==2||job.versions.at(-1).approvedBy!==actor||
     job.versions.at(-1).reviewedForm?.digest!==input.screen.digest||
-    (repeat&&!boundaryReview(job,actor)))deny()
+    (repeat&&(!boundaryReview(job,actor)||job.attemptIds.length!==(verified?2:1))))deny()
   if(repeat||phase==='check'){
     const items=await store.history()
     bindHistory(row.data,{owner:member_id,session:'check',revision:row.revision,items,complete:true,current:()=>store.candidate(member_id)})
@@ -54,10 +55,10 @@ export async function releaseStore(store,input,phase,actor,channel,budget){
       pin=null
       return {pin:grant.pin}
     }
-    if(op==='reserve_delivery'&&args.pin===grant.pin)return channel.call(repeat?'reserve_boundary':'reserve_single',args,ms)
-    if(op==='authorize_delivery')return channel.call(repeat?'dispatch_boundary':'dispatch_single',args,ms)
-    if(repeat&&op==='delivery_result')return channel.call('boundary_result',args,ms)
-    if(repeat&&op==='project_reserved')return channel.call('project_boundary',args,ms)
+    if(op==='reserve_delivery'&&args.pin===grant.pin)return channel.call(verified?'reserve_verified':repeat?'reserve_boundary':'reserve_single',args,ms)
+    if(op==='authorize_delivery')return channel.call(verified?'dispatch_verified':repeat?'dispatch_boundary':'dispatch_single',args,ms)
+    if(repeat&&op==='delivery_result')return channel.call(verified?'verified_result':'boundary_result',args,ms)
+    if(repeat&&op==='project_reserved')return channel.call(verified?'project_verified':'project_boundary',args,ms)
     if(['delivery_head','delivery_start','delivery_result','project_reserved'].includes(op))
       return channel.call(op,args,ms)
     deny()

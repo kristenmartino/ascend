@@ -79,7 +79,7 @@ export default function ApplyPanel({oneReview,reviewRole,beginReview,recoverAtte
   return <section className={s.sendPanel} aria-label="Application delivery">
     <div className={s.eyebrow}>Approved · Version {job.versions.at(-1)?.number}</div>
     <h3>{job.company} · {job.title}</h3>
-    {run&&!locked&&!personal&&!(screen&&recoverable(job))&&run.state==='manual'&&<p className={s.caution} role="status">{reasons[run.reason||run.state]}</p>}
+    {run&&!boundary&&!locked&&!personal&&!(screen&&recoverable(job))&&run.state==='manual'&&<p className={s.caution} role="status">{reasons[run.reason||run.state]}</p>}
     {prior&&<div className={s.caution} role="status">
       <strong>Application outcome unresolved</strong>
       <p>Version {prior.version??'unknown'} · {prior.at||'Time unavailable'} · Reference {prior.id||'unavailable'}</p>
@@ -91,7 +91,7 @@ export default function ApplyPanel({oneReview,reviewRole,beginReview,recoverAtte
       <p>Continue personally only if you confirm the application was never received. If it was received, record it once in Submission.</p>
       {route&&<p>{route.text}</p>}
       {!dirty&&!busy&&docs&&listing&&<a className={s.link} href={listing} target="_blank" rel="noopener noreferrer">Open the saved {route?'Dice ':''}posting</a>}
-    </div>:boundary?<p>The earlier résumé upload is unverified. A new review cannot authorize a repeat by itself. Only a separate server check can verify that the final application request never went out.</p>:locked?<p>Check for confirmation before continuing. Do not resend.</p>:target?<p>Destination · <a className={s.link} href={target.url} target="_blank" rel="noopener noreferrer">{new URL(target.url).hostname}</a></p>:
+    </div>:boundary?<p>The last attempt stopped during form verification. An earlier résumé upload remains unverified. Ascend must confirm that neither attempt sent an application before you can send this version once.</p>:locked?<p>Check for confirmation before continuing. Do not resend.</p>:target?<p>Destination · <a className={s.link} href={target.url} target="_blank" rel="noopener noreferrer">{new URL(target.url).hostname}</a></p>:
       (route||screen)&&!locked?<p>{row?.issue||route?.text}</p>:<p>Use the approved files to finish on the employer site.</p>}
     {screen&&(boundary||(!locked&&!hasAttempt(job)))&&<>
       {target&&<p>{row.issue}</p>}
