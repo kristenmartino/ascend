@@ -1,3 +1,4 @@
+import {browserAction} from './browser-state.mjs'
 import {media,readCompletion} from './completion-view.mjs'
 import type {Step} from './CompletionView'
 import {boundaryReview,reviewedPacket,reviewedAction} from './boundary-review.mjs'
@@ -251,7 +252,7 @@ export default function Home() {
     if(response.status===422||response.status===200)return {...await response.json(),status:response.status}
     throw Error('Delivery paused. Check your inbox and refresh the workspace. Do not resend. The application status may have changed.')
   }
-  async function supervisedStatus(id:string,version:number,attemptId:string,inspect:boolean,signal:AbortSignal){
+  async function supervisedStatus(id:string,version:number,attemptId:string,inspect:boolean|string,signal:AbortSignal){
     const original=snapshot?.data.jobs.find(job=>job.id===id)
     if(signal.aborted||!original?.dispatch?.id||original.dispatch.id!==attemptId||
       original.dispatch.version!==version||original.dispatch.by!==snapshot?.actor)throw Error(pauseMessage)
@@ -261,10 +262,11 @@ export default function Home() {
       role==='applicant'&&reviewOwner&&auth.user.id===reviewOwner&&auth.user.email===snapshot.actor&&
       snapshot.data.automatedSubmissionsPaused===true&&!writing.current
     if(!current())throw Error(pauseMessage)
+    const action=inspect===true?'inspect':browserAction(inspect)?inspect:null
     const res=await fetch('/api/supervised-status',{method:'POST',cache:'no-store',redirect:'error',credentials:'omit',
       headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token},
-      body:JSON.stringify({id,version,attemptId,revision:snapshot.revision,...(inspect?{action:'inspect'}:{})}),
-      signal:AbortSignal.any([signal,AbortSignal.timeout(inspect?58000:20000)])})
+      body:JSON.stringify({id,version,attemptId,revision:snapshot.revision,...(action?{action}:{})}),
+      signal:AbortSignal.any([signal,AbortSignal.timeout(browserAction(action)?118000:inspect?58000:20000)])})
     if(!res.ok||!current())throw Error(pauseMessage)
     const result=await res.json()
     if(!current())throw Error(pauseMessage)

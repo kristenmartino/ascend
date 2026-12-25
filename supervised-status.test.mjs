@@ -122,3 +122,82 @@ test('A public prompt reports its type alone and never changes the outcome',asyn
     assert.equal(f.job.dispatch.state,'uncertain')
   }
 })
+
+async function browserFixture(reason='uncertain'){
+  const f=await fixture(reason),requests=[]
+  const host={project:'https://fixture.invalid',board:createHash('sha256').update(url).digest('hex'),
+    run:async request=>{
+      requests.push(structuredClone(request))
+      return request.mode==='close'?'closed':'ready'
+    }}
+  const command=(action,extra={})=>statusOnly({...input,attemptId:f.job.dispatch.id,action,...extra},
+    f.store,x=>x===actor,()=>assert.fail('wrong browser'),host)
+  return {...f,host,requests,command}
+}
+
+test('explicit blank operations use only the public job and a stable opaque server binding',async()=>{
+  const f=await browserFixture()
+  for(const mode of ['open','read','close']){
+    const state=await f.command('browser-'+mode)
+    assert.deepEqual(state,{status:200,held:true,prior:true,receiptPaused:true,tracking:'unverified',
+      browser:mode==='close'?'closed':'ready'})
+    const last=f.requests.at(-1)
+    assert.deepEqual(last,{mode,binding:f.requests[0].binding,job:meta})
+    assert.match(last.binding,/^[0-9a-f]{64}$/)
+    assert.ok(!JSON.stringify(last).includes(actor))
+  }
+  f.host.project='https://second.invalid'
+  await f.command('browser-read')
+  assert.notEqual(f.requests[0].binding,f.requests.at(-1).binding)
+  f.row.revision++
+  await f.command('browser-read',{revision:f.row.revision})
+  assert.notEqual(f.requests[3].binding,f.requests[4].binding)
+  assert.equal(f.calls.length,20)
+})
+test('no host calls for unbound, waiting, resolved, unrelated, delegated or altered records',async()=>{
+  for(const reason of ['waiting','confirmed']){
+    const f=await browserFixture(reason)
+    assert.equal((await f.command('browser-open')).status,423)
+    assert.deepEqual(f.requests,[])
+  }
+  for(const change of [f=>f.store.account=()=>null,f=>f.store.candidate=()=>false,f=>f.host.project='',
+    f=>f.host.board='unreviewed',f=>f.job.dispatch.initiatedBy=actor,f=>f.job.versions.at(-1).resume+=' edit',
+    f=>f.row.data.automatedSubmissionsPaused=false,f=>f.head.kind='decision',f=>f.head.payload.outcome.reason='confirmed']){
+    const f=await browserFixture()
+    change(f)
+    assert.ok([403,423].includes((await f.command('browser-open')).status))
+    assert.deepEqual(f.requests,[])
+  }
+  const f=await browserFixture()
+  for(const action of ['browser-launch','browser-submit','browser-resume','browser-focus','open','toString',['browser-open']])
+    assert.equal((await f.command(action)).status,423)
+  for(const extra of [{binding:'mine'},{url},{job:meta},{actor},{revision:95},{attemptId:randomUUID()},{sessionId:'local'}])
+    assert.equal((await f.command('browser-open',extra)).status,423)
+  assert.deepEqual(f.requests,[])
+})
+test('an opener cleans up on identity, journal or revision loss, using only the original binding',async()=>{
+  for(const change of [f=>f.store.account=()=>null,f=>f.store.owner=()=>randomUUID(),
+    f=>f.row.revision++,f=>f.job.description+=' change',f=>f.head.event_id=randomUUID(),
+    f=>f.head.run_id=randomUUID(),f=>f.row.data.automatedSubmissionsPaused=false,
+    ()=>{throw Error('no host response')}]){
+    const f=await browserFixture()
+    const run=f.host.run
+    f.host.run=async request=>{
+      const state=await run(request)
+      if(request.mode==='open')change(f)
+      return state
+    }
+    assert.ok([403,423].includes((await f.command('browser-open')).status))
+    assert.deepEqual(f.requests.map(x=>x.mode),['open','close'])
+    assert.deepEqual(f.requests[1],{...f.requests[0],mode:'close'})
+  }
+})
+test('a browser label cannot assert a receipt, disclose data or start another operation',async()=>{
+  for(const label of ['confirmed','waiting','unverified','http://example.invalid',{ready:true},false]){
+    const f=await browserFixture()
+    const run=f.host.run
+    f.host.run=async request=>{await run(request);return label}
+    assert.deepEqual(await f.command('browser-read'),{status:423})
+    assert.deepEqual(f.requests.map(x=>x.mode),['read'])
+  }
+})
