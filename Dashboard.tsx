@@ -1,3 +1,4 @@
+import {boundaryReview,reviewedPacket} from './boundary-review.mjs'
 import {canRecover,resolution} from './recovery-policy.mjs'
 import {accountHistory} from './history/session.mjs'
 import {requireClear,requireReview} from './history-check.mjs'
@@ -194,6 +195,10 @@ export default function Home() {
     if(!snapshot||snapshot.preview||session.current!==auth)throw Error('Sign in first.')
     const job=snapshot.data.jobs.find(j=>j.id===id)
     const check=()=>{
+      if(!once&&!privateTab&&role==='applicant'&&snapshot.revision===66&&version===2&&boundaryReview(job,auth.user.email)){
+        reviewedPacket(snapshot.data,job,auth.user.email)
+        return
+      }
       if(!once)return requireDraftInspection(snapshot.data,job,auth.user.email,version,privateTab)
       if(privateTab||submissionsPaused(snapshot.data))throw Error(pauseMessage)
       checkAgain(snapshot.data,job,auth.user.email,version)
@@ -231,17 +236,19 @@ export default function Home() {
     throw Error('Delivery paused. Check your inbox and refresh the workspace. Do not resend. The application status may have changed.')
   }
   async function oneReview(input:any,phase:'check'|'send'){
-    if(!snapshot||snapshot.preview||snapshot.revision!==64||role!=='applicant'||
+    if(!snapshot||snapshot.preview||snapshot.revision!==66||role!=='applicant'||
       snapshot.data.automatedSubmissionsPaused!==true||writing.current)throw Error(pauseMessage)
     const current=session.current,start=generation.current
     const job=snapshot.data.jobs.find(j=>j.id===input.id)
     if(!current||job?.versions.at(-1)?.approvedBy!==snapshot.actor)throw Error(pauseMessage)
     requireReview(snapshot.data,input,snapshot.revision)
-    requireClear(snapshot.data,job,{destination:input.destination})
-    const request=await singleApproval(job,{...input,revision:snapshot.revision})
+    const {view,packet}=reviewedPacket(snapshot.data,job,snapshot.actor)
+    requireClear(view,packet,{destination:input.destination})
+    const request=await singleApproval(packet,{...input,revision:snapshot.revision})
     if(current!==session.current||start!==generation.current||writing.current)throw Error(pauseMessage)
     requireReview(snapshot.data,input,snapshot.revision)
-    requireClear(snapshot.data,job,{destination:request.destination})
+    reviewedPacket(snapshot.data,job,snapshot.actor)
+    requireClear(view,packet,{destination:request.destination})
     const result=await sendOne(request,snapshot.revision,phase)
     if(phase==='send'&&current===session.current)await run(()=>checked(current))
     return result
@@ -400,7 +407,7 @@ export default function Home() {
   }
 
   const workspaceView=snapshot?<Workspace reviewRole={snapshot.preview?'applicant':role} key={refreshId} data={snapshot.data} actor={snapshot.actor} preview={snapshot.preview}
-      oneReview={!snapshot.preview&&role==='applicant'&&snapshot.revision===64&&snapshot.data.automatedSubmissionsPaused===true?oneReview:undefined}
+      oneReview={!snapshot.preview&&role==='applicant'&&snapshot.revision===66&&snapshot.data.automatedSubmissionsPaused===true?oneReview:undefined}
       privatePanel={!snapshot.preview&&reviewOwner&&session.current?.user.id===reviewOwner?
         (props:any)=><SignedMaterials {...props} key={reviewOwner} access={materialsAccess} issue={importIssue}/>:null}
       careerAccess={careerAccess} studyLinks={studyLinks} planHistory={planHistory} owner={session.current?.user.id||"preview"}

@@ -1,3 +1,4 @@
+import {boundaryReview,reviewedPacket} from './boundary-review.mjs'
 import ReleaseWindow from './ReleaseWindow'
 import {canOpenPacket} from './approved-answers.mjs'
 import {canReviewAgain} from './draft-review.mjs'
@@ -29,16 +30,26 @@ export default function ApplyPanel({oneReview,reviewRole,beginReview,recoverAtte
   const priorManual=run?.state==='manual'||job.versions.some((v:any)=>v.dispatch?.state==='manual')
   const personal=priorManual&&!locked&&!direct&&(!route||route.provider==='dice')
   const listing=personal&&safeUrl(route?.url||job.url)
-  const check=forms.report(job)
+  const boundary=!!oneReview&&reviewRole==='applicant'&&paused&&!dirty&&boundaryReview(job,actor)
+  const check=forms.report(boundary?{...job,dispatch:undefined,attemptIds:undefined}:job)
   const screen=needsScreen(direct)
   const manual=manualFinish(direct,check)
-  const row=useMemo(()=>(route||screen)&&reviewRow(data,job,email,check),[data,job,email,check])
+  const row:any=useMemo(()=>{
+    if(!boundary)return (route||screen)&&reviewRow(data,job,email,check)
+    try{
+      const saved=data.jobs.find(j=>j.id===job.id)
+      if(dirty||saved?.dispatch?.id!==job.dispatch.id||JSON.stringify(saved.versions)!==JSON.stringify(job.versions))
+        throw Error('Check the original version.')
+      const {view,packet}=reviewedPacket(data,saved,actor)
+      return reviewRow(view,packet,email,check)
+    }catch{return {job,issue:'Refresh to check prior applications.',input:null}}
+  },[boundary,data,job,actor,email,check,dirty])
   const [shown,rendered]=useState<any>(null)
   const [selected,select]=useState<any>(null)
   const final=!dirty&&canOpenPacket(row)
   const helper=reviewRole==='helper'
   const applicantStep=(helper||job.versions.at(-1)?.approvedBy!==actor)&&check?.questions?.some(requiresApplicant)
-  const target=hasAttempt(job)?null:screen?(row?.input?row.target:null):direct||(row?.input?row.target:null)
+  const target=hasAttempt(job)&&!boundary?null:screen?(row?.input?row.target:null):direct||(row?.input?row.target:null)
   const [error,warn]=useState('')
   const [sending,wait]=useState(false)
   const prior=openAttempt(job)
@@ -80,13 +91,13 @@ export default function ApplyPanel({oneReview,reviewRole,beginReview,recoverAtte
       <p>Continue personally only if you confirm the application was never received. If it was received, record it once in Submission.</p>
       {route&&<p>{route.text}</p>}
       {!dirty&&!busy&&docs&&listing&&<a className={s.link} href={listing} target="_blank" rel="noopener noreferrer">Open the saved {route?'Dice ':''}posting</a>}
-    </div>:locked?<p>Check for confirmation before continuing. Do not resend.</p>:target?<p>Destination · <a className={s.link} href={target.url} target="_blank" rel="noopener noreferrer">{new URL(target.url).hostname}</a></p>:
+    </div>:boundary?<p>The earlier résumé upload is unverified. A new review cannot authorize a repeat by itself. Only a separate server check can verify that the final application request never went out.</p>:locked?<p>Check for confirmation before continuing. Do not resend.</p>:target?<p>Destination · <a className={s.link} href={target.url} target="_blank" rel="noopener noreferrer">{new URL(target.url).hostname}</a></p>:
       (route||screen)&&!locked?<p>{row?.issue||route?.text}</p>:<p>Use the approved files to finish on the employer site.</p>}
-    {screen&&!locked&&!hasAttempt(job)&&<>
+    {screen&&(boundary||(!locked&&!hasAttempt(job)))&&<>
       {target&&<p>{row.issue}</p>}
       <SavedAnswers forms={forms} disabled={!!forms.reading||dirty||busy||sending}/>
-      <Questions {...{readPosting,row,forms}} disabled={!!forms.reading||dirty||busy||sending} inspect={()=>forms.inspect?.([job])}/>
-      {beginReview&&!dirty&&canReviewAgain(job,check,actor)&&
+      <Questions {...{readPosting,row,forms}} disabled={!!forms.reading||dirty||busy||sending} inspect={()=>forms.inspect?.([row.job])}/>
+      {!boundary&&beginReview&&!dirty&&canReviewAgain(job,check,actor)&&
         <button className={s.primary} disabled={busy||sending||!!forms.reading} onClick={()=>beginReview(check)}>Review answers for a new version</button>}
     </>}
     {route&&!locked&&!personal&&<FormAssist {...{job,route,check}} approved={!!docs} disabled={!!forms.reading||dirty||busy||sending}
@@ -105,7 +116,7 @@ export default function ApplyPanel({oneReview,reviewRole,beginReview,recoverAtte
     {error&&<p className={s.caution} role="alert">{error}</p>}
     {paused&&applyNow&&!locked&&<p className={s.notice}>{pauseMessage} You can download your files and record an application you completed on the employer’s site.</p>}
     {final&&<Packet row={row} paused={paused} onRendered={rendered}/>}
-    {oneReview&&reviewRole==='applicant'&&paused&&target&&final&&shown===row&&!manual&&!locked&&!applicantStep&&
+    {oneReview&&reviewRole==='applicant'&&paused&&target&&final&&shown===row&&!manual&&(!locked||boundary)&&!applicantStep&&
       !forms.reading&&job.versions.at(-1)?.approvedBy===actor&&<ReleaseWindow row={row} action={oneReview} busy={busy} done={done}/>}
     {applicantStep&&<p className={s.caution}>Only the applicant can complete this step.</p>}
     {reviewRole!=='member'&&!applicantStep&&target&&final&&!manual&&!locked&&!paused&&applyNow&&<div className={s.posting}>

@@ -1,3 +1,5 @@
+import {boundaryReview} from './boundary-review.mjs'
+import {boardMatches} from './greenhouse-menus.mjs'
 import {parsePreview} from './question-review.mjs'
 import {privateInspection} from './public-questions.mjs'
 import {needsScreen,recoverable} from './screening.mjs'
@@ -18,7 +20,10 @@ export async function inspectJob(store,input,visit=visitForm,directVisit=inspect
   if(!job||row.revision!==input.revision||job.versions?.at(-1)?.number!==input.version)return {status:409,reason:'stale'}
   const path=browserPath(job)
   const target=destination(job)
-  if(isSubmitted(job)||job.dispatch?.state==='confirmed'||lockedRun(job)||job.dispatch?.state==='manual'&&!recoverable(job)||
+  const reviewing=lockedRun(job)&&row.revision===66&&row.data.automatedSubmissionsPaused===true&&
+    directVisit!==privateInspection&&boardMatches(target?.url)&&typeof store.account==='function'&&
+    boundaryReview(job,await store.account())
+  if(isSubmitted(job)||job.dispatch?.state==='confirmed'||(lockedRun(job)&&!reviewing)||job.dispatch?.state==='manual'&&!recoverable(job)||
     !['Saved','Preparing','Approved'].includes(job.status))return {status:422,reason:'unverified'}
   const {company,title,reqId}=job
   if(needsScreen(target)){
