@@ -7,3 +7,4 @@
 .modal pre {white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:36dvh;border:1px solid #bbcfc9;background:white;padding:12px;border-radius:8px;font-size:13px;unicode-bidi:isolate}
 .modal footer {display:flex;justify-content:flex-end;gap:12px}
 .modal button:last-child {color:white;background:#104c40}
+.alert {display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;width:100%;box-sizing:border-box;padding:10px 14px;border-radius:8px;color:#643a08;background:#fff2d4;border:1px solid #cd9d51}

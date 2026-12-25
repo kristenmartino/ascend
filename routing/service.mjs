@@ -1,5 +1,6 @@
 import {createHmac,createHash,randomUUID,timingSafeEqual} from 'node:crypto'
-import {cap,prepare,rates,providerWait} from './packet.mjs'
+import {summary} from './spending.mjs'
+import {prepare,rates,providerWait} from './packet.mjs'
 import {unpack} from './gateway.mjs'
 
 const endpoints={openai:'https://api.openai.com/v1/responses',google:'https://generativelanguage.googleapis.com/v1beta/interactions'}
@@ -130,18 +131,20 @@ export async function handle(req,host){
     demand(uuid(actor)&&host.actors.includes(actor),403)
     const b=req.body
     const ledger=(action,id=null,amount=0,model='')=>host.ledger(h.authorization,actor,action,id,amount,model)
-    const balance=async()=>{
-      const available=await ledger('balance')
-      demand(Number.isSafeInteger(available)&&available>=0&&available<=cap,409)
-      return available
+    const spending=row=>{
+      const result=summary(row)
+      demand(result,409)
+      return result
     }
-    if(b?.action==='status')return [200,{available:await balance()}]
+    if(b?.action==='status')return [200,{spending:spending(await ledger('usage'))}]
+    if(b?.action==='ack'){
+      demand(Number.isSafeInteger(b.step)&&b.step>0&&b.step<=2147483647)
+      return [200,{spending:spending(await ledger('ack',null,b.step))}]
+    }
     const now=host.now()
     if(b?.action==='quote'){
       demand(validHash(b.hash)&&Number.isSafeInteger(b.reserve)&&b.reserve>0&&b.reserve<=5_000_000&&Object.hasOwn(rates,b.model))
-      const available=await balance()
-      demand(available>=b.reserve,402)
-      return [200,{available,ticket:receipt({actor,id:randomUUID(),hash:b.hash,reserve:b.reserve,model:b.model,expires:now+120000},host.secret)}]
+      return [200,{spending:spending(await ledger('usage')),ticket:receipt({actor,id:randomUUID(),hash:b.hash,reserve:b.reserve,model:b.model,expires:now+120000},host.secret)}]
     }
     demand(b?.action==='dispatch'&&b.consent==='send-once'&&b.ticket)
     const {id,expires,signature}=b.ticket
@@ -177,13 +180,13 @@ export async function handle(req,host){
     stage='validation'
     const usage=validate(spec,raw)
     stage='settlement'
-    demand(await ledger('settle',id,usage.charge,route.model)===true,503)
+    const settled=spending(await ledger('settle',id,usage.charge,route.model))
     if(usage.discard){
       const event={stage:'discarded',reason:usage.discard,model,elapsedMs:host.now()-started,reference:digest(id).slice(0,16)}
       try{host.report?.(event)}catch{}
-      return [422,{id,discard:usage.discard,charge:usage.charge,settled:true}]
+      return [422,{id,discard:usage.discard,charge:usage.charge,settled:true,spending:settled}]
     }
-    return [200,{...usage,id}]
+    return [200,{...usage,id,spending:settled}]
   }catch(e){
     if(reserved){
       // Only fixed fields from the authenticated route. Never pass error text or request bodies.
@@ -194,8 +197,8 @@ export async function handle(req,host){
       }
       try{host.report?.(event)}catch{}
     }
-    return [reserved?502:[400,401,402,403,405,409,503].includes(e?.status)?e.status:400,
-      {...(reserved?{id:req.body.ticket.id}:{}),error:reserved?'Usage uncertain. Held for reconciliation. Do not retry.':'No draft sent or available. Check authorization and remaining budget.'}]
+    return [reserved?502:[400,401,403,405,409,503].includes(e?.status)?e.status:400,
+      {...(reserved?{id:req.body.ticket.id}:{}),error:reserved?'Usage uncertain. Held for reconciliation. Do not retry.':'No draft sent or available. Check authorization and pending charges.'}]
   }
 }
 

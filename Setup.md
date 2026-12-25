@@ -4,7 +4,7 @@ Use Node 22.17+ or 24+ and run npm ci, npm test, then npm run dev. The predev an
 
 ## Optional hosted drafting
 
-Signed-in pilot members with separate authorization can choose **Enable hosted drafting**. The app starts on device. Each paid request shows the exact text, model and maximum spend for approval. [Routing, consent and the lifetime budget](routing/README.md) describe the data included, the $30 shared limit and how to turn the pilot off. Drafting does not change the submission pause.
+Hosted drafting starts for the designated applicant after the server confirms access. Choose **Use on-device AI** to turn it off in this tab. Other members still start on device. Each paid request shows the exact text, model and maximum spend for approval. There is no cumulative Ascend spending limit. [Routing and consent](routing/README.md) explain the shared usage ledger and persistent $10 alerts. Drafting does not change the submission pause.
 
 ## Shared workspace
 

@@ -16,7 +16,6 @@ export const providerWait=(model,route)=>extended(model,route)?180000:model==='g
 export const clientWait=body=>body.action==='dispatch'&&body.ticket?.model==='gpt-6.3-astra'
   ?extended(body.ticket.model,body.packet)?220000:125000
   :57000
-export const cap=300_000_000
 export const dollars=n=>'$'+(Math.ceil(n/1000)/10000).toFixed(4)
 function check(ok){if(!ok)throw Error('This request is outside hosted drafting. Use the on-device editor.')}
 const text=v=>typeof v==='string'&&v.trim().length>0
