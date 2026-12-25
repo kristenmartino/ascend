@@ -95,6 +95,20 @@ export function journal(base,apiKey,token,request=fetch,timeout=()=>4000,member=
       pending=plain(row)
       return row
     },
+    // The applicant-only deferred path receives no reusable pin. All three
+    // writes commit together. Failure after entering the RPC is ambiguous.
+    async startUpload(member_id,expected,proposed,event,enter){
+      if(!delivery(member_id)||!canFinish()||expected!==68||event.kind!=='start'||
+        !await reviewed(proposed,event))fail()
+      const entry={...event,destination:key(event.destination)}
+      if(!canFinish()||!enter())fail()
+      const row=await call('deferred_start',{member_id,expected,proposed,entry})
+      if(!sameEvent(row?.reservation,entry)||row?.authorized!==true)fail()
+      const ms=row.dispatch_ms, now=Date.now()
+      if(!Number.isSafeInteger(ms)||Math.abs(ms-now)>15000||!canFinish(Math.max(now,ms)))fail()
+      clock={issued:plain(row.reservation),ms,observed:performance.now()}
+      return row.reservation
+    },
     async dispatch(start){
       const member_id=member()
       if(!delivery(member_id)||start?.kind!=='start'||!uuid(start.run_id)||!uuid(start.event_id))fail()

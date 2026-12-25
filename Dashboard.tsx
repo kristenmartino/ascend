@@ -250,7 +250,7 @@ export default function Home() {
     reviewedPacket(snapshot.data,job,snapshot.actor)
     requireClear(view,packet,{destination:request.destination})
     const result=await sendOne(request,snapshot.revision,phase)
-    if(phase==='send'&&current===session.current)await run(()=>checked(current))
+    if(phase==='send'&&!(result.status===422&&result.preclaim===true)&&current===session.current)await run(()=>checked(current))
     return result
   }
 

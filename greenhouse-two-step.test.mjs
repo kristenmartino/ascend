@@ -197,7 +197,7 @@ test('late configuration cannot extend the blank-page deadline',async t=>{
     if(expected==='setup_timeout')x.gate.setup={}
     x.page.evaluate=async fn=>{
       if(fn===twoStepShape)return expected==='phone_loading'?'phone_pending':true
-      now+=4501
+      now+=15001
       if(log.mock.callCount()===3)x.gate.config={}
       return {letter:false}
     }
@@ -232,7 +232,7 @@ test('setup received past the blank review deadline cannot validate a review',as
   t.mock.method(performance,'now',()=>now)
   page.evaluate=async fn=>{
     if(fn===twoStepShape)return true
-    now+=4501
+    now+=15001
     return {letter:false}
   }
   assert.deepEqual(await reviewReady(page,meta,()=>true),{ready:false})
@@ -253,4 +253,30 @@ test('anonymous review labels never reveal response details or promote invalid s
   page.evaluate=async()=>false
   assert.deepEqual(await reviewReady(page,meta,()=>true,record),{ready:false})
   assert.deepEqual(labels,['forbidden','limited','status','origin','setup_failed','initial_shape'])
+})
+
+test('the three blank form checks tolerate a late phone menu without accepting a missing one',async t=>{
+  const {reviewReady}=await import('./employer-browser.mjs')
+  let now=0
+  t.mock.method(performance,'now',()=>now)
+  for(const before of [true,false]){
+    const x=probe()
+    let polls=0
+    x.page.evaluate=async fn=>{
+      if(fn!==twoStepShape)return {letter:false}
+      if(++polls===1){now+=7200;return 'phone_pending'}
+      return true
+    }
+    const result=before?await reviewReady(x.page,x.meta,()=>true):await x.check()
+    assert.deepEqual(result,before?{ready:true}:null)
+    assert.equal(polls,2)
+  }
+  const x=probe(),labels=[]
+  x.page.evaluate=async fn=>{
+    if(fn!==twoStepShape)return {letter:false}
+    now+=15001
+    return 'phone_pending'
+  }
+  assert.deepEqual(await reviewReady(x.page,x.meta,()=>true,label=>labels.push(label)),{ready:false})
+  assert.deepEqual(labels,['phone_timeout'])
 })

@@ -1,4 +1,4 @@
-import {attachTwoStep,driveTwoStep,twoStepDocuments,twoStepShape,isSetup,setupFor} from './greenhouse-two-step.mjs'
+import {attachTwoStep,driveTwoStep,twoStepDocuments,twoStepShape,isSetup,setupFor,phoneReadyMs} from './greenhouse-two-step.mjs'
 import {pairFor} from './greenhouse-pair.mjs'
 import {boardMatches} from './greenhouse-menus.mjs'
 import {verifyMenusOffline,localSuggestion} from './greenhouse-menus.mjs'
@@ -72,7 +72,11 @@ export function inspectForm(meta,values=null,verify=false){
   const replaced=!values&&!verify&&!meta.delivering&&meta.provider==='greenhouse'&&
     typeof meta.uploadedName==='string'&&meta.uploadedName.endsWith('.pdf')&&
     !resume&&!form.querySelector('input[type=file]')
-  if(!replaced&&(!resume||resume.type!=='file'||resume.disabled||resume.form!==form))return {reason:'changed'}
+  // The single-file widget removes its input while its multipart request is
+  // paused. Only the verified storage callback may inspect this exact state.
+  const uploading=verify==='beforeUpload'&&meta.provider==='greenhouse'&&values?.resume&&
+    !resume&&!form.querySelector('input[type=file]')&&form.querySelectorAll('.file-upload .file-upload__progressbar').length===1
+  if(!replaced&&!uploading&&(!resume||resume.type!=='file'||resume.disabled||resume.form!==form))return {reason:'changed'}
   if(brook&&form.querySelector('#input_8_4')?.value!=='Yes')return {reason:'questions'}
   const known=new Set([resume,cover,brook&&form.querySelector('#input_8_4')])
   for(const [key,selector] of Object.entries(fields)){
@@ -132,6 +136,7 @@ export function inspectForm(meta,values=null,verify=false){
     }
     if(input.files?.length!==1||input.files[0].name!==doc.name||input.files[0].size!==doc.size)return {reason:'changed'}
   }
+  if(verify==='beforeUpload')return {checked:!!uploading&&!letter&&contact.length===4}
   if(verify){
     if(!form.checkValidity()||submit.disabled||submit.getAttribute('aria-disabled')==='true'||
       form.querySelector('[aria-invalid=true]'))return {reason:'questions'}
@@ -215,7 +220,7 @@ export async function drive(page,meta,docs,beforeSubmit,guard=async()=>{}){
 // dropdown checks. Late setup can never promote a timed-out review.
 export async function reviewReady(page,meta,configured,mark=()=>{}){
   const stop=stage=>{mark(stage);return {ready:false}}
-  const end=performance.now()+4500
+  const end=performance.now()+phoneReadyMs
   while(page.url()===meta.url){
     const shape=await page.evaluate(twoStepShape,null,true)
     if(shape!==true&&shape!=='phone_pending')return stop('initial_shape')
@@ -285,6 +290,10 @@ async function runDirect(target,job,docs,guard,privateReview=false,twoStep=false
     let stage='ready',setupState='absent'
     const pair=pairFor(target.url)
     const matching=target.provider==='greenhouse'&&(!!pair||boardMatches(target.url))
+    if(matching&&!pair){
+      // A narrow viewport can put the phone picker outside the reviewed form.
+      await page.setViewport({width:1280,height:900,isMobile:false,hasTouch:false})
+    }
     if(docs&&twoStep)gate=await attachTwoStep(page,target,guard)
     else if(docs)await restrictDelivery(page,target.url,read)
     else{
@@ -330,6 +339,9 @@ async function runDirect(target,job,docs,guard,privateReview=false,twoStep=false
       // Login or challenge pages may never render an application form.
       const stop=await page.evaluate(inspectForm,{provider:target.provider,url:target.url,title:job.title})
       return {reason:['login','verification','prior','closed'].includes(stop.reason)?stop.reason:'unavailable'}
+    }
+    if(matching&&!pair){
+      await page.evaluate(()=>document.querySelector('form#application-form #phone')?.scrollIntoView({block:'center'}))
     }
     if(target.provider==='greenhouse'){
       await page.waitForFunction(()=>document.readyState==='complete',{timeout:4000}).catch(()=>{})

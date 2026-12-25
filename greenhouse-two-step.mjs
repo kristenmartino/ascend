@@ -120,13 +120,18 @@ export function twoStepDocuments(target,docs){
   if(target.screen?.letter!==false)return null
   return {...docs,coverLetter:''}
 }
-export function twoStepShape(pair=null,probe=false){
+// Single-file Greenhouse can mount the phone search well after the form.
+// Both inspections and the sender require the real control on the same page.
+export const phoneReadyMs=15000
+export function twoStepShape(pair=null,probe=false,uploading=false){
   const form=document.querySelector('form#application-form')
   const exact=!!form&&form.method==='get'&&form.action===location.href&&!form.target&&
     !form.querySelector('input[type=hidden],input[type=radio],button[formaction],input:checked')&&
     form.querySelectorAll('input[type=checkbox]').length===(pair?.ranges??0)&&
-    form.querySelectorAll('input[type=file]').length===(pair?2:1)&&
-    !!form.querySelector('input#resume[type=file]:enabled')&&
+    (uploading?!pair&&!form.querySelector('input[type=file]')&&
+      form.querySelectorAll('.file-upload .file-upload__progressbar').length===1:
+      form.querySelectorAll('input[type=file]').length===(pair?2:1)&&
+      !!form.querySelector('input#resume[type=file]:enabled'))&&
     (!pair||!!form.querySelector('input#cover_letter[type=file]:enabled'))&&
     form.querySelectorAll('button[type=submit]').length===1
   if(!exact)return false
@@ -150,7 +155,8 @@ export async function attachTwoStep(page,target,guard){
      typeof guard.beforeApplication!=='function'||typeof guard.budget?.canSend!=='function')bail()
   const query=pair?null:citySearch(place)
   const g={url,pair,query,locked:false,bad:false,files:[]}
-  const active=()=>!g.bad&&g.active?.()&&page.url()===url&&currentProof(target.screen)&&guard.budget.canSend()===true
+  const live=()=>!g.bad&&g.active?.()&&page.url()===url&&currentProof(target.screen)
+  const active=()=>live()&&(guard.budget.canSend()===true||guard.preparing?.()===true)
   g.allowed=active
   await page.setBypassServiceWorker(true)
   // Capture the POST response before Greenhouse navigates. The browser may
@@ -222,6 +228,14 @@ export async function attachTwoStep(page,target,guard){
         file.fieldsChecked=true
         file.attachment=await reviewedUpload(req.url(),form,file.name,file.bytes)
         if(!file.attachment||!active()||file!==g.ready)bail()
+        if(guard.beforeUpload){
+          // The POST remains intercepted. Check the actual bytes, selections,
+          // contact and security state before starting the database transaction.
+          if(pair||!g.verifyUpload||!await g.verifyUpload()||!active())bail()
+          const intact=()=>live()&&g.ready===file&&file.req===req&&!g.clicked
+          if(!await guard.beforeUpload(intact,g.verifyUpload)||!intact()||!guard.budget.canSend())bail()
+          if(!await g.verifyUpload()||!intact()||!guard.budget.canSend())bail()
+        }
         file.sent=true
       }else{
         if(!g.clicked||g.files.length!==(pair?2:1)||!g.files.every(f=>f.uploaded)||g.post||!/^application\/json(?:;|$)/i.test(type))bail()
@@ -233,7 +247,7 @@ export async function attachTwoStep(page,target,guard){
            payload.job_application?.from_job_board_renderer!==true||payload.job_application.mapped_url_token!==null||
            payload.job_application.appcast_click_id!==null||!matchesApplication({...g.expected,attachment:g.files[0].attachment,letterAttachment:g.files[1]?.attachment},u.href,payload))bail()
         g.packetChecked=true
-        if(!active()||await guard.beforeApplication()===false||!active())bail()
+        if(!active()||!guard.budget.canSend()||await guard.beforeApplication()===false||!active())bail()
         g.postSent=true
       }
       return await req.continue()
@@ -330,7 +344,7 @@ function verificationStop(stage,reason='unverified'){
 export async function verifyBlank(page,g,meta,inspectForm){
   const {screen,...view}=meta,paired=!!g.pair
   view.screened=true
-  const end=performance.now()+(paired?2200:4500)
+  const end=performance.now()+(paired?2200:phoneReadyMs)
   const invalid=()=>{
     if(g.unexpectedWrite)return 'unexpected_write'
     if(g.setupFailed)return 'setup_network'
@@ -386,8 +400,10 @@ export async function driveTwoStep(page,g,meta,docs,guard,inspectForm){
     await guard()
     if(g.bad||page.url()!==g.url||!currentProof(screen)||!await page.evaluate(twoStepShape,g.pair)||
       g.bad||page.url()!==g.url)return verificationStop('pre_dispatch_change')
-    if(await guard.final()===false)return held
-    dispatched=true
+    if(!guard.beforeUpload){
+      if(await guard.final()===false)return held
+      dispatched=true
+    }else if(paired||!guard.preparing?.())return held
     const outcome=await observeReceipt(guard.budget,async active=>{
       g.active=active
       if(!g.allowed())return held
@@ -399,9 +415,17 @@ export async function driveTwoStep(page,g,meta,docs,guard,inspectForm){
         (await page.evaluate(questionControls,meta.provider,'verify',answers))?.ok&&g.allowed()
       if(!answers||!g.cityChecked||!g.allowed()||(!paired||g.pair.city)&&!await until(g,()=>g.city,1100)||!await unchanged())return held
       g.expected={contact,city:g.city,destination:g.url,screen,questions:report.questions}
+      if(guard.beforeUpload){
+        if(!await page.evaluate(twoStepShape,null))return held
+        g.verifyUpload=async()=>{
+          if(!g.allowed()||!await unchanged()||!await page.evaluate(twoStepShape,null,false,true))return false
+          const read=await page.evaluate(inspectForm,view,{...contact,resume:doc(resume)},'beforeUpload')
+          return read?.checked===true&&g.allowed()
+        }
+      }
       g.ready=resume
       const filled=await page.evaluate(inspectForm,{...view,deferLetter:paired},{...contact,resume:doc(resume)})
-      if(filled.reason||filled.letter!==paired||!await until(g,()=>resume.uploaded,5000)||!g.allowed())return held
+      if(filled.reason||filled.letter!==paired||!await until(g,()=>resume.uploaded,guard.beforeUpload?16000:5000)||!g.allowed())return held
       g.ready=null
       if(paired){
         await page.waitForFunction(()=>!document.querySelector('#application-form input#resume[type=file]'),{timeout:1500})
@@ -430,7 +454,7 @@ export async function driveTwoStep(page,g,meta,docs,guard,inspectForm){
   }catch{return held}
   finally{
     g.active=null
-    if(dispatched&&!confirmed)console.warn('Greenhouse delivery stopped',stopStage(g))
-    g.expected=null;g.config=null;g.ready=null;g.files=[]
+    if((dispatched||guard.beforeUpload)&&!confirmed)console.warn('Greenhouse delivery stopped',stopStage(g))
+    g.verifyUpload=null;g.expected=null;g.config=null;g.ready=null;g.files=[]
   }
 }

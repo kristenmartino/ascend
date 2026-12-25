@@ -129,3 +129,23 @@ test('postgres.js binds workspace and event objects as JSONB once across deliver
     await channel.close()
   }
 })
+
+test('the deferred path never sends a pin and only the delivery runtime can call it',async()=>{
+  const delivery=stub('delivery'),recovery=stub('recovery')
+  const member_id=randomUUID()
+  for(const [op,input] of [
+    ['deferred_window',{job_key:'job',commitment:'a'.repeat(64),action:'prepare',screen_at:Date.now()}],
+    ['deferred_start',{expected:68,proposed:{jobs:[]},entry:{kind:'start'}}],
+    ['deferred_result',{entry:{kind:'result'}}],
+    ['project_deferred',{expected:69,proposed:{jobs:[]},evidence:randomUUID()}]
+  ]){
+    const args={member_id,...input}
+    await assert.rejects(recovery.channel.call(op,args,250))
+    await assert.rejects(delivery.channel.call(op,{...args,pin:randomUUID()},250))
+    await delivery.channel.call(op,args,250)
+  }
+  assert.equal(recovery.seen.length,0)
+  assert.equal(delivery.seen.length,4)
+  assert.match(delivery.seen[0].q,/::bigint/)
+  assert.match(delivery.seen[1].q,/deferred_start\(\$1::uuid,\$2::integer,\$3::jsonb,\$4::jsonb\)/)
+})

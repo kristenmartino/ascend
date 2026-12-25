@@ -264,7 +264,9 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
     if(approval.reviewDigest!==input.reviewDigest)return hold
     if(once&&!await store.log.eligible(original.dispatch.id))return hold
   }catch{return hold}
-  const pin=await store.log.pin()
+  const deferred=store.deferred===true
+  if(deferred&&(!verified||once||shared||!store.beforeApplication))return hold
+  const pin=deferred?'before-upload':await store.log.pin()
   if(!pin||typeof pin!=='string')return hold
   // Bind an independent authenticated history read to each pipeline snapshot.
   // The DB validates the pin against history changes in both locking RPCs.
@@ -319,19 +321,20 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
     if(verified)snapshot.previousResult=head.event_id
     else snapshot.decisionId=crypto.randomUUID()
   }else if((!once&&original.dispatch)||original.attemptIds?.length||head)return hold
+  const preclaim={status:422,preclaim:true,error:'Stopped before upload. Check permission again.'}
   let labels,twoStep
   {
     const review=await withinBrowserBudget(budget,42000,()=>inspectReview(original,input,inspect,send,actor,shared),{error:reasons.preflight})
-    if(review.error)return {status:422,error:review.error}
+    if(review.error)return deferred?{...preclaim,error:review.error}:{status:422,error:review.error}
     labels=review.labels
     twoStep=review.twoStep
     if(store.beforeApplication&&(!twoStep||input.screen.letter||once||shared))return hold
     if(!budget.canSend())return hold
   }
   const entry={destination:run.url,seq:verified?6:previous?4:1,event_id:crypto.randomUUID(),run_id:run.id,kind:'start',payload:snapshot}
-  const start=await store.reserveStart(row.revision,reserved.data,entry,pin,once)
+  let start=deferred?null:await store.reserveStart(row.revision,reserved.data,entry,pin,once)
     .catch(()=>{throw Error('Receipt storage unavailable')})
-  if(!start||start.run_id!==run.id||start.kind!=='start'||start.event_id!==entry.event_id||start.seq!==entry.seq)return hold
+  if(!deferred&&(!start||start.run_id!==run.id||start.kind!=='start'||start.event_id!==entry.event_id||start.seq!==entry.seq))return hold
   let active=true,stopped=false,blocked=false,requested=false,authorized=false
   const recheck=async()=>{
     if(!active||!budget.canSend()||blocked||stopped||store.held)throw Error('Delivery held')
@@ -346,8 +349,14 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
        (await store.log.head(run.url))?.event_id!==start.event_id||!await check(current,job,run.id)||
        !budget.canSend()){blocked=true;throw Error('Application changed')}
   }
+  const preparing=()=>active&&!blocked&&!requested&&!stopped&&!store.held&&budget.canSend()&&
+    currentProof(input.screen)&&store.candidate(owner)
   const guard=async()=>{
     if(requested)throw Error('Delivery held')
+    if(deferred){
+      if(!preparing())throw Error('Preparation stopped')
+      return
+    }
     await recheck()
   }
   // Even a driver that missed the final check cannot open the POST gate.
@@ -355,7 +364,30 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
   const current=()=>active&&authorized&&!blocked&&!stopped&&!store.held&&budget.canSend()&&
     currentProof(input.screen)&&store.candidate(owner)&&store.log.canPost()===true
   guard.budget={...budget,canSend:()=>current()&&!checking}
+  if(deferred){
+    guard.preparing=preparing
+    guard.beforeUpload=async(live,verify)=>{
+      if(!preparing()||!live()||await store.account()!==actor)throw Error('Held')
+      const fresh=await store.read()
+      const job=fresh?.data.jobs.find(j=>j.id===input.id)
+      if(fresh?.revision!==row.revision||!isDeepStrictEqual(original,job)||stoppedFor(store,fresh.data)||
+        (await store.log.head(run.url))?.event_id!==head.event_id||!await check(fresh,job)||
+        job.postingInfo?.validThrough&&!(Date.parse(job.postingInfo.validThrough)>Date.now()))throw Error('Held')
+      // The live form can change while the independent reads are in flight.
+      if(!preparing()||!live()||await verify()!==true)throw Error('Form changed')
+      start=await store.log.startUpload(owner,row.revision,reserved.data,entry,()=>{
+        // No await between this final lifetime check and beginning the RPC.
+        if(!preparing()||!live())return false
+        requested=true
+        return true
+      })
+      authorized=true
+      if(!current()||!live())throw Error('Held')
+      return true
+    }
+  }
   guard.final=async()=>{
+    if(deferred)throw Error('Use the verified upload boundary')
     await guard()
     if(await store.account()!==actor||!store.candidate(owner)||!budget.canSend()||
        !active||requested||!currentProof(input.screen))throw Error('Delivery held')
@@ -395,6 +427,9 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
       await withinBrowserBudget(budget,24500,execute,{reason:'uncertain'})
   }catch{outcome={reason:'uncertain'}}
   finally{active=false}
+  // A late browser callback now fails preparing(). Once an RPC might have
+  // committed, never offer a second send on the strength of this response.
+  if(deferred&&!start)return requested?hold:preclaim
   {
     if(outcome?.reason==='confirmed'){
       if(!authorized||!validReceipt(outcome,snapshot,labels)||
