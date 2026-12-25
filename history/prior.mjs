@@ -219,15 +219,35 @@ export function bindHistory(data,{owner,session,revision,rows,items,count,comple
     return data
   }catch{throw Error(unavailable)}
 }
-export function historyRemaining(data){
-  const v=views.get(data)
-  if(!v||v.revoked)return 0
+// Expiry prevents all use of the old view. Only a still-current sign-in
+// can use its inventory as a comparison baseline for a separate fresh read.
+function connected(v){
+  if(!v||v.revoked)return false
   try{
-    const age=Date.now()-v.at
-    if(age>=0&&age<120000&&v.current()===true&&views.get(data)===v&&!v.revoked)return 120000-age
+    if(v.current()===true&&!v.revoked&&Date.now()>=v.at)return true
   }catch{}
   v.revoked=true
+  return false
+}
+export function historyRemaining(data){
+  const v=views.get(data)
+  if(!connected(v)||views.get(data)!==v||v.expired)return 0
+  const age=Date.now()-v.at
+  if(age>=0&&age<120000)return 120000-age
+  v.expired=true
   return 0
+}
+export function expiredHistory(data){
+  const v=views.get(data)
+  return !historyRemaining(data)&&v?.expired===true&&!v.revoked
+}
+export function requireSameHistory(original,fresh,revision,input){
+  const base=views.get(original),now=views.get(fresh)
+  ok(original!==fresh&&historyRemaining(fresh)>0&&now.revision===revision)
+  for(const before of input===undefined?[base]:[base,reviews.get(input)]){
+    ok(connected(before)&&before.owner===now.owner&&before.session===now.session&&
+      before.revision===revision&&before.inventory===now.inventory)
+  }
 }
 export function inheritHistory(data,next){
   ok(historyRemaining(data)>0)
@@ -281,7 +301,7 @@ export function requireReview(data,row,revision,initialRevision){
   ok(historyRemaining(data)>0)
   const before=reviews.get(row),now=views.get(data)
   const age=Date.now()-before?.at
-  ok(before&&!before.revoked&&age>=0&&age<120000&&before.revision===(initialRevision??now.revision)&&
+  ok(before&&!before.revoked&&!before.expired&&age>=0&&age<120000&&before.revision===(initialRevision??now.revision)&&
     before.owner===now.owner&&before.session===now.session&&
     before.inventory===now.inventory&&(revision===undefined||revision===now.revision))
 }

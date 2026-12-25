@@ -1,7 +1,8 @@
 import {formKey} from './release-window.mjs'
-import {inheritHistory} from './history-check.mjs'
+import {currentProof} from './screening.mjs'
+import {inheritHistory,requireSameHistory,requireClear} from './history-check.mjs'
 import {requirePriorChecks} from './draft-review.mjs'
-import {destination} from './delivery.mjs'
+import {destination,singleApproval} from './delivery.mjs'
 
 // Display eligibility only. The database must separately prove that no
 // earlier request crossed the application boundary for this exact start.
@@ -33,4 +34,34 @@ export function reviewedPacket(data,job,actor,revision=0){
   const {dispatch,attemptIds,...packet}=job
   const view=inheritHistory(data,{...data,jobs:data.jobs.map(j=>j===job?packet:j)})
   return {view,packet}
+}
+
+// Rebuild the exact request for both phases. A failed read or comparison
+// cannot consume permission. After fetch starts only the server can say.
+export async function reviewedAction({snapshot,input,phase,live,renew,request,expected}){
+  let started=false,stage='history'
+  try{
+    const {actor,revision}=snapshot
+    if(revision!==73||!input||!['check','send'].includes(phase)||!live())throw Error()
+    const frozen=JSON.stringify(input)
+    const fresh=await renew(input)
+    stage='review'
+    const job=fresh.jobs.find(j=>j.id===input.id)
+    const {view,packet}=reviewedPacket(fresh,job,actor,revision)
+    requireClear(view,packet,{destination:input.destination})
+    const body=await singleApproval(packet,{...JSON.parse(frozen),revision})
+    if(phase==='send'&&(!expected||body.reviewDigest!==expected))throw Error()
+    const beforeFetch=()=>{
+      if(started||!live()||frozen!==JSON.stringify(input)||!currentProof(body.screen))throw Error()
+      requireSameHistory(snapshot.data,fresh,revision,input)
+      requireClear(view,packet,{destination:body.destination})
+      started=true
+    }
+    const result=await request(body,beforeFetch)
+    if(!started||!live())throw Error()
+    return {result,digest:body.reviewDigest}
+  }catch(error){
+    if(started)throw error
+    return {stoppedBeforeRequest:stage}
+  }
 }

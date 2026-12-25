@@ -127,3 +127,121 @@ test('the fourth stopped run remains unresolved and never authorizes the applica
     assert.equal(boundaryReview({...job,dispatch:{...dispatch,...change}},actor,73),false)
   assert.equal(windowRequest({...input,revision:73},'send'),false)
 })
+
+import {accountHistory} from './history/session.mjs'
+import {historyRemaining,expiredHistory,rememberReview,requireReview} from './history-check.mjs'
+import {reviewedAction} from './boundary-review.mjs'
+
+async function rehearsal(){
+  const actor=input.email,auth={user:{id:'applicant',email:actor},access_token:'fictional'}
+  const screen={...input.screen,answers:[...input.screen.answers],at:Date.now()}
+  const request={...input,screen}
+  delete request.scope
+  delete request.reviewDigest
+  delete request.revision
+  const saved={reqId:'105',company:'Sample',title:'Analyst',url:input.destination,
+    resume:'ALEX TAYLOR\nCity, FL | 202.555.0100 | '+actor+'\n\nEXPERIENCE\n'+'Checked sample data and prepared reports. '.repeat(8)}
+  const v={...saved,number:2,approvedBy:actor,approvedAt:'2026-12-24T12:00:00Z',
+    reviewedForm:{jobId:input.id,version:2,digest:formKey,letter:false,answers:[...screen.answers]}}
+  const dispatch={id:'fourth',state:'uncertain',reason:'uncertain',version:2,by:actor,email:actor,
+    screenDigest:formKey,answerCount:6,url:input.destination,letter:false,finishedAt:'2026-12-24T13:00:00Z'}
+  const job={...saved,id:input.id,status:'Approved',versions:[{number:1},v],dispatch,attemptIds:['first','second','third','fourth']}
+  const snapshot={revision:73,actor,preview:false,data:{automatedSubmissionsPaused:true,jobs:[job]}}
+  const state={snapshot,latest:structuredClone(snapshot),history:[],user:{...auth.user},calls:[],received:[],live:true,member:true}
+  const prior=accountHistory('https://example.invalid','fictional',async(url,options)=>{
+    const path=new URL(url).pathname
+    state.calls.push(path)
+    assert.equal(options.cache,'no-store')
+    assert.equal(options.redirect,'error')
+    if(path==='/auth/v1/user')return Response.json(state.user)
+    if(path==='/rest/v1/members')return Response.json(state.member?[{id:auth.user.id}]:[])
+    assert.equal(path,'/rest/v1/career_records')
+    const n=state.history.length
+    return Response.json(state.history,{headers:{'Content-Range':state.partial?'0-0/2':n?'0-0/1':'*/0'}})
+  })
+  prior.signIn()
+  await prior.attach(snapshot,auth,()=>true)
+  state.input=rememberReview(snapshot.data,request)
+  state.calls=[]
+  state.clear=prior.clear
+  state.run=(phase,expected)=>reviewedAction({snapshot,input:state.input,phase,expected,live:()=>state.live,
+    renew:value=>prior.recheck(snapshot,auth,()=>true,async()=>{
+      state.calls.push('workspace')
+      return structuredClone(state.latest)
+    },value),
+    request:async(body,begin)=>{
+      await state.during?.()
+      begin()
+      state.received.push(phase)
+      if(state.lost)throw Error('Lost response')
+      return {ready:phase==='check'}
+    }})
+  return state
+}
+
+test('an expired comparison is renewed privately for both actions without refreshing the original view',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()})
+  const s=await rehearsal()
+  t.mock.timers.tick(119999)
+  requireReview(s.snapshot.data,s.input,73)
+  t.mock.timers.tick(1)
+  assert.throws(()=>requireReview(s.snapshot.data,s.input,73))
+  assert.equal(expiredHistory(s.snapshot.data),true)
+  const checked=await s.run('check')
+  assert.equal(checked.result?.ready,true,JSON.stringify(checked))
+  t.mock.timers.tick(120001)
+  const sent=await s.run('send',checked.digest)
+  assert.ok(sent.digest&&sent.digest===checked.digest)
+  const reads=['/auth/v1/user','workspace','/rest/v1/career_records','/rest/v1/members']
+  assert.deepEqual(s.calls,[...reads,...reads])
+  assert.deepEqual(s.received,['check','send'])
+  assert.equal(historyRemaining(s.snapshot.data),0)
+  assert.throws(()=>requireReview(s.snapshot.data,s.input,73))
+  assert.deepEqual(s.snapshot,s.latest)
+})
+
+test('every action vetoes changed evidence before the request, even with a valid previous permission check',async()=>{
+  for(const change of [
+    s=>s.user.id='other',s=>s.user.email='other@example.org',s=>s.member=false,
+    s=>s.latest.revision++,s=>s.latest.actor='other',s=>s.latest.data.automatedSubmissionsPaused=false,
+    s=>s.latest.data.jobs[0].versions[1].resume+=' change',s=>s.latest.data.jobs[0].attemptIds.push('later'),
+    s=>s.latest.data.jobs[0].versions[1].reviewedForm.answers[0]='change',s=>s.partial=true,
+    s=>s.history.push({owner_id:'applicant',record_key:'h:saved',revision:1,
+      payload:JSON.stringify({company:'Other',title:'Position',portal:'Applied',applied:'2026-01-01'})}),
+    s=>s.input.screen.answers[1]='changed',s=>s.input=structuredClone(s.input),
+    s=>s.during=()=>s.clear(),s=>s.during=()=>s.live=false,s=>s.during=()=>s.input.screen.answers.pop()
+  ]){
+    const s=await rehearsal()
+    const checked=await s.run('check')
+    assert.equal(checked.result.ready,true)
+    change(s)
+    assert.ok((await s.run('send',checked.digest)).stoppedBeforeRequest,String(change))
+    assert.deepEqual(s.received,['check'])
+  }
+})
+test('a new packet needs fresh permission and a lost response stays ambiguous without a second send',async()=>{
+  const s=await rehearsal()
+  const {digest}=await s.run('check')
+  assert.equal((await s.run('send','bad')).stoppedBeforeRequest,'review')
+  s.lost=true
+  await assert.rejects(s.run('send',digest),/Lost response/)
+  assert.deepEqual(s.received,['check','send'])
+})
+
+test('an expired ordinary review stays expired after a backwards clock change',t=>{
+  const start=Date.now()
+  t.mock.timers.enable({apis:['Date'],now:start})
+  const bind=()=>bindHistory({jobs:[]},{owner:'a',session:'b',revision:73,rows:[],count:0,complete:true,current:()=>true})
+  const original=bind(),row=rememberReview(original,{})
+  t.mock.timers.tick(120000)
+  assert.ok(expiredHistory(original))
+  t.mock.timers.setTime(start+1000)
+  assert.equal(historyRemaining(original),0)
+  assert.throws(()=>requireReview(bind(),row,73))
+})
+test('closing review while permission is checked stops before the application route',async()=>{
+  const s=await rehearsal()
+  s.during=()=>s.live=false
+  assert.equal((await s.run('check')).stoppedBeforeRequest,'review')
+  assert.deepEqual(s.received,[])
+})

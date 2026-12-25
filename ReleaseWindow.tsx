@@ -1,5 +1,5 @@
 import CompletionView,{type Step} from './CompletionView'
-import {useEffect,useRef,useState} from 'react'
+import {useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {matchingReview,matchingBoard} from './release-window.mjs'
 import {currentProof} from './screening.mjs'
 import s from './Workspace.module.css'
@@ -13,6 +13,12 @@ export default function ReleaseWindow({row,action,busy,done}:any){
   const [waiting,wait]=useState(false)
   const active=useRef(false),spent=useRef(false)
   const input=row.input
+  const visible=useRef<any>(null)
+  useLayoutEffect(()=>{
+    const view={row,packet:JSON.stringify(row.input)}
+    visible.current=view
+    return ()=>{visible.current=null}
+  },[row])
   useEffect(()=>{
     let alive=true
     permit(null);select(false);show(false);note('');display(null)
@@ -21,17 +27,32 @@ export default function ReleaseWindow({row,action,busy,done}:any){
     return ()=>{alive=false}
   },[row])
   if(!available||!matchingReview(input))return null
-  const armed=allowed===row
+  const armed=allowed?.row===row
   async function invoke(send:boolean){
-    if(active.current||spent.current||busy||!currentProof(input.screen)||send&&(!armed||!selected))return
+    if(active.current||spent.current||busy||send&&(!armed||!selected))return
+    const view=visible.current
+    const current=()=>!!view&&visible.current===view&&view.row===row&&view.packet===JSON.stringify(input)
+    if(!current()||!currentProof(input.screen)){
+      select(false);permit(null);note('Recheck the form and review the answers again. Nothing was sent.')
+      return
+    }
     active.current=true;wait(true);note('')
     if(send)spent.current=true
     try{
-      const result=await action(input,send?'send':'check',(frame:Step)=>{
+      const outcome=await action(input,send?'send':'check',(frame:Step)=>{
         if(send&&active.current)display(old=>({...frame,image:frame.image||old?.image}))
-      })
+      },current,allowed?.digest)
+      if(outcome?.stoppedBeforeRequest){
+        permit(null);select(false);spent.current=false
+        note(outcome.stoppedBeforeRequest==='history'
+          ?'Stopped before sending. Ascend could not verify the same account, workspace and prior applications. Refresh the workspace and review again. Nothing was uploaded or submitted.'
+          :'Stopped before sending. Recheck the exact form, answers and documents. Nothing was uploaded or submitted.')
+        return
+      }
+      const result=outcome.result
       if(!send){
-        if(result?.ready===true)permit(row)
+        if(!current())return
+        if(result?.ready===true&&outcome.digest)permit({row,digest:outcome.digest})
         else note('Permission is closed. Nothing was sent.')
       }else if(result?.status===422&&result.preclaim===true){
         permit(null);select(false);spent.current=false
@@ -50,6 +71,7 @@ export default function ReleaseWindow({row,action,busy,done}:any){
       <><p>Only this reviewed application can be sent. All other submissions remain paused. Once the upload is authorized, this permission cannot be reused.</p>
         <label><input type="checkbox" checked={selected} disabled={waiting||busy||spent.current} onChange={e=>select(e.target.checked)}/>I reviewed this exact version and authorize one submission.</label>
         <button className={s.primary} disabled={!selected||waiting||busy||spent.current} onClick={()=>invoke(true)}>Submit this application once</button></>}
+    {waiting&&!step&&<p role="status">Checking the reviewed application and prior submissions…</p>}
     {waiting&&step&&<CompletionView step={step}/>}
     {message&&<p role="status">{message}</p>}
   </div>
