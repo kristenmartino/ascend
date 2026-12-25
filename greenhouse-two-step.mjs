@@ -29,10 +29,19 @@ export function isSetup(req,pair=false){
     fields.length===u.searchParams.size&&fields[0]==='resume'&&(!pair||fields[1]==='cover_letter')&&
     req.resourceType()==='fetch'&&!req.redirectChain().length
 }
-export async function setupFor(res,pair=false){
+export async function setupFor(res,pair=false,mark=()=>{}){
   const data=await json(res)
   const resume=setupFile(data?.url,data?.resume)
-  if(!pair)return resume
+  if(!pair){
+    if(!resume){
+      const code=res.status()
+      mark(code===403?'forbidden':code===429?'limited':code!==200&&code!==201?'status':
+        res.fromCache()?'cache':res.fromServiceWorker()?'worker':!data?'response':
+        ![storage,storage+'/'].includes(data.url)?'origin':!data.resume?'slot':
+        !data.resume.fields||Object.keys(data.resume.fields).length!==7?'fields':'configuration')
+    }
+    return resume
+  }
   const letter=setupFile(data?.url,data?.cover_letter)
   if(!resume||!letter||data.resume.key===data.cover_letter.key||
     [data.resume.key,data.cover_letter.key].some(key=>/[\s%]/.test(key))||
