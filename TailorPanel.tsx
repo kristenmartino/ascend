@@ -1,4 +1,5 @@
 import {planStrategy} from './quality/strategy.mjs'
+import {FoundationReview} from './FoundationControls'
 import CareerLibrary from './CareerLibrary'
 import {ProfileLink,ProfileContext} from './CareerProfile'
 import {previewPlan} from './quality/selection.mjs'
@@ -20,6 +21,7 @@ export function Trace({trace}:any){
     {(!trace.sections||trace.sections.includes('Cover letter'))&&trace.letter.map((r,i)=>r.length>0&&<p key={i}>Letter ¶{i+1} · {r.join(', ')}</p>)}
     {(!trace.sections||trace.sections.includes('Résumé'))&&[...(trace.credentials||[]),...(trace.courseProjects||[]),...(trace.subjects||[])].length>0&&
       <small>Education records · {[...(trace.credentials||[]),...(trace.courseProjects||[]),...(trace.subjects||[])].join(' · ')}</small>}
+    {trace.foundation&&<small>Foundation · {trace.foundation.mode==='start'?'Starting résumé':'Reference'} · {trace.foundation.matched} matched · {trace.foundation.added} added · {trace.foundation.omitted} omitted · {trace.foundation.other} supporting references</small>}
     <small>Bullet versions · {trace.sources.map(r=>r.variant).join(' · ')}</small>
     {trace.skills?.length>0&&<small>Skill records · {trace.skills.join(' · ')}</small>}
   </details>
@@ -29,7 +31,10 @@ export default function Tailor({job,profile,useDraft,applicationEmail,sample=fal
   const [session,bind]=useState(()=>nextSession(null,profile,applicationEmail))
   const next=nextSession(session,profile,applicationEmail)
   if(next!==session)bind(next)
-  const prepared=useMemo(()=>forApplication(profile,applicationEmail),[profile,applicationEmail])
+  const [selection,selectFoundation]=useState<any>(null)
+  const choice=selection&&selection.job===job.id&&selection.profile===profile?selection.choice:undefined
+  const forDraft=useMemo(()=>profile?{...profile,foundationChoice:choice}:profile,[profile,choice])
+  const prepared=useMemo(()=>forApplication(forDraft,applicationEmail),[forDraft,applicationEmail])
   const [focus,guide]=useState('')
   const [family,pick]=useState('')
   const [omit,exclude]=useState<string[]>([])
@@ -61,8 +66,8 @@ export default function Tailor({job,profile,useDraft,applicationEmail,sample=fal
   function clear(){show(null);fail('');tell('')}
   const {plan,message}=useMemo<any>(()=>{
     if(!profile)return {}
-    try{return {plan:previewPlan(profile,job,family,focus)}}catch(e){return {message:e.message}}
-  },[profile,job,family,focus])
+    try{return {plan:previewPlan(forDraft,job,family,focus)}}catch(e){return {message:e.message}}
+  },[forDraft,job,family,focus])
   const priorities=useMemo(()=>profile&&plan&&descriptionKind(job)==='full'?
     planStrategy({profile,job}).priorities:[],[profile,plan,job])
   const ids=plan?[...plan.selected.filter(i=>!omit.includes(i.id)).map(i=>i.id),...extra]:[]
@@ -107,7 +112,7 @@ export default function Tailor({job,profile,useDraft,applicationEmail,sample=fal
       {profile?<span>{profile.items.length} approved examples · {profile.roles.length} role families · {profile.date}</span>:
         <><p>Save your career profile once to draft materials across Ascend.</p><ProfileLink disabled={working}/></>}
     </div>
-    {profile&&!sample&&<CareerLibrary {...{profile,job,plan}} disabled={working} setProfile={p=>{clear();void account.save(p);exclude([]);add([]);setCourseChoices({})}}/>}
+    {profile&&!sample&&<CareerLibrary {...{profile,job,plan}} disabled={working} setProfile={p=>{clear();exclude([]);add([]);setCourseChoices({});return account.save(p)}}/>}
     {account?.saving&&<p role="status">Saving career profile…</p>}
     {account?.error&&profile&&<p role="alert">{account.error} <ProfileLink/></p>}
     {issue&&<p className={s.caution} role="alert">{issue}</p>}
@@ -161,7 +166,7 @@ export default function Tailor({job,profile,useDraft,applicationEmail,sample=fal
           </label>)}
         </details>
       </details>}
-      <QualityPanel key={JSON.stringify([next.serial,job.id,job.company,job.title,job.description,job.descriptionKind,profile.version,ids,family,focus,courseChoices])}
+      <QualityPanel key={JSON.stringify([next.serial,job.id,job.company,job.title,job.description,job.descriptionKind,profile.version,ids,family,focus,courseChoices,choice])}
         {...{profile:prepared,job,ids,family,focus,sample,status,courseChoices,localGenerate}}/>
       <p>{mode==='match'?'Matches this job to your approved examples on this device and assembles a draft without generative AI.':status==='available'?'On this device, AI prioritizes résumé examples and skills, selects two examples for your letter and writes a proposed first step for the role. Your past work stays in your own wording.':'This will download the browser’s AI model, which can take several GB. Choose Evidence match to skip the download.'}</p>
       <div className={s.generate}>
@@ -173,6 +178,16 @@ export default function Tailor({job,profile,useDraft,applicationEmail,sample=fal
       {result&&<div className={s.proposal} ref={preview}>
         <div className={s.eyebrow}>Preview · {result.trace.method}</div>
         <h3>Review your proposed draft</h3>
+        <FoundationReview {...{profile,plan,result}} choice={choice||{}} disabled={working} onChange={nextChoice=>{
+          try{
+            const fresh=previewPlan({...profile,foundationChoice:nextChoice},job,family,focus)
+            const selected=[...fresh.selected.filter(i=>!omit.includes(i.id)).map(i=>i.id),...extra]
+            const picked=subset({...fresh,learning:chooseLearning(fresh,courseChoices)},selected)
+            const draft=compose(prepared,job,picked)
+            selectFoundation({job:job.id,profile,choice:nextChoice})
+            show(draft);fail('');tell('Rebuilt with evidence match. Check the new draft before using it.')
+          }catch(e){fail(e.message)}
+        }}/>
         {priorities.length>0&&<details className={s.trace}><summary>Check job requirements against this résumé</summary>
           {priorities.map((priority,i)=>{
             const matches=priority.ids.filter(id=>result.trace.sources.some(x=>x.id===id))

@@ -13,7 +13,7 @@ export async function readProfileFile(file){
 function encode(profile){
   if(profile===null)return null
   // Approved application references are rebuilt from the current workspace.
-  const {references,...source}=checkProfile(profile)
+  const {references,foundationChoice,...source}=checkProfile(profile)
   const payload=JSON.stringify(source)
   if(new TextEncoder().encode(payload).length>limit)throw Error('This profile exceeds 1 MB.')
   return payload

@@ -150,7 +150,7 @@ export function planDraft(profile,job,override='',focus='',{review=false}={}){
     const courses=projects.filter(x=>x.kind==='course'&&x.score>=6&&x.matches.length>0).slice(0,2)
     for(const x of learning.projects)x.selected=courses.some(y=>y.id===x.id)
   }
-  return {family,selected,skills,checks,learning,references:{star:references.star,prior:references.prior},other:scores.filter(i=>!selected.includes(i))}
+  return {family,selected,skills,checks,learning,references:{star:references.star,prior:references.prior,support:references.support,mode:references.mode},other:scores.filter(i=>!selected.includes(i))}
 }
 
 const datePart=s=>!s?'Present':s.length===7?s.slice(5)+'/'+s.slice(0,4):s
@@ -166,7 +166,7 @@ export function compose(p,job,plan,ai=null,method='Evidence match'){
   const selected=ai?[...preferred.map(id=>plan.selected.find(i=>i.id===id)),...plan.selected.filter(i=>!preferred.includes(i.id))]:plan.selected
   const skillRank=s=>s.links.includes(preferred[0])?2:s.links.includes(preferred[1])?1:0
   const skills=ai?[...plan.skills].sort((a,b)=>skillRank(b)-skillRank(a)):plan.skills
-  const group=b=>skills.filter(s=>(s.basis==='portfolio')===b).map(s=>s.label.replace(/, Power Query/g,'').replace('Salesforce CPQ and Case Management','Salesforce (Case Management & CPQ)'))
+  const group=b=>ordered(skills,base?.skills).filter(s=>(s.basis==='portfolio')===b).map(s=>s.label.replace(/, Power Query/g,'').replace('Salesforce CPQ and Case Management','Salesforce (Case Management & CPQ)'))
   const highlighted=ai?selected[0]:selected.slice(0,2).find(i=>i.job!=='EMP-INDEPENDENT')||selected[0]
   const second=ai?selected[1]:selected.find(i=>i.job!==highlighted.job)||selected.find(i=>i!==highlighted)
   const validatedOpening=family.opening||(!/[0-9%$]/.test(family.theme||'')&&family.theme)
@@ -180,11 +180,19 @@ export function compose(p,job,plan,ai=null,method='Evidence match'){
     if(c.summarySuffix&&summary.endsWith(c.summarySuffix)&&summary.length>c.summarySuffix.length)
       summary=summary.slice(0,-c.summarySuffix.length).trim()
   }
+  const base=plan.references?.mode==='start'?plan.references.star:null
+  function ordered(rows,ids){
+    if(!ids)return rows
+    const positions=new Map(ids.map((id,i)=>[id,i]))
+    return [...rows].sort((a,b)=>(positions.get(a.id)??ids.length)-(positions.get(b.id)??ids.length))
+  }
   const resume=[p.contact,family.name.toUpperCase(),summary,skills.length?'SKILLS\n'+[group(false).join('  •  '),group(true).length?'Portfolio projects — '+group(true).join('  •  '):''].filter(Boolean).join('\n'):'','EXPERIENCE']
+  const later=base?.skillsLast?resume.splice(3,1):[]
   for(const j of p.jobs){
-    const rows=selected.filter(i=>i.job===j.id)
+    const rows=ordered(selected.filter(i=>i.job===j.id),base?.ids)
     if(rows.length)resume.push([j.name,j.title+'  |  '+datePart(j.start)+' – '+datePart(j.end),...rows.map(i=>'• '+i.text)].join('\n'))
   }
+  resume.push(...later)
   if(coursework.length)resume.push('SELECTED COURSE PROJECTS\n'+coursework.map(x=>'• '+x.name+' — '+x.text).join('\n'))
   if(topics.length)education.push('Selected coursework — '+topics.map(x=>x.label).join(' • '))
   resume.push('EDUCATION & CREDENTIALS\n'+education.join('\n'))
@@ -201,7 +209,10 @@ export function compose(p,job,plan,ai=null,method='Evidence match'){
   const nextExample=second?.job===highlighted.job?another.replace(/^.+?, I /,'I also '):another
   const paragraphs=[`I’m applying for the ${job.title.trim()} position at ${job.company.trim()}. `+example(p,highlighted),nextExample,ai?.approach||approach||'I’d welcome a conversation about the first problem you want this hire to solve and how your team will measure progress.'].filter(Boolean)
   const letter=['Dear '+job.company.trim()+' hiring team,',...paragraphs,'Best,\n'+p.name].join('\n\n')
-  const trace={version:p.version,descriptionKind:descriptionKind(job),postingDate:job.postingInfo?.checkedAt,family:family.name,familyId:family.id,method,
+  const ref=plan.references?.star
+  const matched=ref?.ids.filter(id=>selected.some(i=>i.id===id)).length||0
+  const trace={...(ref?.key?{foundation:{mode:plan.references.mode,matched,added:selected.length-matched,
+    omitted:ref.ids.length-matched,other:plan.references.support.length}}:{}),version:p.version,descriptionKind:descriptionKind(job),postingDate:job.postingInfo?.checkedAt,family:family.name,familyId:family.id,method,
     ...(plan.learning?{credentials:credentials.filter(c=>c.selected).map(c=>c.id),courseProjects:coursework.map(x=>x.variant),subjects:topics.map(x=>x.id)}:{}),
     sources:selected.map(i=>({id:i.id,variant:i.variant})),skills:skills.map(s=>s.id),
     summary:validatedOpening?[]:[highlighted.id],letter:[[highlighted.id],...(second?[[second.id]]:[]),[]],

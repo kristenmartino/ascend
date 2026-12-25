@@ -146,7 +146,7 @@ test('one member ranks a mixed batch and the other prepares it without submittin
     assert.equal(available.length,2)
     for(const job of sampleJobs)assert(available.some(text=>text.includes(job.title)))
     await click('Add career profile')
-    const upload=profile=>p.$eval('dialog[open] input[type=file]',(el,profile)=>{
+    const upload=profile=>p.$eval('dialog[open] input[accept=".json"]',(el,profile)=>{
       const transfer=new DataTransfer()
       transfer.items.add(new File([JSON.stringify(profile)],'Profile.json',{type:'application/json'}))
       el.files=transfer.files
@@ -159,7 +159,7 @@ test('one member ranks a mixed batch and the other prepares it without submittin
     assert.equal(profiles.get('candidate').revision,1)
     await signIn('helper')
     await p.click('button[aria-label="Career profile"]')
-    await p.waitForSelector('dialog input[type=file]')
+    await p.waitForSelector('dialog input[accept=".json"]')
     assert.doesNotMatch(await p.$eval('dialog',e=>e.innerText),/Alex Taylor/)
     await signIn('candidate')
     await click('Daily applications')
@@ -234,7 +234,7 @@ test('one member ranks a mixed batch and the other prepares it without submittin
     assert.equal(writes.length,5)
     await signIn('candidate')
     await p.click('button[aria-label="Career profile"]')
-    await p.waitForSelector('dialog input[type=file]')
+    await p.waitForSelector('dialog input[accept=".json"]')
     await upload({bad:true})
     await p.waitForFunction(()=>document.querySelector('dialog')?.innerText.includes('Choose a valid'))
     assert.equal(profiles.get('candidate').revision,1)

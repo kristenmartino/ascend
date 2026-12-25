@@ -1,3 +1,4 @@
+import {FoundationImport} from './FoundationControls'
 import {ProfileContext,ProfileDialog,ProfileLink,useCareerProfile} from './CareerProfile'
 import {useHosted} from './routing/ModelContext'
 import {withHistory} from './career-context.mjs'
@@ -799,6 +800,7 @@ function Role({supervisedStatus,oneReview,reviewRole,personal,recoverAttempt,thr
       {v.reqId&& <p>Requisition {v.reqId}</p>}
       <Posting url={v.url}/>
       <Trace trace={v.tailoring}/>
+      {v.resume&&profile&&<FoundationImport profile={profile} version={v} disabled={busy||pending}/>}
       {Object.entries(materials).map(([k,label])=>v[k]&&<div key={k}><b>{label}</b><p className={s.pre}>{v[k]}</p></div>)}
     </details>)}
     {section==='External submission'&&canRecordExternal&&<>
