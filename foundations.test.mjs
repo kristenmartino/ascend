@@ -1,3 +1,4 @@
+import {dutyEvidence,selectExamples} from './duty-evidence.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {sampleProfile as p,sampleJobs} from './sample-data.mjs'
@@ -160,4 +161,31 @@ test('recognize BI professional summaries even with a different filename hint',a
     assert.equal(ref.label,'BI Analyst')
     assert.equal(ref.family,'RF-SR-DATA-ANALYST')
   }
+})
+
+test('a direct example outside the winning foundation can displace a tagged bullet',()=>{
+  const profile=library()
+  const example={...p.items[0],id:'research',variant:'research-v1',
+    text:'Used SQL to investigate duplicate charges and reconcile claims against enrollment data.',topics:[]}
+  const others=p.items.map(x=>({...x,topics:['claims','data mining','sql']}))
+  const role={...job,title:'Data Analyst',description:'Research medical claims with SQL and data mining. Identify overpayments and investigate false positives. This is not a reporting position.'}
+  const plan=previewPlan({...profile,items:[...others,example]},role,'bi')
+  assert.equal(plan.references.star.label,labels[6])
+  assert(!plan.references.star.ids.includes(example.id))
+  assert.equal(plan.selected[0].id,example.id)
+  assert.equal(plan.selected.filter(i=>i.job===example.job).length,2)
+  const result=compose({...profile,items:[...others,example]},role,{...plan,learning:chooseLearning(plan)})
+  assert(result.resume.includes(example.text))
+  assert(!result.resume.includes('false positives'))
+})
+test('prefer complementary tasks within a cap and honor group exclusions',()=>{
+  const tasks=dutyEvidence({title:'Integration Product Owner',description:'Own a backlog for integrations and partner APIs. Write acceptance criteria.'})
+  const item=(id,text,fit)=>({id,fit,tasks:tasks({text})})
+  const a=item('api','Built APIs for customers.',10)
+  const b=item('connector','Developed partner integrations.',9)
+  const c=item('story','Defined acceptance criteria.',8)
+  const groups=new Set()
+  const key=id=>id.split('-')[0]
+  assert.deepEqual(selectExamples([a,b,c],2,groups,key),[a,c])
+  assert.deepEqual(selectExamples([{...a,id:'api-v2'},b],2,groups,key),[b])
 })

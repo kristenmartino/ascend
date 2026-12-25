@@ -1,3 +1,4 @@
+import {dutyEvidence,selectExamples} from './duty-evidence.mjs'
 import {validateLibrary,matchReferences,inventory} from './career-context.mjs'
 import {selectModel} from './routing/models.mjs'
 import {descriptionKind,summaryWarning} from './posting.mjs'
@@ -76,7 +77,7 @@ function titleVotes(roles,title){
 const has=(s,k)=>(' '+normalize(s)+' ').includes(' '+normalize(k)+' ')
 // Alternate wordings of one accomplishment share a single slot.
 export const evidenceGroup=id=>id.replace(/^(IND-SIFT|TW-REPORT).*/,'$1')
-export function planDraft(profile,job,override='',focus='',{review=false}={}){
+export function planDraft(profile,job,override='',focus='',{review=false,priority}={}){
   const p=checkProfile(profile)
   const title=job.title.trim(),desc=job.description.trim()
   if(!job.company.trim()||!title||(!review&&desc.length<40))throw Error('Add the company, job title and at least 40 characters of job requirements on the Role tab.')
@@ -94,6 +95,7 @@ export function planDraft(profile,job,override='',focus='',{review=false}={}){
   const family=p.roles.find(r=>r.id===override)||suggested
   const references=matchReferences(p,job,family)
   const projects=inventory(p,job,focus)
+  const match=references.star?.key?dutyEvidence(job):null
   const lead=new Set(family.lead),support=new Set(family.support)
   const scores=p.items.map(i=>{
     const d=evidenceText(i)
@@ -101,23 +103,43 @@ export function planDraft(profile,job,override='',focus='',{review=false}={}){
     const hit=anchors.reduce((s,k)=>s+(has(d,k)?(has(title,k)?5:0)+(has(focus,k)?5:0)+(has(desc,k)?1:0):0),0)
     const direct=onTitle(d)*2+onDesc(d)+onFocus(d)*3+hit
     const project=projects.find(x=>x.id===i.id&&x.kind==='portfolio')
-    const fit=(lead.has(i.id)?3:support.has(i.id)?1:0)+direct+references.boost(i.id)+
+    const role=lead.has(i.id)?3:support.has(i.id)?1:0
+    if(match){
+      const tasks=match(i)
+      const duties=tasks.reduce((n,t)=>n+t.weight,0)
+      const aligned=onTitle(i.text)*2+onDesc(i.text)
+      const fit=role+direct*.45+aligned+onFocus(d)*2+Math.min(4,references.boost(i.id))+
+        duties+(priority?.(i)||0)+Math.min(3,(project?.score||0)*.3)
+      return {...i,fit,direct,tasks}
+    }
+    const fit=role+direct+references.boost(i.id)+
       (project?Math.min(12,project.score*.65):0)
     return {...i,fit,direct}
   }).sort((a,b)=>b.fit-a.fit)
   const selected=[],headers=new Set()
   for(const j of p.jobs){
     const cap=j.id==='EMP-INDEPENDENT'?3:j.id==='EMP-REALPAGE-BA-PM'?4:j.id==='EMP-GREYHOUND'||!j.id.startsWith('EMP-')?2:1
+    const pool=scores.filter(i=>i.job===j.id)
+    if(match){
+      const safe=pool.filter(i=>!(/customer-facing/i.test(i.text)&&!/internal customer/i.test(i.text)&&i.limits.some(l=>/internal.customer/i.test(l))))
+      selected.push(...selectExamples(safe.length?safe:pool,cap,headers,evidenceGroup))
+      continue
+    }
     let count=0
-    for(const i of scores.filter(i=>i.job===j.id)){
+    for(const i of pool){
       const group=evidenceGroup(i.id)
       if(headers.has(group)||(!i.fit && count))continue
       
       headers.add(group);selected.push(i);if(++count>=cap)break
     }
   }
+  for(const i of scores)delete i.tasks
   selected.sort((a,b)=>b.fit-a.fit)
-  const skills=p.skills.map(s=>({...s,fit:references.boost(s.id,'skills')+(family.skills.includes(s.id)?2:0)+onTitle(s.label)*1.6+onDesc(s.label)+onFocus(s.label)+Math.min(1.8,s.links.filter(id=>selected.some(i=>i.id===id)).length*0.6)})).filter(s=>s.fit>0).sort((a,b)=>b.fit-a.fit).slice(0,8)
+  const skillFit=s=>{
+    const boost=references.boost(s.id,'skills')
+    return match?Math.min(1,boost)+(has(desc,s.label.split(' (')[0])?4:0):boost
+  }
+  const skills=p.skills.map(s=>({...s,fit:skillFit(s)+(family.skills.includes(s.id)?2:0)+onTitle(s.label)*1.6+onDesc(s.label)+onFocus(s.label)+Math.min(1.8,s.links.filter(id=>selected.some(i=>i.id===id)).length*0.6)})).filter(s=>s.fit>0).sort((a,b)=>b.fit-a.fit).slice(0,8)
   const checks=[]
   if(descriptionKind(job)==='summary')checks.push(summaryWarning)
   if(descriptionKind(job)==='short')checks.push('This job description is short. Check for missing requirements before approval.')
