@@ -13,6 +13,16 @@ function requireOK(condition){
 }
 function count(n){return Number.isSafeInteger(n)&&n>0}
 
+// Only the revision carries all source material, the first draft, critique
+// and local checks together. Keep headroom for the 64 KiB dispatch envelope.
+// At 4096 output tokens the largest Astra revision reserves $0.492032.
+export function checkWireSize(route,bytes){
+  const revision=route.task==='package'&&route.persona==='revision'
+  const limit=revision&&route.model==='gpt-6.2-sol'?56000:
+    revision&&route.model==='gpt-6.3-astra'?40000:32000
+  if(bytes>limit)throw Object.assign(Error('Hosted request too large.'),{code:'HOSTED_SIZE',bytes,limit})
+}
+
 export function requestFor(route,system,input,maxTokens,json){
   const {model,effort,provider}=route
   if(provider==='openai')return {
@@ -78,7 +88,7 @@ export function authorizedRouter({device,actor,authorize,reserve,exchange,observ
         const json=!['critic','correction'].includes(route.persona)
         const body=JSON.stringify(requestFor(route,system,input,maxTokens,json))
         const bytes=new TextEncoder().encode(body).length
-        requireOK(bytes<=32000)
+        checkWireSize(route,bytes)
         const ticket=Object.freeze({actor,route,bytes,maxTokens})
         try{
           const accepted=await authorize(ticket,body,stop)

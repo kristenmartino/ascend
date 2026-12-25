@@ -35,14 +35,24 @@ export default function QualityPanel({profile,job,ids,family,focus,sample,status
     if(active.current||!preview||routed&&offline)return
     const controller=new AbortController()
     active.current=controller
-    fail('');offer(null);progress('Checking device…')
+    let step='Checking model availability'
+    function report(message:string){
+      step=message.replace(/…$/,'')
+      progress(message)
+    }
+    fail('');offer(null);report(step+'…')
     try{
-      const result=offline?await localWorkshop(preview.ctx,localGenerate,controller.signal,progress):
-        routed?await routedPackage(preview.ctx,models,controller.signal,progress):
-        await onDevice(preview.ctx,(window as any).LanguageModel,controller.signal,progress)
+      const result=offline?await localWorkshop(preview.ctx,localGenerate,controller.signal,report):
+        routed?await routedPackage(preview.ctx,models,controller.signal,report):
+        await onDevice(preview.ctx,(window as any).LanguageModel,controller.signal,report)
       if(!controller.signal.aborted)offer({...result,routed,auditLabel:auditor.label})
-    }catch{
-      if(!controller.signal.aborted)fail('The selected models could not produce a checked package. Your original preview is unchanged.')
+    }catch(error:any){
+      if(controller.signal.aborted)return
+      const reason=error?.code==='HOSTED_SIZE'?
+        'This step needs '+error.bytes+' bytes and allows '+error.limit+'. Nothing was sent for this step. Try fewer examples or questions.':
+        error?.code==='HOSTED_INPUT'?'The input failed validation before this step was sent.':
+        'The selected models could not produce a checked package.'
+      fail(step+' stopped. '+reason+' Your original preview is unchanged.')
     }finally{if(active.current===controller)cancel()}
   }
   const revision=useRef(0)

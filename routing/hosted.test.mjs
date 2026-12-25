@@ -430,7 +430,7 @@ test('Astra package drafting and critique get extra output inside the quoted cei
   }
 })
 
-test('long revisions retain every source, check and instruction under the existing byte cap',()=>{
+test('long revisions retain every source, check and instruction across the former byte cutoff',()=>{
   const ctx=workshop({profile:sampleProfile,job:sampleJobs[0],questions:[]})
   const route=plan({task:'package',persona:'revision',complex:false})
   const request=writerPacket(ctx)
@@ -447,8 +447,9 @@ test('long revisions retain every source, check and instruction under the existi
   assert.ok(body.input[0].content.includes(task))
   assert.deepEqual(JSON.parse(body.input[1].content),retained)
   assert.equal(Buffer.byteLength(spec.wire),31900)
-  assert.throws(()=>prepare({...compact,input:{...retained,task}}))
-  assert.throws(()=>prepare(packet({...original,feedback:original.feedback+'y'.repeat(101)})))
+  const larger=packet({...original,feedback:original.feedback+'y'.repeat(101)})
+  assert.equal(Buffer.byteLength(prepare(larger).wire),32001)
+  assert.deepEqual(JSON.parse(JSON.parse(prepare(larger).wire).input[1].content),larger.input)
   assert.equal(packet({...original,task:task+'!'}).input.task,task+'!')
   assert.equal(project({...route,persona:'writer'},clean(original)).input.task,task)
 })
@@ -564,4 +565,39 @@ test('hosted audit has a separate automatic quote, bounded evidence and no calle
     assert.throws(()=>readUsage(spec,raw))
     return []
   })
+})
+
+test('full revisions fit the HTTP and reservation limits with exact UTF-8 accounting',async()=>{
+  for(const [count,limit,model] of [[0,56000,'gpt-6.2-sol'],[2,40000,'gpt-6.3-astra']]){
+    const questions=Array(count).fill({label:'Describe a project where you used SQL to check sales reports.',limit:250})
+    const request=writerPacket(workshop({profile:sampleProfile,job:sampleJobs[0],questions}))
+    const first={resume:'[CONTACT]',coverLetter:'I built internal reports.',answers:questions.map(()=> 'I used SQL to trace discrepancies.')}
+    const build=feedback=>project(plan({task:'package',persona:'revision',complex:count>1}),
+      JSON.stringify({request,first,feedback,task:instructions.revise,checks:['Keep the source limits.']},(k,v)=>k==='url'?undefined:v))
+    const space=limit-Buffer.byteLength(prepare(build('')).wire)
+    const feedback='é'.repeat(Math.floor(space/2))+'x'.repeat(space%2)
+    const packet=build(feedback)
+    const spec=prepare(packet)
+    assert.equal(spec.route.model,model)
+    assert.equal(Buffer.byteLength(spec.wire),limit)
+    assert.equal(spec.maxInput,limit+1024)
+    assert.equal(spec.maxTokens,4096)
+    assert.equal(spec.reserve,count?4920320:1550080)
+    assert.throws(()=>prepare(build(feedback+'x')),{code:'HOSTED_SIZE',limit,bytes:limit+1})
+    const {host,call}=fixture()
+    host.automaticAccount=async()=>actor
+    host.send=async(_,wire)=>{
+      assert.equal(wire,spec.wire)
+      assert.deepEqual(JSON.parse(JSON.parse(wire).input[1].content),packet.input)
+      return {...result,model}
+    }
+    const [status,{ticket}]=await call({...automaticQuote,model,reserve:spec.reserve,hash:digest(JSON.stringify([spec.route,spec.wire]))})
+    assert.equal(status,200)
+    const body={action:'dispatch',automatic:true,ticket,packet}
+    assert.ok(Buffer.byteLength(JSON.stringify(body))<65536)
+    assert.equal((await call(body))[0],200)
+    assert.throws(()=>prepare({...packet,input:{...packet.input,feedback:'person@example.org'}}))
+    const writer=project(plan({task:'package',persona:'writer'}),JSON.stringify({...request,steps:['x'.repeat(32000)]}))
+    assert.throws(()=>prepare(writer),{code:'HOSTED_SIZE',limit:32000})
+  }
 })
