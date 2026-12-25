@@ -50,6 +50,52 @@ test('require upload configuration from the correct host and refuse additional f
  assert(!file.matches(fd))
 })
 
+test('bind the two browser substitutions to this upload, PDF and exact final reference',async t=>{
+ const {reviewedUpload}=await import('./greenhouse-packet.mjs')
+ const now=1798171356478
+ t.mock.method(Date,'now',()=>now)
+ const url='https://grnhse-prod-jben-us-east-1.s3.amazonaws.com'
+ const fields={'x-amz-server-side-encryption':'fixture',success_action_status:'204',policy:'sample',
+   'x-amz-credential':'sample','x-amz-algorithm':'sample','x-amz-date':'sample','x-amz-signature':'sample'}
+ const template='sample.v1/{timestamp}-{unique_id}/document'
+ const setup=key=>setupFor({status:()=>200,fromCache:()=>false,fromServiceWorker:()=>false,
+   headers:()=>({'content-type':'application/json'}),request:()=>({redirectChain:()=>[]}),
+   content:()=>Buffer.from(JSON.stringify({url,resume:{key,fields}}))})
+ const config=await setup(template)
+ const name='example.pdf',bytes=Buffer.from('%PDF-test')
+ const resolved=template.replace('{timestamp}',String(now)).replace('{unique_id}','d599e25m2zs')
+ const form=new FormData()
+ form.append('utf8','✓')
+ for(const [k,v] of Object.entries(fields))form.append(k,v)
+ form.append('key',resolved)
+ form.append('authenticity_token','1234')
+ form.append('Content-Type','application/octet-stream')
+ form.append('file',new Blob([bytes],{type:'application/pdf'}),name)
+ const fd=await new Response(form).formData()
+ assert(config.matches(fd))
+ const attachment=await reviewedUpload(url,fd,name,bytes)
+ assert(attachment.matches(url+'/'+resolved,name))
+ assert(!attachment.matches(url+'/'+template,name))
+ assert(!attachment.matches(url+'/'+resolved.replace('d599','d598'),name))
+ assert.equal(await reviewedUpload(url,fd,name,Buffer.from('%PDF-diff')),null)
+ for(const key of [template,resolved.replace('sample.v1','sampleXv1'),resolved+'/x',resolved.slice(0,-1),
+   resolved.replace(String(now),String(now-1)),resolved.replace(String(now),String(now+1)),
+   ...['','../abc','abc+','A90','012345678901234','ab%2f'].map(x=>resolved.replace('d599e25m2zs',x))]){
+   fd.set('key',key)
+   assert.equal(config.mismatch(fd),'attachment_key')
+ }
+ fd.set('key',resolved)
+ for(const [k,v] of Object.entries(fields)){
+   fd.set(k,v+'\r\n')
+   assert.equal(config.mismatch(fd),'attachment_setup')
+   fd.set(k,v)
+ }
+ fd.append('key',resolved)
+ assert.equal(config.mismatch(fd),'attachment_parts')
+ for(const key of ['{timestamp}','{unique_id}',template+'{timestamp}',template+'{other}',template+'%2f',
+   template.replace('{timestamp}','{unique_id}'),'../'+template])assert.equal(await setup(key),null)
+})
+
 test('two uploads require the exact ordered pair of setup fields and independent slots',async()=>{
  const req=search=>({method:()=>'GET',resourceType:()=>'fetch',redirectChain:()=>[],
    url:()=>'https://boards.greenhouse.io/uncacheable_attributes/presigned_fields?'+search})

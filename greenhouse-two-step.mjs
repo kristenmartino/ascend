@@ -31,7 +31,7 @@ export function isSetup(req,pair=false){
 }
 export async function setupFor(res,pair=false,mark=()=>{}){
   const data=await json(res)
-  const resume=setupFile(data?.url,data?.resume)
+  const resume=setupFile(data?.url,data?.resume,!pair)
   if(!pair){
     if(!resume){
       const code=res.status()
@@ -48,7 +48,29 @@ export async function setupFor(res,pair=false,mark=()=>{}){
     Object.keys(data).some(k=>!['url','resume','cover_letter'].includes(k)))return null
   return {resume,coverLetter:letter}
 }
-function setupFile(url,slot){
+// The single-file uploader expands both tokens when creating FormData.
+// Treat every other character as literal. The resolved key is later bound
+// to the reviewed PDF and must appear verbatim in the application.
+function uploadKey(key,single){
+  if(!/[{}]/.test(key))return value=>value===key
+  const parts=key.split(/(\{timestamp\}|\{unique_id\})/)
+  if(!single||parts.length!==5||parts[1]===parts[3]||
+    [parts[0],parts[2],parts[4]].some(part=>/[{}%$\s]/.test(part)))return null
+  const start=Date.now()
+  return value=>{
+    if(typeof value!=='string'||value.length>1024)return false
+    const idLength=value.length-parts[0].length-parts[2].length-parts[4].length-13
+    if(idLength<1||idLength>14)return false
+    const stampFirst=parts[1]==='{timestamp}'
+    const timestampAt=parts[0].length+(stampFirst?0:idLength+parts[2].length)
+    const idAt=parts[0].length+(stampFirst?13+parts[2].length:0)
+    const stamp=value.slice(timestampAt,timestampAt+13)
+    const id=value.slice(idAt,idAt+idLength)
+    return /^\d{13}$/.test(stamp)&&Number(stamp)>=start&&Number(stamp)<=Date.now()&&
+      /^[a-z0-9]+$/.test(id)&&value===key.replace('{timestamp}',stamp).replace('{unique_id}',id)
+  }
+}
+function setupFile(url,slot,single=false){
   const {key,fields}=slot||{}
   const allowed=['x-amz-server-side-encryption','success_action_status','policy','x-amz-credential','x-amz-algorithm','x-amz-date','x-amz-signature']
   if(![storage,storage+'/'].includes(url)||typeof key!=='string'||key.length>1024||
@@ -56,12 +78,19 @@ function setupFile(url,slot){
      key.split('/').some(x=>x==='.'||x==='..')||
      !fields||Object.keys(fields).length!==allowed.length||!allowed.every(k=>typeof fields[k]==='string'&&fields[k])||
      !['201','204'].includes(fields.success_action_status))return null
+  const keyMatches=uploadKey(key,single)
+  if(!keyMatches)return null
   // Compare the browser-generated form in memory. Never log or persist its fields.
-  return {status:Number(fields.success_action_status),matches(form){
+  function mismatch(form){
     const names=[...allowed,'key','file','utf8','Content-Type','authenticity_token']
-    return [...form].length===names.length&&names.every(k=>form.getAll(k).length===1)&&
-      allowed.every(k=>form.get(k)===fields[k])&&form.get('key')===key&&['application/octet-stream','application/pdf'].includes(form.get('Content-Type'))
-  }}
+    if([...form].length!==names.length||!names.every(k=>form.getAll(k).length===1))return 'attachment_parts'
+    if(!allowed.every(k=>form.get(k)===fields[k]))return 'attachment_setup'
+    if(!keyMatches(form.get('key')))return 'attachment_key'
+    if(!['application/octet-stream','application/pdf'].includes(form.get('Content-Type'))||
+      typeof form.get('file')==='string')return 'attachment_type'
+    return null
+  }
+  return {status:Number(fields.success_action_status),mismatch,matches:form=>!mismatch(form)}
 }
 // The menu filters by the typed query. Keep the reviewed answer untouched.
 // Only the reviewed single-file layout uses this Florida city/state search.
@@ -224,7 +253,8 @@ export async function attachTwoStep(page,target,guard){
         if(!body||body.length>file.bytes.length+65536)bail()
         file.bodyRead=true
         const form=await new Response(body,{headers:{'Content-Type':type}}).formData()
-        if(!file.config.matches(form))bail()
+        file.mismatch=file.config.mismatch(form)
+        if(file.mismatch)bail()
         file.fieldsChecked=true
         file.attachment=await reviewedUpload(req.url(),form,file.name,file.bytes)
         if(!file.attachment||!active()||file!==g.ready)bail()
@@ -322,7 +352,7 @@ export function stopStage(g){
   if(file&&!file.uploaded){
     if(!file.req)return 'attachment_input'
     if(!file.bodyRead)return 'attachment_body'
-    if(!file.fieldsChecked)return 'attachment_fields'
+    if(!file.fieldsChecked)return file.mismatch||'attachment_fields'
     if(!file.sent)return 'attachment_verification'
     return 'attachment_response'
   }
