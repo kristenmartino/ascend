@@ -29,6 +29,9 @@ export default function ReleaseWindow({row,action,busy,done}:any){
       if(!send){
         if(result?.ready===true)permit(row)
         else note('Permission is closed. Nothing was sent.')
+      }else if(result?.status===422&&result.preclaim===true){
+        permit(null);select(false);spent.current=false
+        note('Verification stopped before upload. This request did not use permission. Check the form and permission again before deciding whether to submit.')
       }else{
         const ok=result?.reason==='confirmed'
         done(ok?'Employer acceptance verified.':'Stopped. Check the original application record. Do not resend.',ok?'Pipeline':'Today')
@@ -40,7 +43,7 @@ export default function ReleaseWindow({row,action,busy,done}:any){
   return <div className={s.posting}>
     <b>One application only · {row.job.company} · Version 2</b>
     {!armed?<button className={s.btn} disabled={busy||waiting||spent.current} onClick={()=>invoke(false)}>Check one-time permission</button>:
-      <><p>Only this reviewed application can be sent. All other submissions remain paused. A stopped attempt cannot be repeated.</p>
+      <><p>Only this reviewed application can be sent. All other submissions remain paused. Once the upload is authorized, this permission cannot be reused.</p>
         <label><input type="checkbox" checked={selected} disabled={waiting||busy||spent.current} onChange={e=>select(e.target.checked)}/>I reviewed this exact version and authorize one submission.</label>
         <button className={s.primary} disabled={!selected||waiting||busy||spent.current} onClick={()=>invoke(true)}>Submit this application once</button></>}
     {message&&<p role="status">{message}</p>}
