@@ -21,13 +21,15 @@ export function relevance(kind,item){
 export function previewPlan(profile,job,family='',focus='',options={}){
   const kind=focusOf(job)
   const delivery=kind==='rollout'||/\b(?:program|project) manager\b/i.test(job.title)&&!/\bproduct manager\b/i.test(job.title)
-  const plan=planDraft(profile,job,family||(delivery?'RF-TPM':''),focus,options)
+  const focusArea=businessFocus(job)
+  const score=item=>Math.max(relevance(kind,item),businessFit(focusArea,item))
+  const plan=planDraft(profile,job,family||(delivery?'RF-TPM':''),focus,{...options,priority:score})
   if(plan.learning)for(const c of plan.learning.credentials){
     if(c.id==='EDU-MSFT-AGENTIC'&&profile.education.includes(c.label))c.selected=true
   }
-  const focusArea=businessFocus(job)
-  if(!kind&&!focusArea)return plan
-  const score=item=>Math.max(relevance(kind,item),businessFit(focusArea,item))
+  // Imported foundations already combine these priorities before picking
+  // bullets and deriving skills. Avoid replacing that selection afterward.
+  if(plan.references.star?.key||!kind&&!focusArea)return plan
   const all=[...plan.selected,...plan.other]
   const byJob=new Map()
   for(const item of plan.selected)byJob.set(item.job,(byJob.get(item.job)||0)+1)

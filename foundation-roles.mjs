@@ -9,7 +9,7 @@ const groups=[
   ['Product Manager / Business Analyst','RF-TECH-PM',/\bproduct manager (?:and )?business analyst\b/],
   ['Product Manager / Product Owner','RF-TECH-PM',/\bproduct (?:manager|owner|lead|management)\b/],
   ['Project Manager / Delivery Lead','RF-TPM',/\b(?:(?:project|program|delivery) manager|delivery lead)\b/],
-  ['BI Analyst','RF-SR-DATA-ANALYST',/\b(?:business intelligence|bi) analyst\b/],
+  ['BI Analyst','RF-SR-DATA-ANALYST',/\b(?:business intelligence|bi) (?:analyst|developer|professional)\b/],
   ['Data Analyst','RF-SR-DATA-ANALYST',/\b(?:data|reporting|analytics) analyst\b/],
   ['Business Systems Analyst','RF-BSA',/\bbusiness systems? analyst\b/],
   ['Business Analyst','RF-SR-BA',/\bbusiness analyst\b/]

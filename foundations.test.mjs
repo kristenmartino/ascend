@@ -1,3 +1,4 @@
+import {dutyEvidence,selectExamples} from './duty-evidence.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {sampleProfile as p,sampleJobs} from './sample-data.mjs'
@@ -125,4 +126,66 @@ test('linked evidence breaks ties across families and daily preparation uses the
   assert.equal(staged.jobs[0].resume,expected.resume)
   assert.deepEqual(staged.jobs[0].tailoring.foundation,expected.trace.foundation)
   for(const ref of refs)assert(!JSON.stringify(staged).includes(ref.key))
+})
+
+test('distinguish product ownership from training tasks, partner teams and delivery',()=>{
+  const profile=library()
+  const pick=(title,description)=>previewPlan(profile,{...job,title,description},'bi').references.star?.label
+  const integrations='Own the roadmap and backlog for partner APIs. '
+  assert.equal(pick('Product Manager',integrations+'Partner with the AI team. Exposure to LLMs preferred.'),labels[0])
+  assert.equal(pick('Product Manager',integrations+'Build an AI platform for LLM inference.'),labels[2])
+  assert.equal(pick('Product Manager, AI training assessment','Document backlog decisions and product discovery for training data.'),labels[0])
+  assert.equal(pick('AI Project Manager','Project management for AI deployments. Plan workstreams, schedules, adoption and handoff.'),labels[5])
+  assert.equal(pick('Analytics Lead','Define requirements for data products. Run workshops on workflows and UAT.'),labels[4])
+  assert.equal(pick('Product Lead','Own a roadmap and backlog. Write code for database integrations.'),labels[4])
+  assert.equal(pick('Product Lead','Own a roadmap and backlog. Discuss database integrations.'),labels[0])
+})
+
+test('distinguish primary reporting work from administration, research and exclusions',()=>{
+  const profile=library()
+  const pick=(title,description)=>previewPlan(profile,{...job,title,description},'bi').references.star?.label
+  const crm='Manage Salesforce workflows and reports in revenue operations. '
+  assert.equal(pick('Revenue Operations Analyst',crm+'Validate key metrics and dashboards for forecast reviews and sales performance.'),labels[8])
+  assert.equal(pick('Revenue Operations Analyst',crm+'Administer Salesforce and support quota and commission workflows.'),labels[9])
+  assert.equal(pick('Analyst','Build dashboards to monitor KPIs. Support experimentation and SQL analysis.'),labels[8])
+  assert.equal(pick('Analyst','Maintain reports in Tableau. Design Power BI dashboards.'),labels[8])
+  assert.equal(pick('Analyst','This is not a BI role. Tableau dashboards and reports alone will not qualify. Use SQL for data mining.'),labels[6])
+  assert.equal(pick('Analyst','Develop pricing models. Test pricing plans with statistics. Reports directly to finance.'),labels[6])
+  assert.equal(pick('Customer Analytics','Automate reporting on trusted datasets. Develop self-service SQL tools.'),labels[7])
+})
+
+test('recognize BI professional summaries even with a different filename hint',async()=>{
+  const profile={...p,roles:[...p.roles,{id:'RF-SR-DATA-ANALYST',name:'Data Analyst',targets:[],keywords:[]}]}
+  for(const heading of ['Analytics and BI professional','BI Developer','Business Intelligence Analyst']){
+    const ref=await foundation(profile,body.replace('BI Developer',heading),'Data Analyst.docx')
+    assert.equal(ref.label,'BI Analyst')
+    assert.equal(ref.family,'RF-SR-DATA-ANALYST')
+  }
+})
+
+test('a direct example outside the winning foundation can displace a tagged bullet',()=>{
+  const profile=library()
+  const example={...p.items[0],id:'research',variant:'research-v1',
+    text:'Used SQL to investigate duplicate charges and reconcile claims against enrollment data.',topics:[]}
+  const others=p.items.map(x=>({...x,topics:['claims','data mining','sql']}))
+  const role={...job,title:'Data Analyst',description:'Research medical claims with SQL and data mining. Identify overpayments and investigate false positives. This is not a reporting position.'}
+  const plan=previewPlan({...profile,items:[...others,example]},role,'bi')
+  assert.equal(plan.references.star.label,labels[6])
+  assert(!plan.references.star.ids.includes(example.id))
+  assert.equal(plan.selected[0].id,example.id)
+  assert.equal(plan.selected.filter(i=>i.job===example.job).length,2)
+  const result=compose({...profile,items:[...others,example]},role,{...plan,learning:chooseLearning(plan)})
+  assert(result.resume.includes(example.text))
+  assert(!result.resume.includes('false positives'))
+})
+test('prefer complementary tasks within a cap and honor group exclusions',()=>{
+  const tasks=dutyEvidence({title:'Integration Product Owner',description:'Own a backlog for integrations and partner APIs. Write acceptance criteria.'})
+  const item=(id,text,fit)=>({id,fit,tasks:tasks({text})})
+  const a=item('api','Built APIs for customers.',10)
+  const b=item('connector','Developed partner integrations.',9)
+  const c=item('story','Defined acceptance criteria.',8)
+  const groups=new Set()
+  const key=id=>id.split('-')[0]
+  assert.deepEqual(selectExamples([a,b,c],2,groups,key),[a,c])
+  assert.deepEqual(selectExamples([{...a,id:'api-v2'},b],2,groups,key),[b])
 })
