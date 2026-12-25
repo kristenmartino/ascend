@@ -95,11 +95,11 @@ function titleVotes(roles,title){
 const has=(s,k)=>(' '+normalize(s)+' ').includes(' '+normalize(k)+' ')
 // Alternate wordings of one accomplishment share a single slot.
 export const evidenceGroup=id=>id.replace(/^(IND-SIFT|TW-REPORT).*/,'$1')
-export function planDraft(profile,job,override='',focus=''){
+export function planDraft(profile,job,override='',focus='',{review=false}={}){
   const p=checkProfile(profile)
   const title=job.title.trim(),desc=job.description.trim()
-  if(!job.company.trim()||!title||desc.length<40)throw Error('Add the company, job title and at least 40 characters of job requirements on the Role tab.')
-  const evidenceText=i=>[i.text,...i.topics].join(' ')
+  if(!job.company.trim()||!title||(!review&&desc.length<40))throw Error('Add the company, job title and at least 40 characters of job requirements on the Role tab.')
+  const evidenceText=i=>[i.text,...i.topics,...(Object.hasOwn(p.library?.storyTopics||{},i.id)?p.library.storyTopics[i.id]:[])].join(' ')
   const roleText=r=>[r.name,...r.keywords,...r.targets,r.theme,...p.skills.filter(s=>r.skills.includes(s.id)).map(s=>s.label)].join(' ')
   const rank=ranker([...p.roles.map(roleText),...p.items.map(evidenceText)])
   const onTitle=rank(title),onDesc=rank(desc),onFocus=rank(focus)

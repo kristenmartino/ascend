@@ -13,11 +13,15 @@ export function validateLibrary(p){
   const l=p.library
   if(l===undefined)return
   if(!l||l.owner!==p.name||!Array.isArray(l.projects)||l.projects.length>300||
+    (l.storyTopics!==undefined&&(!l.storyTopics||typeof l.storyTopics!=='object'||Array.isArray(l.storyTopics)||
+      !Object.values(l.storyTopics).every(topics=>list(topics,100))))||
     new Set(l.projects.map(x=>x?.id)).size!==l.projects.length||
+    l.projects.some(x=>p.items.some(i=>i.id===x?.id)||p.learning?.projects.some(i=>i.id===x?.id))||
     !l.projects.every(x=>x&&[x.id,x.name,x.summary,x.status].every(line)&&list(x.tags,100)&&list(x.ids,80))||
     !Array.isArray(l.stars)||l.stars.length>100||!l.stars.every(x=>x&&line(x.label)&&line(x.family)&&
       p.roles.some(r=>r.id===x.family)&&list(x.ids,400)&&x.ids.every(id=>p.items.some(i=>i.id===id))&&list(x.skills,300)))
     throw Error('Check the career library owner, projects and starred references.')
+  if(!Array.isArray(l.styles))throw Error('Choose a valid writing preference list.')
   styleInstructions(l.styles)
 }
 export function importProjects(p,file){
@@ -153,4 +157,23 @@ export function insertProjects(p,job,ids,request){
     resume=resume.slice(0,at)+block+resume.slice(at)
   }
   return {resume}
+}
+
+// A writing preference is an explicit decision about one existing example.
+// Keep the source record and every scope limit in the exported profile.
+export function wordingOptions(p,job){
+  if(!job.resume||name(job.resume)!==name(p.contact))return []
+  const options=[]
+  for(const row of resumeLines(job.resume)){
+    if(!['experience','project'].includes(row.section)||!row.employer||row.prefix||!row.editable)continue
+    const text=row.text.replace(/^[•▪◦*-]\s+/,'')
+    if(!line(text)||text.length>600||/https?:|\S+@\S+/.test(text)||p.items.some(x=>norm(x.text)===norm(text)))continue
+    const candidates=p.items.filter(i=>p.jobs.some(j=>j.id===i.job&&norm(j.name)===norm(row.employer)))
+      .map(i=>({i,similarity:overlap(words(i.text),words(text)).length/Math.max(1,words(i.text).size,words(text).size)}))
+      .sort((a,b)=>b.similarity-a.similarity)
+    const best=candidates[0]
+    if(best?.similarity>=.55&&best.similarity>(candidates[1]?.similarity||0))
+      options.push({row,text,item:best.i})
+  }
+  return options
 }

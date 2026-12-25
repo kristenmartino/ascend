@@ -8,9 +8,7 @@ export const careerRules=' Career references are optional supporting evidence, n
 export function careerBrief(p,job,request){
   if(!p?.roles?.length||!p.skills?.length||!p.items?.length||!job.title||!job.company)return
   const role={...job,description:job.description||''}
-  // With an incomplete posting, match the title and request only.
-  if(role.description.trim().length<40)role.description=[role.description,role.title,request].join(' ').trim().padEnd(40,'.')
-  const plan=previewPlan(p,role,job.tailoring?.familyId||'',request)
+  const plan=previewPlan(p,role,job.tailoring?.familyId||'',request,{review:true})
   const refs=plan.references
   const all=inventory(p,job,request)
   const projects=uniqueProjects(all.filter(x=>x.kind!=='review'))

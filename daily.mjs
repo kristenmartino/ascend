@@ -77,6 +77,8 @@ export async function prepareDay(data,ids,profile,actor,{readPosting=undefined,s
     signal?.throwIfAborted()
     requireClear(data,source)
     try{
+      if(profile.library&&descriptionKind(source)!=='full')
+        throw Error('Add the full posting or review a preliminary draft in Tailor.')
       if(!source.description?.trim()||source.description.trim().length<40)throw Error('Add the full job description to prepare materials.')
       const plan=previewPlan(profile,source)
       if(plan.selected.length<2)throw Error('Choose at least two relevant examples in Tailor.')

@@ -1,5 +1,6 @@
 import {useState} from 'react'
-import {importProjects,inventory,reference,validateLibrary} from './career-context.mjs'
+import {claimIssue} from './claim-review.mjs'
+import {importProjects,inventory,reference,validateLibrary,wordingOptions} from './career-context.mjs'
 import {styleOptions} from './quality/library.mjs'
 import s from './Workspace.module.css'
 
@@ -20,6 +21,13 @@ export default function CareerLibrary({profile,job,plan,setProfile,disabled}:any
     if(!ref?.ids.length&&!ref?.skills.length)return warn('Use a matching résumé with recognizable profile examples or skills.')
     change({stars:[ref,...lib.stars.filter(r=>r.label!==ref.label||r.family!==ref.family)]})
   }
+  const options=wordingOptions(profile,job)
+  function remember(item,text){
+    const id=crypto.randomUUID()
+    const items=profile.items.map(x=>x.id===item.id?{...x,text,variant:id,original:x.original||{text:x.text,variant:x.variant}}:x)
+    setProfile({...profile,version:id,items})
+    warn('')
+  }
   function download(){
     const {references,...saved}=profile
     const url=URL.createObjectURL(new Blob([JSON.stringify(saved,null,2)],{type:'application/json'}))
@@ -28,7 +36,7 @@ export default function CareerLibrary({profile,job,plan,setProfile,disabled}:any
     setTimeout(()=>URL.revokeObjectURL(url),1000)
   }
   return <details className={s.trace}>
-    <summary>Career library · {lib.projects.length} catalog records · {lib.stars.length} starred</summary>
+    <summary>Career library · {lib.projects.length} catalog records · {Object.keys(lib.storyTopics||{}).length} story matches · {lib.stars.length} starred</summary>
     <p>{refs?.star?'Starting reference · '+refs.star.label:'No starred reference matched this role.'} {refs?.prior.length||0} related approved versions. References guide example and skill order. Only profile wording can enter a new draft.</p>
     {refs?.prior.map(x=><small key={x.job+'-'+x.number}>{x.label} · v{x.number} · {x.ids.length} matched examples<br/></small>)}
     <p>Changes stay in this tab. Download your private profile and reconnect it next time to keep your choices.</p>
@@ -38,6 +46,16 @@ export default function CareerLibrary({profile,job,plan,setProfile,disabled}:any
     </div>
     {lib.stars.map((x,i)=><div key={i}>{x.label} · {profile.roles.find(r=>r.id===x.family)?.name} · {x.ids.length} examples
       <button className={s.link} type="button" disabled={disabled} onClick={()=>change({stars:lib.stars.filter((_,j)=>j!==i)})}>Remove star</button></div>)}
+    {options.length>0&&<details><summary>Review edited wording for future drafts ({options.length})</summary>
+      <p>Confirm only wording that describes the same work. This updates the example in this tab. Download your profile to keep it.</p>
+      {options.map(({row,item,text})=>{
+        const issue=claimIssue({...row,text:'• '+item.text},'• '+text,job,profile)
+        return <div key={row.start}>
+          <p>Source · {item.text}</p><p>Edited · {text}</p><small>{item.limits.join(' · ')}</small>
+          {issue?<p>{issue}</p>:<button type="button" className={s.btn} disabled={disabled} onClick={()=>remember(item,text)}>Confirm wording for future drafts</button>}
+        </div>
+      })}
+    </details>}
     <details><summary>Writing preferences</summary>
       {styleOptions.map(o=><label key={o.code} className={s.pick}>
         <input type="checkbox" disabled={disabled} checked={lib.styles.includes(o.code)} onChange={e=>change({styles:e.target.checked?[...lib.styles,o.code]:lib.styles.filter(x=>x!==o.code)})}/>{o.label}

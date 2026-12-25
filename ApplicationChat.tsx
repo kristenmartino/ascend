@@ -38,6 +38,8 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
   const {automatic}=useHosted()
   const career=useMemo(()=>open&&connected&&!['projects','rank'].includes(intent(input))&&!asksPay(input,turns)?
     careerBrief(profile,job,input):null,[open,connected,profile,job,input,turns])
+  const reviewOnly=useMemo(()=>open&&connected?inventory(profile,job,input).filter(x=>x.kind==='review'&&
+    (x.named||(/\bprojects?\b/i.test(input)&&x.score>0))):[],[open,connected,profile,job,input])
   const contextRows:Array<{id:string,field:string,editable:boolean,section?:string}>=open?documents(job):[]
   const areas=Array.from(new Set<string>(contextRows.filter(r=>r.section&&sections[r.section]).map(r=>sections[r.section].label)))
   const warnings=last?.changes.map(x=>claimIssue(contextRows.find(r=>r.id===x.id),x.after,job,profile))||[]
@@ -123,6 +125,10 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
       <small>{live||questions.length?questions.length+' screening questions'+(!live?' from last review':''):'Questions not loaded · Check questions in Review'} · {connected?profile.items.length+' profile examples':'Saved materials only'}</small>
       {connected&&<small>Career library · {profile.library?.projects.length||0} catalog records · {profile.library?.stars.length||0} starred references. {automatic?'Asking hosted AI sends matched career evidence automatically.':'Review matched evidence below.'} Project additions run locally.</small>}
       <CareerEvidence career={career} hosted={nextRoute.provider!=='browser'}/>
+      {reviewOnly.length>0&&<details><summary>Catalog matches needing review ({reviewOnly.length})</summary>
+        <p>These stay on this device. Confirm your contribution and add approved wording to the profile before reuse.</p>
+        {reviewOnly.map(x=><p key={x.id}><b>{x.label}</b> · {x.limits.join(' · ')}<br/>{x.text}</p>)}
+      </details>}
       {!connected&&<label>{profile?'Profile name differs from résumé. Choose a matching profile.':'Connect Ascend-Profile.json to compare other projects'}
         <input type="file" accept=".json" disabled={working||disabled} onChange={async e=>{
           const file=e.target.files?.[0];e.target.value=''

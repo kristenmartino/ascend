@@ -128,7 +128,12 @@ try{
   await click('Materials','dialog')
   await click('Chat about this application','dialog')
   const send=async request=>{
-    await p.type('dialog textarea[aria-label="Application message"]',request)
+    const selector='dialog textarea[aria-label="Application message"]'
+    await p.$eval(selector,(el,value)=>{
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(el,value)
+      el.dispatchEvent(new Event('input',{bubbles:true}))
+    },request)
+    assert.equal(await p.$eval(selector,e=>e.value),request)
     await click('Ask about application','dialog')
   }
   await send('Revise my résumé with my Orbit project')
@@ -145,7 +150,7 @@ try{
   await click('Cancel',preview)
   await p.waitForSelector(preview,{hidden:true})
   }
-  await p.$eval('dialog textarea[aria-label="Application message"]',e=>e.select())
+  await p.waitForFunction(()=>!document.querySelector('dialog textarea[aria-label="Application message"]').disabled)
   await send('Add all relevant AI projects to my resume')
   await click('Insert selected projects (1)','dialog')
   const after=await p.$eval('dialog textarea[aria-label="Résumé"]',e=>e.value)

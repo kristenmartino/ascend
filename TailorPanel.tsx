@@ -1,3 +1,4 @@
+import {planStrategy} from './quality/strategy.mjs'
 import CareerLibrary from './CareerLibrary'
 import {previewPlan} from './quality/selection.mjs'
 import {useEffect,useMemo,useRef,useState} from 'react'
@@ -69,6 +70,8 @@ export default function Tailor({job,profile,setProfile,useDraft,applicationEmail
     if(!profile)return {}
     try{return {plan:previewPlan(profile,job,family,focus)}}catch(e){return {message:e.message}}
   },[profile,job,family,focus])
+  const priorities=useMemo(()=>profile&&plan&&descriptionKind(job)==='full'?
+    planStrategy({profile,job}).priorities:[],[profile,plan,job])
   const ids=plan?[...plan.selected.filter(i=>!omit.includes(i.id)).map(i=>i.id),...extra]:[]
   const learning=chooseLearning(plan,courseChoices)
   const toggleCourse=x=><input type="checkbox" checked={x.selected} disabled={working} onChange={e=>{
@@ -177,6 +180,15 @@ export default function Tailor({job,profile,setProfile,useDraft,applicationEmail
       {result&&<div className={s.proposal} ref={preview}>
         <div className={s.eyebrow}>Preview · {result.trace.method}</div>
         <h3>Review your proposed draft</h3>
+        {priorities.length>0&&<details className={s.trace}><summary>Check job requirements against this résumé</summary>
+          {priorities.map((priority,i)=>{
+            const matches=priority.ids.filter(id=>result.trace.sources.some(x=>x.id===id))
+            return <div key={i}><p>{priority.text}</p>
+              {matches.length?matches.map(id=><p key={id}><b>{id}</b> · {profile.items.find(x=>x.id===id)?.text}</p>):
+                <p className={s.caution}>{priority.ids.length?'Related example outside this draft. Check Choose examples.':'No clear supporting example. Check this requirement.'}</p>}</div>
+          })}
+          <small>Matches are suggestions. Check responsibility, scope and results against each source.</small>
+        </details>}
         {notice&&<p className={s.caution} role="status">{notice}</p>}
         {result.trace.checks.map((x,i)=><p key={i} className={s.caution}>{x}</p>)}
         <p>Check facts and the contact line. {current?'Selected sections will replace the text in the editor. Saved versions stay available.':'Your answers stay unchanged.'} Nothing is saved or approved here.</p>
