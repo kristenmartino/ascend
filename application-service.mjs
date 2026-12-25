@@ -249,11 +249,12 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
     original.postingInfo?.validThrough&&!(Date.parse(original.postingInfo.validThrough)>Date.now()))return hold
   const once=input.scope==='rechecked'
   const previous=store.boundaryRun
-  const reconciled=!!previous&&input.revision===70
+  const supervised=!!previous&&input.revision===73
+  const reconciled=supervised||!!previous&&input.revision===70
   const verified=reconciled||!!previous&&input.revision===68
   if(previous&&(!store.beforeApplication||input.scope!=='single'||(!verified&&input.revision!==66)||
-    original.attemptIds?.length!==(reconciled?3:verified?2:1)||
-    !boundaryReview(original,actor)||original.dispatch.id!==previous||store.shared))return hold
+    original.attemptIds?.length!==(supervised?4:reconciled?3:verified?2:1)||
+    !boundaryReview(original,actor,input.revision)||original.dispatch.id!==previous||store.shared))return hold
   const {shared}=store
   if(shared&&(once||actor!==shared.initiator||!shared.accepts(original)))return hold
   try{
@@ -261,7 +262,7 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
       const items=await store.history()
       bindHistory(row.data,{owner,session:'before',revision:row.revision,items,complete:true,current:()=>store.candidate(owner)})
     }
-    const approval=once?await authorizeOnce(original,actor,input):await singleApproval(previous?reviewedPacket(row.data,original,actor).packet:original,input)
+    const approval=once?await authorizeOnce(original,actor,input):await singleApproval(previous?reviewedPacket(row.data,original,actor,input.revision).packet:original,input)
     if(approval.reviewDigest!==input.reviewDigest)return hold
     if(once&&!await store.log.eligible(original.dispatch.id))return hold
   }catch{return hold}
@@ -278,7 +279,7 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
       bindHistory(current.data,{owner,session:pin,revision:current.revision,items,
         complete:true,current:()=>store.candidate(owner)&&budget.canSend()})
       if(previous){
-        if(!runId)reviewedPacket(current.data,job,actor)
+        if(!runId)reviewedPacket(current.data,job,actor,input.revision)
         else{
           if(job.dispatch?.id!==runId||job.dispatch.state!=='running'||job.dispatch.url!==input.destination||
             !isDeepStrictEqual(job.attemptIds,[...original.attemptIds,runId])||!isDeepStrictEqual(job.versions,original.versions))return false
@@ -298,7 +299,7 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
   if(!await check(row,original))return hold
   let reserved
   try{
-    const data=previous?reviewedPacket(row.data,original,actor).view:once?{...row.data,jobs:row.data.jobs.map(j=>j===original?packetView(j,actor):j)}:row.data
+    const data=previous?reviewedPacket(row.data,original,actor,input.revision).view:once?{...row.data,jobs:row.data.jobs.map(j=>j===original?packetView(j,actor):j)}:row.data
     reserved=reserve(data,input,shared?.applicant??actor)
     if(shared)reserved.run.initiatedBy=actor
     if(previous)reserved.data.jobs.find(j=>j.id===original.id).attemptIds.unshift(...original.attemptIds)
@@ -316,7 +317,7 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
   if(input.retryRunId||input.decisionId||!budget.canSend())return hold
   const head=await store.log.head(run.url)
   if(previous){
-    if(head?.kind!=='result'||head.seq!==(reconciled?7:verified?5:2)||head.run_id!==previous||
+    if(head?.kind!=='result'||head.seq!==(supervised?10:reconciled?7:verified?5:2)||head.run_id!==previous||
       head.payload?.outcome?.reason!==(verified&&!reconciled?'unverified':'uncertain')||head.payload.at!==original.dispatch.finishedAt||
       (reconciled?!Number.isSafeInteger(head.payload.dispatchMs):verified&&head.payload.dispatchMs!=null))return hold
     snapshot.retryOf=previous
@@ -333,7 +334,7 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
     if(store.beforeApplication&&(!twoStep||input.screen.letter||once||shared))return hold
     if(!budget.canSend())return hold
   }
-  const entry={destination:run.url,seq:reconciled?9:verified?6:previous?4:1,event_id:crypto.randomUUID(),run_id:run.id,kind:'start',payload:snapshot}
+  const entry={destination:run.url,seq:supervised?12:reconciled?9:verified?6:previous?4:1,event_id:crypto.randomUUID(),run_id:run.id,kind:'start',payload:snapshot}
   let start=deferred?null:await store.reserveStart(row.revision,reserved.data,entry,pin,once)
     .catch(()=>{throw Error('Receipt storage unavailable')})
   if(!deferred&&(!start||start.run_id!==run.id||start.kind!=='start'||start.event_id!==entry.event_id||start.seq!==entry.seq))return hold

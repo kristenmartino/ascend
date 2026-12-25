@@ -21,10 +21,11 @@ export async function inspectJob(store,input,visit=visitForm,directVisit=inspect
   const path=browserPath(job)
   const target=destination(job)
   const reviewing=((row.revision===66&&lockedRun(job))||
+    (row.revision===73&&lockedRun(job)&&job.attemptIds?.length===4)||
     (row.revision===70&&lockedRun(job)&&job.attemptIds?.length===3)||
     (row.revision===68&&job.dispatch?.state==='manual'))&&row.data.automatedSubmissionsPaused===true&&
     directVisit!==privateInspection&&boardMatches(target?.url)&&typeof store.account==='function'&&
-    boundaryReview(job,await store.account())
+    boundaryReview(job,await store.account(),row.revision)
   if(isSubmitted(job)||job.dispatch?.state==='confirmed'||(lockedRun(job)&&!reviewing)||job.dispatch?.state==='manual'&&!reviewing&&!recoverable(job)||
     !['Saved','Preparing','Approved'].includes(job.status))return {status:422,reason:'unverified'}
   const {company,title,reqId}=job

@@ -5,13 +5,13 @@ import {destination} from './delivery.mjs'
 
 // Display eligibility only. The database must separately prove that no
 // earlier request crossed the application boundary for this exact start.
-export function boundaryReview(job,actor){
+export function boundaryReview(job,actor,revision=0){
   const run=job?.dispatch,v=job?.versions?.at(-1),form=v?.reviewedForm
   const ids=job?.attemptIds
-  const held=Array.isArray(ids)&&(
+  const held=Array.isArray(ids)&&(revision!==73||ids.length===4)&&(
     (run?.state==='uncertain'&&run.reason==='uncertain'&&ids.length===1&&ids[0]===run.id)||
-    (run?.state==='uncertain'&&run.reason==='uncertain'&&ids.length===3&&ids[2]===run.id&&
-      new Set(ids).size===3&&ids.every(id=>typeof id==='string'&&id.length>0)&&run.letter===false&&!!run.finishedAt)||
+    (run?.state==='uncertain'&&run.reason==='uncertain'&&ids.length===(revision===73?4:3)&&ids.at(-1)===run.id&&
+      new Set(ids).size===ids.length&&ids.every(id=>typeof id==='string'&&id.length>0)&&run.letter===false&&!!run.finishedAt)||
     (run?.state==='manual'&&run.reason==='unverified'&&ids.length===2&&ids[1]===run.id&&
       typeof ids[0]==='string'&&ids[0].length>0&&ids[0]!==run.id&&run.letter===false&&!!run.finishedAt))
   return !!(held&&actor&&job?.status==='Approved'&&job.reqId==='105'&&job.versions?.length===2&&
@@ -27,8 +27,8 @@ export function boundaryReview(job,actor){
 
 // Reconstruct only the packet. Never persist this view, use it in a queue,
 // or use it as evidence of non-delivery. Retain the live history binding.
-export function reviewedPacket(data,job,actor){
-  if(!boundaryReview(job,actor)||data.automatedSubmissionsPaused!==true)throw Error('Review unavailable')
+export function reviewedPacket(data,job,actor,revision=0){
+  if(!boundaryReview(job,actor,revision)||data.automatedSubmissionsPaused!==true)throw Error('Review unavailable')
   requirePriorChecks(data,job,actor,2)
   const {dispatch,attemptIds,...packet}=job
   const view=inheritHistory(data,{...data,jobs:data.jobs.map(j=>j===job?packet:j)})

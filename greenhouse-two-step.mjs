@@ -1,3 +1,4 @@
+import {visibleStep} from './visible-step.mjs'
 import {viewStep} from './completion-frame.mjs'
 // Only for the reviewed Greenhouse forms. Use the employer's own form and
 // retain its normal validation. Never synthesize a submission or retry a write.
@@ -227,6 +228,60 @@ export function twoStepShape(pair=null,probe=false,uploading=false){
   if(boxes.length===3)return probe?'phone_pending':false
   return boxes.length===4&&boxes[1].type==='search'&&/^iti-\d+__search-input$/.test(boxes[1].id)
 }
+// Observe the one native button click. A JavaScript form may consume it
+// without ever raising a submit event. Never synthesize or repeat the click.
+function observeButton(){
+  const form=document.querySelector('form#application-form')
+  const button=form?.querySelector('button[type=submit]')
+  if(!button||button.form!==form)throw Error('Button unavailable')
+  let clicks=0,invalid=false
+  button.addEventListener('click',event=>{if(event.isTrusted)clicks++},{capture:true,passive:true})
+  form.addEventListener('invalid',()=>{invalid=true},{capture:true,passive:true})
+  return ()=>{
+    if(clicks!==1)return 'click'
+    if(invalid||form.querySelector('[aria-invalid=true],:invalid:not(fieldset):not(input[type=checkbox])'))return 'invalid'
+    if(!form.isConnected)return 'changed'
+    return 'observed'
+  }
+}
+async function clickObserved(page,g){
+  const visible=await page.evaluate(visibleStep)
+  if(visible!=='monitoring'){
+    g.clickIssue=visible==='validation'?'application_invalid':
+      visible==='email'?'application_email':visible==='login'?'application_login':'application_verification'
+    return false
+  }
+  const state=await g.button.evaluate(read=>read())
+  if(state==='observed')return true
+  g.clickIssue=state==='invalid'?'application_invalid':
+    state==='changed'?'application_form_changed':'application_click_missed'
+  return false
+}
+// The first request and the response are separate waits. Neither extends
+// the request budget, the journal authorization or the reviewed proof.
+const requestWaitMs=12000
+export async function clickOnce(page,g){
+  try{
+    if(g.clicked||g.button||!g.allowed())return false
+    g.button=await page.evaluateHandle(observeButton)
+    if(!g.allowed())return false
+    g.requestDeadline=performance.now()+requestWaitMs
+    g.clicked=true
+    await page.click('#application-form button[type=submit]')
+    while(!g.bad&&!g.post){
+      if(!g.allowed()||performance.now()>=g.requestDeadline){
+        g.clickIssue=!g.allowed()?'application_expired':
+          g.preflight?'application_preflight_timeout':'application_request_timeout'
+        break
+      }
+      if(!await clickObserved(page,g))break
+      await wait(100)
+    }
+    if(!g.bad&&g.post&&!g.clickIssue)return true
+  }catch{g.clickIssue='application_click_failed'}
+  g.bad=true
+  return false
+}
 export async function attachTwoStep(page,target,guard){
   const url=target.url,post=url.replace('https://job-boards.greenhouse.io',board)
   const done=url+'/confirmation',place=target.screen?.answers?.[1]
@@ -295,7 +350,10 @@ export async function attachTwoStep(page,target,guard){
         bail()
       }
       if(req.method()==='OPTIONS'&&req.headers().origin===new URL(url).origin&&req.headers()['access-control-request-method']==='POST'&&
-         (u.href===post?g.clicked&&!g.post:g.ready&&!g.ready.req))return await req.continue()
+         (u.href===post?g.clicked&&!g.post:g.ready&&!g.ready.req)){
+        if(u.href===post&&g.button)g.preflight=req
+        return await req.continue()
+      }
       if(req.method()!=='POST'||!fetching||!req.hasPostData())bail()
       const type=req.headers()['content-type']||''
       if(u.href===storage+'/'){
@@ -322,7 +380,12 @@ export async function attachTwoStep(page,target,guard){
         file.sent=true
       }else{
         if(!g.clicked||g.files.length!==(pair?2:1)||!g.files.every(f=>f.uploaded)||g.post||!/^application\/json(?:;|$)/i.test(type))bail()
+        if(g.button&&performance.now()>=g.requestDeadline){
+          g.clickIssue='application_request_timeout'
+          bail()
+        }
         g.post=req
+        if(g.button&&(!await clickObserved(page,g)||!active()))bail()
         const body=await req.content()
         if(!body||body.length>100000)bail()
         const raw=new TextDecoder('utf-8',{fatal:true}).decode(body),payload=JSON.parse(raw)
@@ -341,6 +404,10 @@ export async function attachTwoStep(page,target,guard){
   })
   page.on('requestfailed',req=>{
     if(req===g.setup)g.setupFailed=true
+    if(req===g.preflight&&!g.post){
+      g.clickIssue='application_preflight_failed'
+      g.bad=true
+    }
     const file=g.files.find(f=>f.req===req)
     if(file?.sent){
       file.responseIssue??='attachment_network'
@@ -430,6 +497,7 @@ export function stopStage(g){
     if(!file.sent)return 'attachment_verification'
     return file.responseIssue||'attachment_response'
   }
+  if(g.clickIssue)return g.clickIssue
   if(!g.clicked)return 'form_readback'
   if(!g.post)return 'application_request'
   if(!g.packetChecked)return 'application_payload'
@@ -546,8 +614,12 @@ export async function driveTwoStep(page,g,meta,docs,guard,inspectForm,progress){
       const ready=await page.evaluate(inspectForm,{...view,uploadedName:resume.name,uploadedLetter:letter?.name})
       if(ready.reason||ready.letter!==paired||!await page.evaluate(readyToClick,range)||!g.allowed())return held
       if(progress&&!progress('checking'))return held
-      g.clicked=true
-      await page.click('#application-form button[type=submit]')
+      if(progress&&guard.beforeUpload&&!paired){
+        if(!await clickOnce(page,g))return held
+      }else{
+        g.clicked=true
+        await page.click('#application-form button[type=submit]')
+      }
       if(!await until(g,()=>g.accepted!==undefined,5500)||!g.accepted||
          !await until(g,()=>g.confirmed&&page.url()===g.url+'/confirmation',4000))return held
       for(let i=0;i<2;i++){
@@ -562,6 +634,7 @@ export async function driveTwoStep(page,g,meta,docs,guard,inspectForm,progress){
   }catch{return held}
   finally{
     g.active=null
+    if(g.button)void g.button.dispose().catch(()=>{})
     if((dispatched||guard.beforeUpload)&&!confirmed)console.warn('Greenhouse delivery stopped',stopStage(g))
     g.verifyUpload=null;g.expected=null;g.config=null;g.ready=null;g.files=[]
   }

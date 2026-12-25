@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {runInNewContext} from 'node:vm'
-import {uploadResponseIssue,twoStepShape,verifyBlank,accepted,citySearch,stopStage,selectedCity,isSetup,setupFor,attachTwoStep,twoStepDocuments} from './greenhouse-two-step.mjs'
+import {clickOnce,uploadResponseIssue,twoStepShape,verifyBlank,accepted,citySearch,stopStage,selectedCity,isSetup,setupFor,attachTwoStep,twoStepDocuments} from './greenhouse-two-step.mjs'
 
 test('two-step uses the reviewed résumé without changing the stored cover letter',()=>{
  const docs=Object.freeze({resume:'Reviewed résumé',coverLetter:'Saved letter',version:2})
@@ -375,5 +375,47 @@ test('upload status is bound to the original unredirected POST and configured su
     {request:{redirectChain:()=>[{}]}},{response:{fromCache:()=>true}},{response:{fromServiceWorker:()=>true}},
     {request:{url:()=>endpoint+'other'}},{response:{url:()=>endpoint+'other'}},{response:{request:()=>({})}}]){
     assert.match(await responseCase(options),/^attachment_(origin|replay|redirect|status)$/)
+  }
+})
+
+test('one observed button click can await a delayed request without a native submit event',async()=>{
+  const gate={allowed:()=>true,expected:true}
+  let clicks=0
+  const page={evaluate:async()=>'monitoring',evaluateHandle:async()=>({evaluate:async()=> 'observed'}),async click(){
+    clicks++
+    setTimeout(()=>{gate.post={}},140)
+  }}
+  assert.equal(await clickOnce(page,gate),true)
+  assert.equal(clicks,1)
+})
+test('failed or misdirected click, validation and expiry never trigger another click',async()=>{
+  for(const [state,reason] of [['click','application_click_missed'],['invalid','application_invalid'],
+    ['exception','application_click_failed'],['changed','application_form_changed'],
+    ['expired','application_expired'],['timeout','application_request_timeout'],
+    ['preflight','application_preflight_timeout']]){
+    let clicks=0
+    const gate={allowed:()=>state!=='expired'||clicks===0,expected:true}
+    const page={evaluate:async()=>'monitoring',evaluateHandle:async()=>({evaluate:async()=>state}),async click(){
+      clicks++
+      if(state==='exception')throw Error('never log this')
+      if(state==='timeout'||state==='preflight')gate.requestDeadline=0
+      if(state==='preflight')gate.preflight={}
+    }}
+    assert.equal(await clickOnce(page,gate),false)
+    assert.equal(stopStage(gate),reason)
+    assert.equal(clicks,1)
+    assert.equal(gate.bad,true)
+  }
+})
+
+test('a visible verification request stops observation without further interactions',async()=>{
+  for(const [step,reason] of [['human','application_verification'],['login','application_login'],['email','application_email']]){
+    let clicks=0
+    const gate={allowed:()=>true,expected:true}
+    const page={evaluate:async()=>step,evaluateHandle:async()=>({evaluate:async()=> 'observed'}),async click(){clicks++}}
+    assert.equal(await clickOnce(page,gate),false)
+    assert.equal(stopStage(gate),reason)
+    assert.equal(await clickOnce(page,gate),false)
+    assert.equal(clicks,1)
   }
 })

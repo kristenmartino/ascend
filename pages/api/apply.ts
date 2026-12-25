@@ -30,7 +30,8 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse){
 
   // Ordinary delivery and receipt routes remain locked before network access.
   const phase=req.headers['x-ascend-one']
-  const scoped=!recovery&&windowRequest(req.body,phase)
+  const scoped=!recovery&&windowRequest(req.body,phase)&&
+    (req.body.revision!==73||phase!=='send'||req.headers.accept===media)
   if(!scoped&&(submissionHold||recovery&&receiptSyncHold||phase!==undefined))return res.status(423).json({error:pauseMessage})
   const origin=process.env.ASCEND_APPLICATION_ORIGIN
   if(!origin||!origin.startsWith('https://')||req.headers.origin!==origin||
