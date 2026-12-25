@@ -15,9 +15,10 @@ import {inspectHeldBoard} from './supervised-inspection.mjs'
 const closed={status:423},denied={status:403}
 function allowed(input){
   if(!input||typeof input.id!=='string'||!input.id||input.id.length>128||
+    typeof input.attemptId!=='string'||!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(input.attemptId)||
     input.version!==2||!Number.isSafeInteger(input.revision)||input.revision<0)return false
   return Object.keys(input).sort().join()===(
-    input.action==='inspect'?'action,id,revision,version':'id,revision,version')
+    input.action==='inspect'?'action,attemptId,id,revision,version':'attemptId,id,revision,version')
 }
 
 async function readAttempt(job,actor,log){
@@ -54,7 +55,7 @@ async function readAttempt(job,actor,log){
   if(o.reason!=='confirmed')return 'unverified'
   // Only the server's durable, verified result is affirmative. The journal
   // stores answer pairs, not the employer HTML, challenge or raw receipt.
-  if(state!=='running'||!Number.isSafeInteger(p.dispatchMs)||p.dispatchMs<Date.parse(r.at)||
+  if(state!=='running'||!Number.isFinite(Date.parse(r.at))||!Number.isSafeInteger(p.dispatchMs)||p.dispatchMs<Date.parse(r.at)||
     p.dispatchMs>Date.parse(p.at)||!Number.isFinite(Date.parse(p.workerAt))||
     o.contact?.length!==4||!Array.isArray(o.responses)||
     !validReceipt(o,s,o.responses.map(pair=>pair?.question)))return 'unverified'
@@ -71,14 +72,17 @@ export async function statusOnly(input,store,applicant=matchesRecipient,inspect=
     const jobs=row.data.jobs.filter(j=>j.id===input.id)
     if(jobs.length!==1)return closed
     const job=jobs[0]
-    let tracking=await readAttempt(job,actor,store.log)
+    // The viewer identifies the attempt it originally opened. Read the ID only
+    // from the authenticated workspace and stop on a stale or replaced record.
+    if(job.dispatch?.id!==input.attemptId)return closed
+    const tracking=await readAttempt(job,actor,store.log)
     if(!tracking)return closed
     const result={status:200,held:true,receiptPaused:true,prior:true}
     if(input.action==='inspect'){
       if(tracking!=='unverified'||job.dispatch.state!=='uncertain')return closed
       const {url,title,company,reqId}=job
       const value=await inspect({url,title,company,reqId})
-      if(!['matched','changed','unavailable','verification'].includes(value))return closed
+      if(!['matched','changed','unavailable','verification','human','email','login'].includes(value))return closed
       result.inspection=value
     }
     if(await store.account()!==actor||store.owner()!==owner||!store.candidate(owner))return denied

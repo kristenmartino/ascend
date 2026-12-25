@@ -41,7 +41,7 @@ async function fixture(reason='uncertain'){
     log:{recovery:()=>true,start:id=>{calls.push('start');assert.equal(id,run.id);return start},
       head:target=>{calls.push('head');assert.equal(target,url);return head}}}
   const inspect=async data=>{assert.deepEqual(data,meta);calls.push('inspect');return 'matched'}
-  return {store,job,start,head,row,calls,read:(body=input,probe=inspect)=>statusOnly(body,store,x=>x===actor,probe)}
+  return {store,job,start,head,row,calls,read:(body=input,probe=inspect)=>statusOnly({attemptId:run.id,...body},store,x=>x===actor,probe)}
 }
 
 test('A held attempt reads automatically without contacting a board or writing',async()=>{
@@ -105,4 +105,20 @@ test('The connection permits exactly two journal reads',()=>{
   channel.call('recovery_start')
   channel.call('recovery_head')
   assert.deepEqual(called,['recovery_start','recovery_head'])
+})
+test('Old tab, substituted attempt or extra provider data stops before lookup',async()=>{
+  const f=await fixture()
+  for(const delta of [{attemptId:undefined},{attemptId:'invalid'},{attemptId:randomUUID()},
+    {attemptId:f.job.attemptIds[0]},{verified:true},{returnUrl:'https://example.invalid'},{action:'resume'}]){
+    assert.equal((await f.read({...input,...delta})).status,423)
+  }
+  assert.deepEqual(f.calls,[])
+})
+test('A public prompt reports its type alone and never changes the outcome',async()=>{
+  for(const kind of ['human','email','login','verification']){
+    const f=await fixture()
+    const result=await f.read(inspectInput,async()=>kind)
+    assert.deepEqual(result,{status:200,prior:true,held:true,receiptPaused:true,tracking:'unverified',inspection:kind})
+    assert.equal(f.job.dispatch.state,'uncertain')
+  }
 })

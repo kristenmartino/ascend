@@ -235,20 +235,25 @@ export default function Home() {
     if(response.status===422||response.status===200)return {...await response.json(),status:response.status}
     throw Error('Delivery paused. Check your inbox and refresh the workspace. Do not resend. The application status may have changed.')
   }
-  async function supervisedStatus(id:string,version:number,inspect=false){
+  async function supervisedStatus(id:string,version:number,attemptId:string,inspect:boolean,signal:AbortSignal){
+    const original=snapshot?.data.jobs.find(job=>job.id===id)
+    if(signal.aborted||!original?.dispatch?.id||original.dispatch.id!==attemptId||
+      original.dispatch.version!==version||original.dispatch.by!==snapshot?.actor)throw Error(pauseMessage)
     const start=generation.current
     const auth=await activeSession()
-    const current=()=>snapshot&&!snapshot.preview&&start===generation.current&&session.current===auth&&
+    const current=()=>!signal.aborted&&snapshot&&!snapshot.preview&&start===generation.current&&session.current===auth&&
       role==='applicant'&&reviewOwner&&auth.user.id===reviewOwner&&auth.user.email===snapshot.actor&&
       snapshot.data.automatedSubmissionsPaused===true&&!writing.current
     if(!current())throw Error(pauseMessage)
     const res=await fetch('/api/supervised-status',{method:'POST',cache:'no-store',redirect:'error',credentials:'omit',
       headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token},
-      body:JSON.stringify({id,version,revision:snapshot.revision,...(inspect?{action:'inspect'}:{})}),signal:AbortSignal.timeout(inspect?58000:20000)})
+      body:JSON.stringify({id,version,attemptId,revision:snapshot.revision,...(inspect?{action:'inspect'}:{})}),
+      signal:AbortSignal.any([signal,AbortSignal.timeout(inspect?58000:20000)])})
     if(!res.ok||!current())throw Error(pauseMessage)
     const result=await res.json()
     if(!current())throw Error(pauseMessage)
-    return result
+    return {...result,current:()=>current()===true&&
+      (!auth.expires_at||auth.expires_at*1000>Date.now())}
   }
   async function oneReview(input:any,phase:'check'|'send'){
     if(!snapshot||snapshot.preview||snapshot.revision!==70||role!=='applicant'||
