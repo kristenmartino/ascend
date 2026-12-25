@@ -1,3 +1,4 @@
+import {viewStep} from './completion-frame.mjs'
 // Only for the reviewed Greenhouse forms. Use the employer's own form and
 // retain its normal validation. Never synthesize a submission or retry a write.
 import {pairFor} from './greenhouse-pair.mjs'
@@ -473,7 +474,7 @@ export async function verifyBlank(page,g,meta,inspectForm){
   }
 }
 
-export async function driveTwoStep(page,g,meta,docs,guard,inspectForm){
+export async function driveTwoStep(page,g,meta,docs,guard,inspectForm,progress){
   const {screen,...view}=meta,paired=!!g.pair
   view.screened=true
   const stop=await verifyBlank(page,g,meta,inspectForm)
@@ -503,6 +504,7 @@ export async function driveTwoStep(page,g,meta,docs,guard,inspectForm){
     await guard()
     if(g.bad||page.url()!==g.url||!currentProof(screen)||!await page.evaluate(twoStepShape,g.pair)||
       g.bad||page.url()!==g.url)return verificationStop('pre_dispatch_change')
+    if(progress&&!await viewStep(page,g.url,progress,'form'))return held
     if(!guard.beforeUpload){
       if(await guard.final()===false)return held
       dispatched=true
@@ -517,6 +519,7 @@ export async function driveTwoStep(page,g,meta,docs,guard,inspectForm){
       const unchanged=async()=>await checkDropdowns(page,answers)&&await cityMatches()&&
         (await page.evaluate(questionControls,meta.provider,'verify',answers))?.ok&&g.allowed()
       if(!answers||!g.cityChecked||!g.allowed()||(!paired||g.pair.city)&&!await until(g,()=>g.city,1100)||!await unchanged())return held
+      if(progress&&(!await viewStep(page,g.url,progress,'answers')||!await unchanged()))return held
       g.expected={contact,city:g.city,destination:g.url,screen,questions:report.questions}
       if(guard.beforeUpload){
         if(!await page.evaluate(twoStepShape,null))return held
@@ -539,8 +542,10 @@ export async function driveTwoStep(page,g,meta,docs,guard,inspectForm){
       }
       await wait(350)
       if(!await unchanged())return held
+      if(progress&&(!await viewStep(page,g.url,progress,'attached')||!await unchanged()))return held
       const ready=await page.evaluate(inspectForm,{...view,uploadedName:resume.name,uploadedLetter:letter?.name})
       if(ready.reason||ready.letter!==paired||!await page.evaluate(readyToClick,range)||!g.allowed())return held
+      if(progress&&!progress('checking'))return held
       g.clicked=true
       await page.click('#application-form button[type=submit]')
       if(!await until(g,()=>g.accepted!==undefined,5500)||!g.accepted||

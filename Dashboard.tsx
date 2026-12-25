@@ -1,3 +1,5 @@
+import {media,readCompletion} from './completion-view.mjs'
+import type {Step} from './CompletionView'
 import {boundaryReview,reviewedPacket} from './boundary-review.mjs'
 import {canRecover,resolution} from './recovery-policy.mjs'
 import {accountHistory} from './history/session.mjs'
@@ -217,7 +219,7 @@ export default function Home() {
     return response.json()
   }
 
-  async function sendOne(input:any,revision:number,phase?:'check'|'send') {
+  async function sendOne(input:any,revision:number,phase?:'check'|'send',progress?:(step:Step)=>void) {
     const auth=await activeSession()
     if(!snapshot||snapshot.preview||session.current!==auth)throw Error('Sign in to apply.')
     let response
@@ -226,10 +228,16 @@ export default function Home() {
       if(new TextEncoder().encode(body).length>4096)throw Error('Request too large.')
       response=await fetch('/api/apply',{
         method:'POST',credentials:'omit',cache:'no-store',redirect:'error',
-        headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token,...(phase?{'X-Ascend-One':phase}:{})},
+        headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token,...(phase?{'X-Ascend-One':phase}:{}),...(phase==='send'&&progress?{Accept:media}:{})},
         body
       })
     }catch{throw Error('Connection interrupted. Check the application record. Do not resend.')}
+    if(phase==='send'&&progress&&response.headers.get('content-type')?.split(';')[0]===media){
+      const result=await readCompletion(response,progress)
+      if(result.status===423)throw Error(pauseMessage)
+      if(![200,202,422].includes(result.status))throw Error('Check the original application. Do not resend.')
+      return result
+    }
     if(response.status===401)throw Error('Session expired. Sign in and check the latest application status.')
     if(response.status===423)throw Error(pauseMessage+' Refresh the workspace to see its latest status.')
     if(response.status===202)return {status:202,reason:'pending'}
@@ -256,7 +264,7 @@ export default function Home() {
     return {...result,current:()=>current()===true&&
       (!auth.expires_at||auth.expires_at*1000>Date.now())}
   }
-  async function oneReview(input:any,phase:'check'|'send'){
+  async function oneReview(input:any,phase:'check'|'send',progress?:(step:Step)=>void){
     if(!snapshot||snapshot.preview||snapshot.revision!==70||role!=='applicant'||
       snapshot.data.automatedSubmissionsPaused!==true||writing.current)throw Error(pauseMessage)
     const current=session.current,start=generation.current
@@ -270,7 +278,9 @@ export default function Home() {
     requireReview(snapshot.data,input,snapshot.revision)
     reviewedPacket(snapshot.data,job,snapshot.actor)
     requireClear(view,packet,{destination:request.destination})
-    const result=await sendOne(request,snapshot.revision,phase)
+    const result=await sendOne(request,snapshot.revision,phase,step=>{
+      if(current===session.current&&start===generation.current)progress?.(step)
+    })
     if(phase==='send'&&!(result.status===422&&result.preclaim===true)&&current===session.current)await run(()=>checked(current))
     return result
   }

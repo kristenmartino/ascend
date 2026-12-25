@@ -1,3 +1,4 @@
+import CompletionView,{type Step} from './CompletionView'
 import {useEffect,useRef,useState} from 'react'
 import {matchingReview,matchingBoard} from './release-window.mjs'
 import {currentProof} from './screening.mjs'
@@ -8,12 +9,13 @@ export default function ReleaseWindow({row,action,busy,done}:any){
   const [allowed,permit]=useState<any>(null)
   const [selected,select]=useState(false)
   const [message,note]=useState('')
+  const [step,display]=useState<Step|null>(null)
   const [waiting,wait]=useState(false)
   const active=useRef(false),spent=useRef(false)
   const input=row.input
   useEffect(()=>{
     let alive=true
-    permit(null);select(false);show(false);note('')
+    permit(null);select(false);show(false);note('');display(null)
     if(matchingReview(input)&&currentProof(input.screen))
       void matchingBoard(input.destination).then(ok=>{if(alive)show(ok)}).catch(()=>{})
     return ()=>{alive=false}
@@ -25,7 +27,9 @@ export default function ReleaseWindow({row,action,busy,done}:any){
     active.current=true;wait(true);note('')
     if(send)spent.current=true
     try{
-      const result=await action(input,send?'send':'check')
+      const result=await action(input,send?'send':'check',(frame:Step)=>{
+        if(send&&active.current)display(old=>({...frame,image:frame.image||old?.image}))
+      })
       if(!send){
         if(result?.ready===true)permit(row)
         else note('Permission is closed. Nothing was sent.')
@@ -38,7 +42,7 @@ export default function ReleaseWindow({row,action,busy,done}:any){
       }
     }catch{
       note(send?'Outcome unverified. Do not resend. Check the original application record.':'Permission unavailable. Nothing was sent.')
-    }finally{active.current=false;wait(false)}
+    }finally{active.current=false;wait(false);display(null)}
   }
   return <div className={s.posting}>
     <b>One application only · {row.job.company} · Version 2</b>
@@ -46,6 +50,7 @@ export default function ReleaseWindow({row,action,busy,done}:any){
       <><p>Only this reviewed application can be sent. All other submissions remain paused. Once the upload is authorized, this permission cannot be reused.</p>
         <label><input type="checkbox" checked={selected} disabled={waiting||busy||spent.current} onChange={e=>select(e.target.checked)}/>I reviewed this exact version and authorize one submission.</label>
         <button className={s.primary} disabled={!selected||waiting||busy||spent.current} onClick={()=>invoke(true)}>Submit this application once</button></>}
+    {waiting&&step&&<CompletionView step={step}/>}
     {message&&<p role="status">{message}</p>}
   </div>
 }

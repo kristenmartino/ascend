@@ -81,3 +81,94 @@ test('Expiry and clock reversal close the preview. A closed review ignores a lat
   f.win.dispatchEvent(new Event('focus'))
   assert.equal(reads,0)
 })
+
+test('Visible return can precede focus or arrive without a departure event',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  for(const hidden of [true,false]){
+    const f=fixture(),view=await f.prepare()
+    let reads=0
+    assert.equal(view.open(click,()=>reads++,f.win),true)
+    f.win.document.hasFocus=()=>false
+    if(hidden){
+      f.win.document.hidden=true
+      f.win.document.dispatchEvent(new Event('visibilitychange'))
+      t.mock.timers.tick(4000)
+      assert.equal(reads,0)
+    }
+    f.win.document.hidden=false
+    f.win.document.dispatchEvent(new Event('visibilitychange'))
+    assert.equal(reads,1)
+    f.win.dispatchEvent(new Event('focus'))
+    t.mock.timers.tick(8000)
+    assert.equal(reads,1)
+  }
+})
+test('Missing browser events trigger one bounded visible read and never another open',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  for(const leave of [false,true]){
+    const f=fixture(),view=await f.prepare()
+    let reads=0
+    view.open(click,()=>reads++,f.win)
+    if(leave)f.win.dispatchEvent(new Event('blur'))
+    t.mock.timers.tick(3999)
+    assert.equal(reads,0)
+    t.mock.timers.tick(1)
+    assert.equal(reads,1)
+    f.win.dispatchEvent(new Event('focus'))
+    f.win.document.dispatchEvent(new Event('visibilitychange'))
+    t.mock.timers.tick(60000)
+    assert.equal(reads,1)
+    assert.equal(view.open(click,()=>reads++,f.win),false)
+    assert.equal(f.calls.length,1)
+  }
+})
+test('Hidden fallback is finite. A late visible return still checks the original record',async t=>{
+  t.mock.timers.enable({apis:['setTimeout','Date'],now:Date.UTC(2026,1,1)})
+  const f=fixture(),view=await f.prepare()
+  let reads=0
+  view.open(click,()=>reads++,f.win)
+  f.win.document.hidden=true
+  for(let i=0;i<3;i++)t.mock.timers.tick(4000)
+  f.win.document.hidden=false
+  t.mock.timers.tick(125000)
+  assert.equal(reads,0)
+  assert.equal(view.fresh(),false)
+  f.win.document.dispatchEvent(new Event('visibilitychange'))
+  assert.equal(reads,1)
+  assert.equal(view.open(click,()=>reads++,f.win),false)
+})
+test('Manual check, abort, blocked open, page exit or replacement cancel the fallback',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  for(const end of ['manual','abort','throw','exit','replacement']){
+    const f=fixture(),view=await f.prepare()
+    let reads=0
+    if(end==='throw')f.win.open=()=>{throw Error('unavailable')}
+    assert.equal(view.open(click,()=>reads++,f.win),end!=='throw')
+    if(end==='manual')view.cancelReturn()
+    if(end==='abort')f.controller.abort()
+    if(end==='exit')f.win.dispatchEvent(new Event('pagehide'))
+    if(end==='replacement')view.close()
+    t.mock.timers.tick(4000)
+    f.win.document.dispatchEvent(new Event('visibilitychange'))
+    assert.equal(reads,0)
+  }
+})
+test('A first paint after a long hidden interval handles lost return events once',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  for(const cancel of [true,false]){
+    const f=fixture(),view=await f.prepare()
+    let reads=0,paint,cleared=false
+    f.win.requestAnimationFrame=fn=>{paint=fn;return 0}
+    f.win.cancelAnimationFrame=id=>{assert.equal(id,0);cleared=true}
+    view.open(click,()=>reads++,f.win)
+    f.win.document.hidden=true
+    for(let i=0;i<4;i++)t.mock.timers.tick(4000)
+    assert.equal(reads,0)
+    if(cancel)f.controller.abort()
+    f.win.document.hidden=false
+    paint()
+    f.win.dispatchEvent(new Event('focus'))
+    assert.equal(reads,cancel?0:1)
+    assert.equal(cleared,true)
+  }
+})
