@@ -14,7 +14,8 @@ const origin='https://ascend-test.invalid',actor='mock',email='fixture@example.o
 const applicant=process.env.ASCEND_AUTO_FIXTURE==='1'
 const match=createHash('sha256').update(JSON.stringify(['recipient.v1',pin,email])).digest('hex')
 const original=(await readFile('signed-materials.mjs','utf8')).match(/const recipient='([0-9a-f]{64})'/)[1]
-const audit=process.env.ASCEND_AUDIT_FIXTURE==='1'
+const oversized=process.env.ASCEND_OVERSIZE_FIXTURE==='1'
+const audit=oversized||process.env.ASCEND_AUDIT_FIXTURE==='1'
 const hybrid=process.env.ASCEND_HYBRID_FIXTURE==='1'
 const example='Built Orbit, an independent AI assistant for sales reporting.'
 const profile=structuredClone(sampleProfile)
@@ -91,6 +92,13 @@ try{
      // A metered failure must stop the workflow without another paid call.
      return req.respond({status:422,contentType:'application/json',body:JSON.stringify({
       id:b.ticket.id,charge:1,settled:true,discard:'output-limit',spending})})
+    }
+    if(audit&&b.packet.persona==='critic'){
+      return json({id:b.ticket.id,charge:1,spending,value:oversized?'検'.repeat(18000):'Check support. '.repeat(1600)})
+    }
+    if(audit&&b.packet.persona==='revision'){
+      assert.equal(b.packet.input.feedback,'Check support. '.repeat(1600))
+      assert.ok(b.ticket.reserve>(32000+1024)*20+4096*100)
     }
     const draft={resume:'[CONTACT]\n• '+sampleProfile.items[0].text,coverLetter:'Dear team,\nI built internal reports.\n[NAME]',answers:[],
       notes:{letterIds:['report'],answerIds:[],gaps:[]}}
@@ -186,14 +194,21 @@ try{
  assert.equal(quotes.length,0)
  const modal='dialog[aria-labelledby="draft-consent"][open]'
  await click('Review with automatic')
- if(audit){
+ if(oversized){
+  await p.waitForFunction(()=>document.querySelector('dialog[open]')?.innerText.includes('Nothing was sent for this step.'))
+  assert.match(await p.$eval('dialog[open]',e=>e.innerText),/Revising the package stopped.*allows 56000/)
+  assert.deepEqual(sends.map(x=>x[1]),['writer','critic'])
+  assert.equal(quotes.length,2)
+  assert.equal(await p.$(modal),null)
+  console.log('Oversize is identified at revision before a quote. No retry or audit call.')
+ }else if(audit){
   assert.ok(applicant)
   await p.waitForFunction(()=>document.querySelector('dialog[open]')?.textContent.includes('Final factual review · Astra Medium'))
   assert.equal(await p.$(modal),null)
   assert.deepEqual(sends.map(x=>x.slice(1)),['writer','critic','revision','audit'].map(stage=>[stage,undefined]))
   assert.equal(quotes.length,4)
   assert.deepEqual(errors,[])
-  console.log('Four automatic stages including the hosted audit. No browser model, Send once or application writes.')
+  console.log('Four automatic stages including a revision above 32,000 bytes and the hosted audit. No browser model, Send once or application writes.')
  }else if(applicant){
   await p.waitForFunction(()=>document.querySelector('[aria-label="Drafting provider"]')?.innerText.includes('output limit'))
   assert.equal(await p.$(modal),null)

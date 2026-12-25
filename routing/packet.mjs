@@ -1,7 +1,7 @@
 import {careerRules} from '../career-brief.mjs'
 import {styleOptions} from '../quality/library.mjs'
 import {plan,reviewTask,chatTask} from './models.mjs'
-import {requestFor} from './gateway.mjs'
+import {checkWireSize,requestFor} from './gateway.mjs'
 import {intent,instructions as chatInstructions} from '../application-chat.mjs'
 import {reviewMode,contact,instructions as editInstructions} from '../review-ai.mjs'
 import {style,guidance,sections} from '../resume-sections.mjs'
@@ -175,7 +175,7 @@ export function prepare(packet){
   }
   let wire=JSON.stringify(body)
   const bytes=new TextEncoder().encode(wire).length
-  check(bytes<=32000)
+  checkWireSize(route,bytes)
   const [a,b]=rates[route.model]
   const maxInput=bytes+1024
   if(extended(route.model,route)){
@@ -187,7 +187,9 @@ export function prepare(packet){
     wire=JSON.stringify(body)
     check(new TextEncoder().encode(wire).length===bytes)
   }
-  const spec={route,wire,maxTokens,maxInput,reserve:maxInput*a+maxTokens*b}
+  const reserve=maxInput*a+maxTokens*b
+  check(reserve<=5_000_000)
+  const spec={route,wire,maxTokens,maxInput,reserve}
   // Derived from the same validated input that is serialized into the quote.
   if(task==='package'&&persona==='writer')spec.expectedAnswers=x.strategy.questions.length
   return spec

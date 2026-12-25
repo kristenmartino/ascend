@@ -22,9 +22,15 @@ function connector(send:Function,root:AbortSignal){
         used=true
         const signal=AbortSignal.any([root,session.signal,options.signal,opts.signal].filter(Boolean))
         signal.throwIfAborted()
-        const packet=project(route,input)
-        const spec=prepare(packet)
-        if(spec.route.model!==route.model||spec.route.effort!==route.effort)throw Error('Selection changed.')
+        let packet,spec
+        try{
+          packet=project(route,input)
+          spec=prepare(packet)
+          if(spec.route.model!==route.model||spec.route.effort!==route.effort)throw Error('Selection changed.')
+        }catch(error:any){
+          if(error?.code==='HOSTED_SIZE')throw error
+          throw Object.assign(Error('Hosted preflight failed.'),{code:'HOSTED_INPUT'})
+        }
         const result=await send(spec,packet,signal)
         signal.throwIfAborted()
         return result
