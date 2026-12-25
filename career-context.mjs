@@ -39,8 +39,26 @@ export function reference(p,resume,label,family,approximate=false){
       const terms=words(i.text)
       const hit=resume.split(/\r?\n/).find(s=>terms.size>=5&&overlap(terms,words(s)).length>=Math.max(5,terms.size*.62))
       if(hit)position=body.indexOf(norm(hit))
+      const linked=p.library?.projects.find(x=>x.status==='Confirmed'&&x.ids.includes(i.id)&&(' '+body+' ').includes(' '+norm(x.name)+' '))
+      if(linked)position=body.indexOf(norm(linked.name))
     }
     if(position>=0)ordered.push({id:i.id,position})
+  }
+  if(approximate){
+    // A résumé may predate the approved wording. Match the most distinctive
+    // terms of each passage to one example, without retaining the passage.
+    for(const line of resume.split(/\r?\n/)){
+      const tokens=words(line)
+      if(tokens.size<6)continue
+      const hits=p.items.map(x=>{
+        const terms=words(x.text)
+        const n=overlap(terms,tokens).filter(k=>!/^(and|for|with|the|from|that|into|this|across|using|used|work|business|team)$/.test(k)).length
+        return {id:x.id,n,fit:n/Math.sqrt(tokens.size*terms.size)}
+      }).sort((a,b)=>b.fit-a.fit)
+      const best=hits[0]
+      if(best?.n>=3&&best.fit>=.19&&best.fit>(hits[1]?.fit||0)*1.2&&!ordered.some(x=>x.id===best.id))
+        ordered.push({id:best.id,position:body.indexOf(norm(line))})
+    }
   }
   const skills=p.skills.filter(s=>(' '+body+' ').includes(' '+norm(s.label)+' ')).sort((a,b)=>body.indexOf(norm(a.label))-body.indexOf(norm(b.label))).map(s=>s.id)
   return ordered.length||skills.length?{label,family,ids:ordered.sort((a,b)=>a.position-b.position).map(x=>x.id),skills}:null
@@ -52,7 +70,7 @@ export function withHistory(p,jobs){
     for(const v of (j.versions||[]).slice().reverse()){
       if(!v.approvedAt||!v.approvedBy||!v.resume||name(v.resume)!==name(p.contact))continue
       const ref=reference(p,v.resume,j.title,v.tailoring?.familyId||'')
-      if(ref)references.push({...ref,job:j.id,number:v.number})
+      if(ref){references.push({...ref,job:j.id,number:v.number});break}
     }
   }
   return {...p,references}
@@ -80,7 +98,7 @@ export function inventory(p,job,request=''){
     const terms=words([label,text,extra].join(' '))
     const matches=overlap(terms,jd).filter(w=>!['with','and','the','for','from','that','have','will','our','you','your','work','are','this','use'].includes(w))
     const isAI=ai.test([label,text,extra].join(' '))
-    const named=norm(request).includes(norm(label))
+    const named=norm(label).length>=3&&(' '+norm(request)+' ').includes(' '+norm(label)+' ')
     const score=(named?100:0)+(isAI&&ai.test(request)?20:0)+overlap(terms,ask).length*4+
       overlap(terms,title).length*3+matches.length+(isAI&&ai.test(job.title)?6:0)
     rows.push({id,label,text,kind,limits,score,matches,isAI,named,included:seen.includes(norm(text))||

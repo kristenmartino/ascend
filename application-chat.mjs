@@ -139,10 +139,10 @@ export function asksPay(request,turns=[]){
   return !!turns.at(-1)?.payLookup&&/^(?:what is the range|are you sure|why did you lie|how much|check again|yes it does|look again)$/i.test(current)
 }
 export function intent(request){
-  if(wantsProjects(request))return 'projects'
   const action=request.replace(/\b(?:do not|don['’]t|never)\s+(?:mention|include|add|claim|invent|use|reference|imply|introduce)\b(?!\s+(?:any\s+)?(?:edits?|changes?|revisions?))/gi,'')
   const caution=/\b(?:tips? (?:on|to|for)|advice (?:on|to|for)|suggestions? (?:on|to|for)|how (?:can|could|do|should|would|might) (?:I|we)|how to|should (?:I|we|you)|would (?:I|we|it)|do (?:I|we) need to|what (?:would|should|could) you|do you (?:think|recommend)|do not|don['’]t|not yet|never|just discuss|only discuss|feedback only|advice only|hold off|no (?:suggested |actual )?(?:edits?|changes?|rewrites?|revisions?))\b/i.test(action)
   const veto=caution||/\b(?:discuss first|discussion only|no (?:edits?|revisions?|changes?)|(?:do not|don['’]t|without|before) (?:make |making |suggesting |proposing )?(?:any )?(?:edit|revis|rewrit|chang|draft)\w*)\b/i.test(request)
+  if(!veto&&wantsProjects(request))return 'projects'
   if(!veto&&/\b(?:revise|rewrite|redraft|reword|improve (?:my|this|the|both)|suggest (?:edits|changes|revisions)|propose (?:specific )?(?:improvements|edits|changes)|edit (?:this|my|the|both)|(?:apply|make) (?:these|those|the|both|all) (?:changes|edits|revisions)|use the (?:first|second|third) suggestion)\b/i.test(request))return 'edit'
   if(/\bprojects?\b/i.test(request)&&/\b(?:compar\w*|rank\w*|evaluat\w*|selection|strongest|best|keep|replace|remove)\b/i.test(request))return 'rank'
   return 'discuss'

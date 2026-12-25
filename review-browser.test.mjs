@@ -36,6 +36,7 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
       }
       const json=body=>req.respond({status:200,contentType:'application/json',body:JSON.stringify(body)})
       if(path==='/auth/v1/token')return json({access_token:'mock',expires_at:2100000000,user:{email:actor,id:'mock'}})
+      if(path==='/rest/v1/rpc/shared_review_role')return json('helper')
       if(path==='/rest/v1/members')return json([{id:'mock'}])
       if(path==='/rest/v1/career_records'&&u.searchParams.has('record_key'))
         return req.respond({status:200,headers:{'Content-Range':'*/0'},contentType:'application/json',body:'[]'})
@@ -89,6 +90,8 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
       await p.type('input[name=password]','example')
       await click('Sign in')
       await click('Daily applications')
+      const batch=await p.waitForSelector('details:has(> summary + * article)')
+      if(!await batch.evaluate(e=>e.open))await click('Batch tools')
       await click('Check questions')
       await click('Review questions')
     }
@@ -103,7 +106,8 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
     await click('View settings')
     const pause=await p.waitForSelector('dialog[open] input[role=switch]')
     assert.deepEqual(await pause.evaluate(e=>[e.checked,e.disabled]),[true,submissionHold])
-    await p.click('dialog button[aria-label="Close dialog"]')
+    await p.$eval('dialog[open] button[aria-label="Close dialog"]',e=>e.click())
+    await p.waitForSelector('dialog[open]',{hidden:true})
     assert.equal(await p.$eval('article input[type=checkbox]',el=>el.disabled),true)
     assert.equal(await p.evaluate(()=>document.body.innerText.includes('Select all ready')),false)
     const dialogClick=async name=>{
@@ -112,8 +116,6 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
       await button.evaluate(b=>b.click())
     }
     await click('Chat about this application')
-    await p.waitForSelector('article textarea[aria-label="Application message"]',{visible:true})
-    await p.$eval('article textarea[aria-label="Application message"]',e=>e.focus())
     await p.type('article textarea[aria-label="Application message"]',routed?'Revise both documents':'Revise my résumé')
     await click('Ask about application')
     await p.waitForFunction(()=>document.querySelector('article')?.innerText.includes('Suggested changes (1)'))
@@ -146,7 +148,8 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
     await dialogClick('Materials')
     await dialogClick('Chat about this application')
     await p.waitForFunction(()=>document.querySelector('dialog')?.innerText.includes('Insert selected edits (1)'))
-    await p.click('dialog button[aria-label="Close dialog"]')
+    await p.$eval('dialog[open] button[aria-label="Close dialog"]',e=>e.click())
+    await p.waitForSelector('dialog[open]',{hidden:true})
     await p.waitForFunction(()=>document.querySelector('article')?.innerText.includes('Review selected edits in Materials (1)'))
     await click('Clear chat')
     const before=await value(answer)

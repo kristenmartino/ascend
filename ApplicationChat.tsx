@@ -1,3 +1,6 @@
+import CareerEvidence from './CareerEvidence'
+import {careerBrief} from './career-brief.mjs'
+import {useHosted} from './routing/ModelContext'
 import {inventory,insertProjects} from './career-context.mjs'
 import {useModels} from './routing/ModelContext'
 import {chatTask,selectModel} from './routing/models.mjs'
@@ -32,6 +35,9 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
   const last=turns.at(-1)
   const selected=last?.changes.filter(x=>x.decision==='accepted')||[]
   const connected=matchingProfile(job,profile)
+  const {automatic}=useHosted()
+  const career=useMemo(()=>open&&connected&&!['projects','rank'].includes(intent(input))&&!asksPay(input,turns)?
+    careerBrief(profile,job,input):null,[open,connected,profile,job,input,turns])
   const contextRows:Array<{id:string,field:string,editable:boolean,section?:string}>=open?documents(job):[]
   const areas=Array.from(new Set<string>(contextRows.filter(r=>r.section&&sections[r.section]).map(r=>sections[r.section].label)))
   const warnings=last?.changes.map(x=>claimIssue(contextRows.find(r=>r.id===x.id),x.after,job,profile))||[]
@@ -115,7 +121,8 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
         <p>Ask about the entire application here. Proposed edits are shown one passage at a time so you can choose which to keep. Contact details are excluded.</p>
       </details>
       <small>{live||questions.length?questions.length+' screening questions'+(!live?' from last review':''):'Questions not loaded · Check questions in Review'} · {connected?profile.items.length+' profile examples':'Saved materials only'}</small>
-      {connected&&<small>Career library · {profile.library?.projects.length||0} catalog records · {profile.library?.stars.length||0} starred references. Relevant approved examples can appear in hosted previews. Project additions run locally.</small>}
+      {connected&&<small>Career library · {profile.library?.projects.length||0} catalog records · {profile.library?.stars.length||0} starred references. {automatic?'Asking hosted AI sends matched career evidence automatically.':'Review matched evidence below.'} Project additions run locally.</small>}
+      <CareerEvidence career={career} hosted={nextRoute.provider!=='browser'}/>
       {!connected&&<label>{profile?'Profile name differs from résumé. Choose a matching profile.':'Connect Ascend-Profile.json to compare other projects'}
         <input type="file" accept=".json" disabled={working||disabled} onChange={async e=>{
           const file=e.target.files?.[0];e.target.value=''

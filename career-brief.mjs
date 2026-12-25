@@ -8,7 +8,8 @@ export const careerRules=' Career references are optional supporting evidence, n
 export function careerBrief(p,job,request){
   if(!p?.roles?.length||!p.skills?.length||!p.items?.length||!job.title||!job.company)return
   const role={...job,description:job.description||''}
-  if(role.description.trim().length<40)role.description=role.title.padEnd(40,'.')
+  // With an incomplete posting, match the title and request only.
+  if(role.description.trim().length<40)role.description=[role.description,role.title,request].join(' ').trim().padEnd(40,'.')
   const plan=previewPlan(p,role,job.tailoring?.familyId||'',request)
   const refs=plan.references
   const all=inventory(p,job,request)
@@ -28,7 +29,7 @@ export function careerBrief(p,job,request){
     else add(x.id,'employment',p.jobs.find(j=>j.id===x.job)?.name,x.text,x.limits)
   }
   projects.filter(x=>x.named).forEach(project)
-  if(/\bprojects?|portfolio|coursework\b/i.test(request))projects.filter(x=>x.score>0).slice(0,6).forEach(project)
+  if(/\b(?:projects?|portfolio|coursework)\b/i.test(request))projects.filter(x=>x.score>0).slice(0,6).forEach(project)
   picked.slice(0,4).forEach(item)
   projects.filter(x=>x.score>0).slice(0,3).forEach(project)
   plan.selected.forEach(item)
