@@ -1,5 +1,6 @@
 // A reference is an ordered list of pointers, never a second source of facts.
-// Only this tab sees its label, source documents, and cross-application history.
+// Keep private reference metadata out of shared drafts and model requests.
+import {classify} from './foundation-roles.mjs'
 import {styleInstructions} from './quality/library.mjs'
 import {resumeLines} from './resume-sections.mjs'
 const norm=s=>String(s??'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()
@@ -19,7 +20,10 @@ export function validateLibrary(p){
     l.projects.some(x=>p.items.some(i=>i.id===x?.id)||p.learning?.projects.some(i=>i.id===x?.id))||
     !l.projects.every(x=>x&&[x.id,x.name,x.summary,x.status].every(line)&&list(x.tags,100)&&list(x.ids,80))||
     !Array.isArray(l.stars)||l.stars.length>100||!l.stars.every(x=>x&&line(x.label)&&line(x.family)&&
-      p.roles.some(r=>r.id===x.family)&&list(x.ids,400)&&x.ids.every(id=>p.items.some(i=>i.id===id))&&list(x.skills,300)))
+      p.roles.some(r=>r.id===x.family)&&list(x.ids,400)&&x.ids.every(id=>p.items.some(i=>i.id===id))&&list(x.skills,300)&&
+      (x.key===undefined||(/^[a-f0-9]{64}$/.test(x.key)&&Number.isSafeInteger(x.revision)&&x.revision>0&&
+        typeof x.skillsLast==='boolean'&&list(x.exact,400)&&x.exact.every(id=>x.ids.includes(id))&&
+        list(x.related,60)&&x.related.every(id=>p.roles.some(r=>r.id===id))))))
     throw Error('Check the career library owner, projects and starred references.')
   if(!Array.isArray(l.styles))throw Error('Choose a valid writing preference list.')
   styleInstructions(l.styles)
@@ -79,19 +83,56 @@ export function withHistory(p,jobs){
   }
   return {...p,references}
 }
-export function matchReferences(p,job,family){
+export function matchReferences(p,job,family,choice=p.foundationChoice||{}){
+  if(choice.mode==='none')return {prior:[],support:[],mode:'none',boost:()=>0}
   const q=words(job.title+' '+job.description)
   const score=x=>overlap(words(x.label),q).length+x.ids.reduce((n,id)=>n+
     (family.lead.includes(id)?3:0)+overlap(words(p.items.find(i=>i.id===id)?.text),q).length/5,0)
   const best=arr=>arr.map(ref=>({ref,n:score(ref)})).sort((a,b)=>b.n-a.n).map(x=>x.ref)
-  const star=best((p.library?.stars||[]).filter(r=>r.family===family.id))[0]
+  const stars=p.library?.stars||[]
+  const title=classify(p,job.title)
+  const posting=' '+norm(job.description)+' '
+  const relevant=title||family.keywords.filter(k=>norm(k).length>=4&&posting.includes(' '+norm(k)+' ')).length>=2
+  const eligible=stars.filter(x=>!x.key||relevant).filter(x=>x.family===family.id||x.related?.includes(family.id))
+  const titleTerms=words(job.title)
+  const rank=x=>{
+    // Average the evidence contribution so longer résumés do not win by default.
+    const specific=overlap(words(x.label),titleTerms).length
+    const topic=/\bai\b|machine learning|llm/i.test(job.description)&&/\bai\b/i.test(x.label)||
+      /data platform|data product|data engineering/i.test(job.description)&&/data product/i.test(x.label)
+    return (title?.label===x.label?8:0)+specific*2+(topic?4:0)+score(x)/Math.max(1,x.ids.length)
+  }
+  const ranked=eligible.map(x=>({x,n:rank(x)})).sort((a,b)=>b.n-a.n||(b.x.revision||0)-(a.x.revision||0))
+  const star=Number.isInteger(choice.index)?stars[choice.index]:ranked[0]?.x
+  // Require a distinct area of emphasis and a new example. A single generic
+  // term such as "data" or "manager" is insufficient for a second résumé.
+  const emphasis=[
+    [/\bai\b/i,/\b(ai|llms?|machine learning|artificial intelligence|generative ai)\b/i],
+    [/data product/i,/\bdata (products?|platforms?|engineering|pipelines?)\b/i],
+    [/\bbi analyst/i,/\b(business intelligence|power bi|tableau)\b/i],
+    [/business analyst/i,/\b(business analysis|business analyst|requirements gathering|uat)\b/i],
+    [/delivery lead/i,/\b(project management|delivery lead|project plans?|cutover)\b/i],
+    [/solutions? architect/i,/\bsolutions? (architect|architecture|engineering)\b/i]
+  ]
+  const support=[]
+  if(star)for(const [label,pattern] of emphasis){
+    if(label.test(star.label)||!pattern.test(job.title+' '+job.description))continue
+    const extra=stars.filter(x=>label.test(x.label)&&!support.includes(x)&&
+      x.ids.some(id=>!star.ids.includes(id))).sort((a,b)=>rank(b)-rank(a))[0]
+    if(extra)support.push(extra)
+    if(support.length===2)break
+  }
+  const close=star?.key&&title?.label===star.label&&star.ids.length>=2&&job.descriptionKind!=='summary'&&
+    star.skills.some(id=>p.skills.some(s=>s.id===id&&posting.includes(' '+norm(s.label)+' ')))
+  const mode=!star?'none':choice.mode==='start'||choice.mode==='reference'?choice.mode:close?'start':'reference'
   const prior=best((p.references||[]).filter(r=>r.job!==job.id&&(r.family?r.family===family.id:
     overlap(words(r.label),words(job.title)).some(w=>!['senior','manager','lead','analyst'].includes(w))))).slice(0,3)
   function boost(id,key='ids'){
-    const i=star?.[key].indexOf(id)??-1
-    return (i<0?0:3+3/(1+i))+prior.filter(r=>r[key].includes(id)).length*.7
+    const i=star?.[key]?.indexOf(id)??-1
+    return (i<0?0:(mode==='start'?6:3)+3/(1+i))+
+      support.filter(x=>x[key].includes(id)).length*.8+prior.filter(r=>r[key].includes(id)).length*.7
   }
-  return {star,prior,boost}
+  return {star,prior,support,mode,boost}
 }
 const ai=/\b(ai|llms?|agents?|agentic|rag|gpt|genai|generative|machine learning|artificial intelligence|claude|openai|langchain|retrieval|embeddings?|chatbot|transformers?)\b/i
 const group=id=>id.replace(/^(IND-SIFT|TW-REPORT).*/,'$1')

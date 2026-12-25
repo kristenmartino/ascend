@@ -1,4 +1,5 @@
 import {createContext,useContext,useEffect,useRef,useState} from 'react'
+import {FoundationImport} from './FoundationControls'
 import {readProfileFile} from './career-profile.mjs'
 import s from './Workspace.module.css'
 
@@ -23,13 +24,13 @@ export function useCareerProfile(access){
   }
   // Workspace remounts on account changes and explicit workspace refresh.
   useEffect(()=>{void refresh();return ()=>{request.current++}},[])
-  async function save(profile){
+  async function save(profile,keepOpen=false){
     if(!saved||loading||saving)return
     const id=++request.current
     write(true);warn('')
     try{
       const next=await access({profile,revision:saved.revision})
-      if(id===request.current){show(next);manage(false)}
+      if(id===request.current){show(next);if(!keepOpen)manage(false);return true}
     }catch{
       if(id===request.current)warn('Could not confirm this change. Reload your saved profile before trying again.')
     }finally{if(id===request.current)write(false)}
@@ -67,6 +68,11 @@ export function ProfileDialog({Dialog,preview,actor}){
     <p>{preview?'This fictional profile stays in this browser.':'Only '+actor+' can access this profile in Ascend. It loads automatically when you sign in on any device.'}</p>
     <p>Ascend uses it for drafting and review. Your workspace can see saved drafts and scoring criteria. Hosted drafting may use selected examples.</p>
     {profile&&<p><b>{profile.name}</b> · {profile.items.length} examples · Version {profile.version}</p>}
+    {profile&&ready&&!error&&candidate===undefined&&<details className={s.trace}>
+      <summary>Foundational résumés ({profile.library?.stars?.length||0})</summary>
+      <FoundationImport profile={profile} disabled={busy} onSave={p=>save(p,true)}/>
+      {profile.library?.stars?.map((x,i)=><p key={i}>{x.label} · v{x.revision||1} · {x.ids.length} example matches</p>)}
+    </details>}
     {loading?<p role="status">Loading career profile…</p>:error?
       <button className={s.btn} onClick={()=>{select(undefined);refresh()}}>Reload saved profile</button>:
       ready&&<>

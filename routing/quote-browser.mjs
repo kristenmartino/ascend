@@ -129,6 +129,11 @@ try{
   await p.waitForFunction(()=>document.querySelector('dialog').innerText.includes('1 starred'))
   assert.equal(JSON.parse(savedProfile.payload).library.stars.length,1)
   assert.equal(JSON.parse(savedProfile.payload).references,undefined)
+  if(process.env.ASCEND_FOUNDATIONS_FIXTURE==='1'){
+    const {foundationBrowser}=await import('./foundation-browser.mjs')
+    await foundationBrowser(p,click,profile,()=>JSON.parse(savedProfile.payload))
+    assert.equal(sends.length,0)
+  }
   await click('Materials','dialog')
   await click('Chat about this application','dialog')
   const send=async request=>{

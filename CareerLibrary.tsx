@@ -1,6 +1,8 @@
+import {FoundationImport} from './FoundationControls'
+import {displayRef,foundation,addFoundations} from './foundations.mjs'
 import {useState} from 'react'
 import {claimIssue} from './claim-review.mjs'
-import {importProjects,inventory,reference,validateLibrary,wordingOptions} from './career-context.mjs'
+import {importProjects,inventory,validateLibrary,wordingOptions} from './career-context.mjs'
 import {styleOptions} from './quality/library.mjs'
 import s from './Workspace.module.css'
 
@@ -16,10 +18,13 @@ export default function CareerLibrary({profile,job,plan,setProfile,disabled}:any
       setProfile(next);warn('')
     }catch(e){warn(e.message)}
   }
-  function star(){
-    const ref=reference(profile,job.resume,job.title,plan.family.id,true)
-    if(!ref?.ids.length&&!ref?.skills.length)return warn('Use a matching résumé with recognizable profile examples or skills.')
-    change({stars:[ref,...lib.stars.filter(r=>r.label!==ref.label||r.family!==ref.family)]})
+  async function star(){
+    try{
+      const ref=await foundation(profile,job.resume,job.title,plan.family.id)
+      const next=addFoundations(profile,[ref])
+      if(next===profile)return warn('Already in your foundations.')
+      warn('');await setProfile(next)
+    }catch{warn('Check the applicant name, role and matching profile examples or skills.')}
   }
   const options=wordingOptions(profile,job)
   function remember(item,text){
@@ -36,16 +41,17 @@ export default function CareerLibrary({profile,job,plan,setProfile,disabled}:any
     setTimeout(()=>URL.revokeObjectURL(url),1000)
   }
   return <details className={s.trace}>
-    <summary>Career library · {lib.projects.length} catalog records · {Object.keys(lib.storyTopics||{}).length} story matches · {lib.stars.length} starred</summary>
+    <summary>Career library · {lib.projects.length} catalog records · {Object.keys(lib.storyTopics||{}).length} story matches · {lib.stars.length} starred foundations</summary>
     <p>{refs?.star?'Starting reference · '+refs.star.label:'No starred reference matched this role.'} {refs?.prior.length||0} related approved versions. References guide example and skill order. Only profile wording can enter a new draft.</p>
     {refs?.prior.map(x=><small key={x.job+'-'+x.number}>{x.label} · v{x.number} · {x.ids.length} matched examples<br/></small>)}
     <p>Changes save to your private career profile. Download a copy for your records.</p>
+    <FoundationImport profile={profile} disabled={disabled} onSave={setProfile}/>
     <div className={s.generate}>
-      {job.resume&&plan&&<button type="button" className={s.btn} disabled={disabled} onClick={star}>Star this résumé for {plan.family.name}</button>}
+      {job.resume&&plan&&<button type="button" className={s.btn} disabled={disabled} onClick={star}>Star this résumé as foundational</button>}
       <button type="button" className={s.btn} disabled={disabled} onClick={download}>Download private profile</button>
     </div>
-    {lib.stars.map((x,i)=><div key={i}>{x.label} · {profile.roles.find(r=>r.id===x.family)?.name} · {x.ids.length} examples
-      <button className={s.link} type="button" disabled={disabled} onClick={()=>change({stars:lib.stars.filter((_,j)=>j!==i)})}>Remove star</button></div>)}
+    {lib.stars.map((x,i)=><div key={i}>{displayRef(x)} · {profile.roles.find(r=>r.id===x.family)?.name} · {x.ids.length} examples
+      <button className={s.link} type="button" disabled={disabled} onClick={()=>change({stars:lib.stars.filter((_,j)=>j!==i)})}>Remove foundation</button></div>)}
     {options.length>0&&<details><summary>Review edited wording for future drafts ({options.length})</summary>
       <p>Confirm only wording that describes the same work. This updates the example in your saved profile.</p>
       {options.map(({row,item,text})=>{
