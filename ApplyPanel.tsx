@@ -17,7 +17,8 @@ import {FormAssist,useFormChecks} from './FormAssist'
 import {reviewRow} from './daily.mjs'
 import {browserPath} from './assist.mjs'
 import {Packet} from './FinalView'
-import {useMemo,useRef,useState} from 'react'
+import {expiredHistory} from './history-check.mjs'
+import {useEffect,useMemo,useRef,useState} from 'react'
 import {destination,packet,emailIn,validEmail,lockedRun,reasons} from './delivery.mjs'
 import s from './Workspace.module.css'
 
@@ -36,16 +37,31 @@ export default function ApplyPanel({supervisedStatus,oneReview,reviewRole,beginR
   const check=forms.report(boundary?{...job,dispatch:undefined,attemptIds:undefined}:job)
   const screen=needsScreen(direct)
   const manual=manualFinish(direct,check)
+  const [renewed,updateHistory]=useState<any>(null)
+  const renewal=renewed?.source===data&&renewed.id===job.id?renewed:null
+  const display=renewal?.data??data
   const row:any=useMemo(()=>{
     if(!boundary)return (route||screen)&&reviewRow(data,job,email,check)
     try{
-      const saved=data.jobs.find(j=>j.id===job.id)
+      const saved=display.jobs.find(j=>j.id===job.id)
       if(dirty||saved?.dispatch?.id!==job.dispatch.id||JSON.stringify(saved.versions)!==JSON.stringify(job.versions))
         throw Error('Check the original version.')
-      const {view,packet}=reviewedPacket(data,saved,actor,73)
+      const {view,packet}=reviewedPacket(display,saved,actor,73)
       return reviewRow(view,packet,email,check)
-    }catch{return {job,issue:'Refresh to check prior applications.',input:null}}
-  },[boundary,data,job,actor,email,check,dirty])
+    }catch{return {job,issue:'Refresh the workspace to check prior applications.',input:null,expired:expiredHistory(display)}}
+  },[boundary,data,display,job,actor,email,check,dirty])
+  // Renew only when reconstructing an expired held review. A timer or
+  // unrelated render must never replace the packet under a checked box.
+  useEffect(()=>{
+    if(!boundary||!row?.expired||renewal?.failed||busy||forms.reading)return
+    let active=true
+    oneReview.renew().then(fresh=>{
+      if(active)updateHistory({source:data,id:job.id,data:fresh})
+    }).catch(()=>{
+      if(active)updateHistory({source:data,id:job.id,data:display,failed:true})
+    })
+    return ()=>{active=false}
+  },[row?.expired,boundary,data,job.id,display,renewal?.failed,busy,forms.reading])
   const [shown,rendered]=useState<any>(null)
   const [selected,select]=useState<any>(null)
   const final=!dirty&&canOpenPacket(row)
@@ -103,6 +119,7 @@ export default function ApplyPanel({supervisedStatus,oneReview,reviewRole,beginR
     </div>:boundary?<p>The last résumé upload succeeded. No application receipt was recorded. Ascend must verify that no prior application was sent before a one-time permission can be used.</p>:locked?<p>Check for confirmation before continuing. Do not resend.</p>:target?<p>Destination · <a className={s.link} href={target.url} target="_blank" rel="noopener noreferrer">{new URL(target.url).hostname}</a></p>:
       (route||screen)&&!locked?<p>{row?.issue||route?.text}</p>:<p>Use the approved files to finish on the employer site.</p>}
     {screen&&(boundary||(!locked&&!hasAttempt(job)))&&<>
+      {boundary&&!row.target&&<p role="status">{row.expired&&!renewal?.failed?'Checking for prior applications…':row.issue}</p>}
       {target&&<p>{row.issue}</p>}
       <SavedAnswers forms={forms} disabled={!!forms.reading||dirty||busy||sending}/>
       <Questions {...{readPosting,row,forms}} disabled={!!forms.reading||dirty||busy||sending} inspect={()=>forms.inspect?.([row.job])}/>
@@ -126,7 +143,7 @@ export default function ApplyPanel({supervisedStatus,oneReview,reviewRole,beginR
     {paused&&applyNow&&!locked&&<p className={s.notice}>{pauseMessage} You can download your files and record an application you completed on the employer’s site.</p>}
     {final&&<Packet row={row} paused={paused} onRendered={rendered}/>}
     {oneReview&&reviewRole==='applicant'&&paused&&target&&final&&shown===row&&!manual&&(!locked||boundary)&&!applicantStep&&
-      !forms.reading&&job.versions.at(-1)?.approvedBy===actor&&<ReleaseWindow row={row} action={oneReview} busy={busy} done={done}/>}
+      !forms.reading&&job.versions.at(-1)?.approvedBy===actor&&<ReleaseWindow row={row} action={oneReview.action} busy={busy} done={done}/>}
     {applicantStep&&<p className={s.caution}>Only the applicant can complete this step.</p>}
     {reviewRole!=='member'&&!applicantStep&&target&&final&&!manual&&!locked&&!paused&&applyNow&&<div className={s.posting}>
       <b>Submit this application</b>

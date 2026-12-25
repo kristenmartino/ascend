@@ -1,6 +1,6 @@
 import {media,readCompletion} from './completion-view.mjs'
 import type {Step} from './CompletionView'
-import {boundaryReview,reviewedPacket} from './boundary-review.mjs'
+import {boundaryReview,reviewedPacket,reviewedAction} from './boundary-review.mjs'
 import {canRecover,resolution} from './recovery-policy.mjs'
 import {accountHistory} from './history/session.mjs'
 import {requireClear,requireReview} from './history-check.mjs'
@@ -48,16 +48,19 @@ async function sessionFor(grant:'password'|'refresh_token', credentials:object):
 
 // Only the shared pilot row is accessible through this client. Every write must
 // match the revision we read. Never silently retry a write against a new revision.
-async function shared(session:Session, change?:{data:any,revision:number}):Promise<Snapshot> {
+async function shared(session:Session, change?:{data:any,revision:number},strict=false):Promise<Snapshot> {
   const query='/rest/v1/pipeline?id=eq.1&select=data,revision'+(change?'&revision=eq.'+change.revision:'')
   const res=await fetch(base+query,{
     method:change?'PATCH':'GET',cache:'no-store',
+    ...(strict?{redirect:'error' as const,signal:AbortSignal.timeout(12000)}:{}),
     headers:{apikey:key!,Authorization:'Bearer '+session.access_token,'Content-Type':'application/json',Prefer:'return=representation'},
     body:change?JSON.stringify({data:change.data,revision:change.revision+1}):undefined
   })
   if (!res.ok) throw Error(res.status===413?'This update is too large. Try a smaller batch.':
     'Could not access the workspace. Check your connection or sign in again.')
-  const [row]=await res.json()
+  const rows=await res.json()
+  if(strict&&(res.status!==200||!Array.isArray(rows)||rows.length!==1||!['0',null].includes(res.headers.get('age'))))throw Error(pauseMessage)
+  const [row]=rows
   if (!row) throw Error(change?'The workspace changed. Copy your edits, close this window and refresh the pipeline before retrying.':'This account does not have workspace access.')
   if (!Number.isInteger(row.revision) || (change && row.revision!==change.revision+1)) throw Error('Refresh to verify the workspace revision.')
   return {data:workspace(row.data),actor:session.user.email,preview:false,revision:row.revision}
@@ -197,9 +200,12 @@ export default function Home() {
     const auth=await activeSession()
     if(!snapshot||snapshot.preview||session.current!==auth)throw Error('Sign in first.')
     const job=snapshot.data.jobs.find(j=>j.id===id)
+    const boundary=!once&&!privateTab&&role==='applicant'&&snapshot.revision===73&&version===2&&boundaryReview(job,auth.user.email,snapshot.revision)
+    const fresh=boundary?await renew():null
     const check=()=>{
-      if(!once&&!privateTab&&role==='applicant'&&snapshot.revision===73&&version===2&&boundaryReview(job,auth.user.email,snapshot.revision)){
-        reviewedPacket(snapshot.data,job,auth.user.email,snapshot.revision)
+      if(boundary){
+        if(signal.aborted||session.current!==auth)throw Error(pauseMessage)
+        reviewedPacket(fresh,fresh.jobs.find(j=>j.id===id),auth.user.email,snapshot.revision)
         return
       }
       if(!once)return requireDraftInspection(snapshot.data,job,auth.user.email,version,privateTab)
@@ -219,13 +225,14 @@ export default function Home() {
     return response.json()
   }
 
-  async function sendOne(input:any,revision:number,phase?:'check'|'send',progress?:(step:Step)=>void) {
+  async function sendOne(input:any,revision:number,phase?:'check'|'send',progress?:(step:Step)=>void,beforeFetch?:()=>void) {
     const auth=await activeSession()
     if(!snapshot||snapshot.preview||session.current!==auth)throw Error('Sign in to apply.')
     let response
     try{
       const body=JSON.stringify({...input,revision})
       if(new TextEncoder().encode(body).length>4096)throw Error('Request too large.')
+      beforeFetch?.()
       response=await fetch('/api/apply',{
         method:'POST',credentials:'omit',cache:'no-store',redirect:'error',
         headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token,...(phase?{'X-Ascend-One':phase}:{}),...(phase==='send'&&progress?{Accept:media}:{})},
@@ -264,25 +271,25 @@ export default function Home() {
     return {...result,current:()=>current()===true&&
       (!auth.expires_at||auth.expires_at*1000>Date.now())}
   }
-  async function oneReview(input:any,phase:'check'|'send',progress?:(step:Step)=>void){
-    if(!snapshot||snapshot.preview||snapshot.revision!==73||role!=='applicant'||
-      snapshot.data.automatedSubmissionsPaused!==true||writing.current)throw Error(pauseMessage)
+  async function renew(input?:any){
     const current=session.current,start=generation.current
-    const job=snapshot.data.jobs.find(j=>j.id===input.id)
-    if(!current||job?.versions.at(-1)?.approvedBy!==snapshot.actor)throw Error(pauseMessage)
-    requireReview(snapshot.data,input,snapshot.revision)
-    const {view,packet}=reviewedPacket(snapshot.data,job,snapshot.actor,snapshot.revision)
-    requireClear(view,packet,{destination:input.destination})
-    const request=await singleApproval(packet,{...input,revision:snapshot.revision})
-    if(current!==session.current||start!==generation.current||writing.current)throw Error(pauseMessage)
-    requireReview(snapshot.data,input,snapshot.revision)
-    reviewedPacket(snapshot.data,job,snapshot.actor,snapshot.revision)
-    requireClear(view,packet,{destination:request.destination})
-    const result=await sendOne(request,snapshot.revision,phase,step=>{
-      if(current===session.current&&start===generation.current)progress?.(step)
-    })
-    if(phase==='send'&&!(result.status===422&&result.preclaim===true)&&current===session.current)await run(()=>checked(current))
-    return result
+    const active=()=>!!current&&current===session.current&&current.user.id===reviewOwner&&
+      generation.current===start&&!writing.current
+    if(!snapshot||snapshot.preview||snapshot.revision!==73||role!=='applicant'||
+      snapshot.data.automatedSubmissionsPaused!==true||!active()||await activeSession()!==current)throw Error(pauseMessage)
+    return prior.recheck(snapshot,current,active,auth=>shared(auth,undefined,true),input)
+  }
+
+  async function oneReview(input:any,phase:'check'|'send',progress:(step:Step)=>void,visible:()=>boolean,expected?:string){
+    const current=session.current,start=generation.current
+    const live=()=>!!current&&current===session.current&&generation.current===start&&!writing.current&&visible()
+    const outcome=await reviewedAction({snapshot,input,phase,live,renew,expected,
+      request:(body,beforeFetch)=>sendOne(body,snapshot.revision,phase,step=>{
+        if(live())progress(step)
+      },beforeFetch)})
+    const result=outcome.result
+    if(result&&phase==='send'&&!(result.status===422&&result.preclaim===true)&&current===session.current)await run(()=>checked(current))
+    return outcome
   }
 
   async function recoverAttempt(job:any,choice:string,evidence?:string,date?:string){
@@ -453,7 +460,7 @@ export default function Home() {
 
   const workspaceView=snapshot?<Workspace reviewRole={snapshot.preview?'applicant':role} key={refreshId} data={snapshot.data} actor={snapshot.actor} preview={snapshot.preview}
       supervisedStatus={!snapshot.preview&&role==='applicant'&&reviewOwner&&session.current?.user.id===reviewOwner?supervisedStatus:undefined}
-      oneReview={!snapshot.preview&&role==='applicant'&&snapshot.revision===73&&snapshot.data.automatedSubmissionsPaused===true?oneReview:undefined}
+      oneReview={!snapshot.preview&&role==='applicant'&&snapshot.revision===73&&snapshot.data.automatedSubmissionsPaused===true?{action:oneReview,renew}:undefined}
       privatePanel={!snapshot.preview&&reviewOwner&&session.current?.user.id===reviewOwner?
         (props:any)=><SignedMaterials {...props} key={reviewOwner} access={materialsAccess} issue={importIssue}/>:null}
       profileAccess={profileAccess} careerAccess={careerAccess} studyLinks={studyLinks} planHistory={planHistory} owner={session.current?.user.id||"preview"}
