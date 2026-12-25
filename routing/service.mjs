@@ -33,7 +33,7 @@ export async function generate(route,wire,key,send=fetch){
   }
 }
 // A failed draft and an unverified meter are different outcomes. Only the
-// selected Astra package writer and critic can use this path. No content on a discard.
+// selected Astra package writer, critic and auditor can use this path. No content on a discard.
 function astraPackage(spec,raw){
   const {route,maxTokens,maxInput,reserve}=spec
   const requireMatch=(ok,reason)=>{if(!ok)throw new ProviderFailure(reason)}
@@ -77,6 +77,8 @@ function astraPackage(spec,raw){
   let obj
   try{obj=JSON.parse(value)}catch{return {...meter,discard:'invalid-json'}}
   if(!obj||typeof obj!=='object'||Array.isArray(obj))return {...meter,discard:'json-shape'}
+  if(route.persona==='audit')return Object.keys(obj).length===1&&Array.isArray(obj.rows)?
+    {...meter,value}:{...meter,discard:'json-shape'}
   // Do not offer a critic request for missing documents or missing answers.
   // Source selection, prose and factual issues still belong to the review.
   const nonempty=s=>typeof s==='string'&&s.trim().length>0
@@ -97,7 +99,7 @@ export function readUsage(spec,raw){
 }
 
 function validate(spec,raw){
-  if(spec.route.model==='gpt-6.3-astra'&&spec.route.task==='package'&&['writer','critic'].includes(spec.route.persona))
+  if(spec.route.model==='gpt-6.3-astra'&&spec.route.task==='package'&&['writer','critic','audit'].includes(spec.route.persona))
     return astraPackage(spec,raw)
   const {route,maxTokens,maxInput}=spec
   const m=raw?.model

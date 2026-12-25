@@ -51,7 +51,7 @@ test('frozen choices, strict boundary, persona isolation and unknown roles',()=>
     ['package','writer',false,'Sol Medium'],['package','critic',false,'Astra Medium'],
     ['package','writer',true,'Astra Max'],['package','critic',true,'Sol Medium'],
     ['package','revision',true,'Astra Max'],['package','correction',false,'Sol Medium'],
-    ['package','audit',true,'On-device AI'],['evidence','selector',false,'On-device AI']
+    ['package','audit',true,'Sol Medium'],['package','audit',false,'Astra Medium'],['evidence','selector',false,'On-device AI']
   ])assert.equal(plan({task,persona,complex}).label,label)
   assert.equal(plan(chatTask('edit','Revise both documents')).label,'Astra Max')
   assert.equal(plan(chatTask('edit','Revise my résumé')).label,'Sol Medium')
@@ -95,30 +95,32 @@ test('application editing through the router preserves deterministic evidence ch
   assert.equal(sent.length,1)
 })
 
-test('package writer, independent critic and revision dispatch separately, then require a local audit',async()=>{
+test('package writer, independent critic and revision dispatch separately, then require a fresh hosted audit',async()=>{
   const ctx=prepare({profile:sampleProfile,job:sampleJobs[0],questions:[{label:'Describe a project where you used SQL to check sales reports.',limit:250}]})
   const draft={resume:'[CONTACT]\n• '+sampleProfile.items[0].text,coverLetter:'Dear team,\nI built internal reports.\n[NAME]',
     answers:['I used SQL to trace discrepancies.'],notes:{letterIds:['report'],answerIds:[['accuracy']],gaps:[]}}
-  let audits=0,positive=true
-  const device={availability:async()=>'available',create:async()=>({destroy:noop,prompt:async raw=>{
-    audits++
-    const {passages,reviewId}=JSON.parse(raw)
-    return JSON.stringify(passages.map(({part,records})=>({reviewId,part,supported:positive,complete:true,reason:'Checked source.',
-      references:Object.fromEntries(records.flatMap(r=>Object.keys(r.evidence).map(k=>[k,true])))})))
-  }})}
+  let positive=true
   const {models,sent}=run(({persona},data)=>{
     if(persona==='critic'){assert.equal(data.draft.notes,undefined);return 'Check the audience.'}
+    if(persona==='audit'){
+      assert.deepEqual(Object.keys(data).sort(),['passages','reference','reviewId','role'])
+      const {reviewId,passages}=data
+      assert.equal(passages[0].text,draft.coverLetter)
+      return {rows:passages.map(({part,records})=>({reviewId,part,supported:positive,complete:true,reason:'Checked source.',
+        references:Object.fromEntries(records.flatMap(r=>Object.keys(r.evidence).map(k=>[k,true])))}))}
+    }
     return draft
-  },{device})
+  },{maxCalls:8})
   const out=await routedPackage(ctx,models,signal)
   assert.equal(out.draft.answers[0],draft.answers[0])
-  assert.deepEqual(sent.map(s=>[s[1],s[3]]),[['gpt-6.2-sol','writer'],['gpt-6.3-astra','critic'],['gpt-6.2-sol','revision']])
+  assert.deepEqual(sent.map(s=>[s[1],s[3]]),[['gpt-6.2-sol','writer'],['gpt-6.3-astra','critic'],['gpt-6.2-sol','revision'],['gpt-6.3-astra','audit']])
   positive=false
   assert.equal((await routedPackage(ctx,models,signal)).draft,null)
-  assert.equal(audits,2)
-  await assert.rejects(onDevice(ctx,models,signal))
-  assert.equal(sent.length,6)
-  await assert.rejects(routedPackage(ctx,run().models,signal),/audit/)
+  await assert.rejects(onDevice(ctx,models,signal),/local factual audit/)
+  assert.equal(sent.length,8)
+  const partial=createRouter({device:{availability:async()=>'available'},connectors:[
+    {model:'gpt-6.2-sol',effort:'medium',open:()=>assert.fail('no partial spending')}]})
+  await assert.rejects(routedPackage(ctx,partial,signal),/all selected models/)
 })
 
 test('no automatic switch or second call after denial, abort, cutoff or malformed output',async()=>{

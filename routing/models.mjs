@@ -13,7 +13,7 @@ const stages = {
   letter: {editor:'sol', repair:'sol'},
   answer: {writer:'sol', editor:'sol'},
   application: {editor:'sol', reviewer:'astra', research:'device'},
-  package: {writer:'sol', critic:'critic', revision:'sol', correction:'sol', audit:'device'},
+  package: {writer:'sol', critic:'critic', revision:'sol', correction:'sol', audit:'critic'},
   explanation: {guide:'device'},
   evidence: {selector:'device'},
   tailoring: {writer:'sol'}
@@ -31,7 +31,7 @@ export function plan({task,persona,limit=undefined,complex=false}){
   if(complex&&task==='package'&&['writer','revision','correction'].includes(persona))key='astra'
   // A fresh, different reviewer for a complex package. This is a policy
   // choice, not a claim about independent critic benchmark scores.
-  if(complex&&task==='package'&&persona==='critic')key='sol'
+  if(complex&&task==='package'&&['critic','audit'].includes(persona))key='sol'
   const [provider,model,effort,label]=plans[key]
   return Object.freeze({task,persona,provider,model,effort,label})
 }
@@ -53,11 +53,16 @@ export function createRouter({device,connectors=[],observe=()=>{},allows=(_route
   return router
 }
 
+// Never let an explicit device-only action acquire a hosted adapter.
+export function deviceModel(source){
+  return registry.has(source)?registry.get(source).device:source
+}
+
 export function selectModel(source,task){
   const preferred=plan(task)
   const config=registry.get(source)
   const open=config?.allows(preferred)&&config.adapters.get(connectorKey(preferred.model,preferred.effort))
-  const device=config?config.device:source
+  const device=deviceModel(source)
   const selected=open?preferred:Object.freeze({...preferred,provider:'browser',model:'LanguageModel',effort:null,label:'On-device AI'})
   const route=Object.freeze({...selected,preferred:preferred.label})
   // Selection happens before any prompt. Failures never trigger a second
