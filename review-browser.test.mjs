@@ -36,6 +36,9 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
       }
       const json=body=>req.respond({status:200,contentType:'application/json',body:JSON.stringify(body)})
       if(path==='/auth/v1/token')return json({access_token:'mock',expires_at:2100000000,user:{email:actor,id:'mock'}})
+      if(path==='/rest/v1/members')return json([{id:'mock'}])
+      if(path==='/rest/v1/career_records'&&u.searchParams.has('record_key'))
+        return req.respond({status:200,headers:{'Content-Range':'*/0'},contentType:'application/json',body:'[]'})
       if(path==='/rest/v1/pipeline'){
         if(req.method()==='PATCH'){
           if(u.searchParams.get('revision')!=='eq.'+snapshot.revision)errors.push('Revision mismatch')
@@ -109,6 +112,8 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
       await button.evaluate(b=>b.click())
     }
     await click('Chat about this application')
+    await p.waitForSelector('article textarea[aria-label="Application message"]',{visible:true})
+    await p.$eval('article textarea[aria-label="Application message"]',e=>e.focus())
     await p.type('article textarea[aria-label="Application message"]',routed?'Revise both documents':'Revise my résumé')
     await click('Ask about application')
     await p.waitForFunction(()=>document.querySelector('article')?.innerText.includes('Suggested changes (1)'))

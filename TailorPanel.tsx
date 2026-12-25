@@ -1,3 +1,4 @@
+import CareerLibrary from './CareerLibrary'
 import {previewPlan} from './quality/selection.mjs'
 import {useEffect,useMemo,useRef,useState} from 'react'
 import {browserWrite,checkProfile,chooseLearning,compose,languageOptions,subset,writingInput} from './tailor.mjs'
@@ -112,6 +113,7 @@ export default function Tailor({job,profile,setProfile,useDraft,applicationEmail
         <><p>Choose Ascend-Profile.json on this device. It stays in this tab until you disconnect, refresh or sign out. Saving shares the selected materials, evidence IDs and review notes with your workspace.</p>
         <label>Career profile<input type="file" accept=".json" onChange={e=>readProfile(e.target.files?.[0])}/></label></>}
     </div>
+    {profile&&!sample&&<CareerLibrary {...{profile,job,plan}} disabled={working} setProfile={p=>{clear();setProfile(p);exclude([]);add([]);setCourseChoices({})}}/>}
     {issue&&<p className={s.caution} role="alert">{issue}</p>}
     {message&&<p className={s.caution}>{message}</p>}
     {plan&&<>

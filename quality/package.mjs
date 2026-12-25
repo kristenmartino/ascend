@@ -53,7 +53,8 @@ export function prepare({profile,job,questions=[],stories,preferences,libraryPro
   const contact=contactOnly?profile.name+'\n'+profile.contact:profile.contact
   const hints=libraryHints(profile,stories,preferences,libraryProfile)
   for(const id of Object.keys(hints.byItem))if(!items.some(i=>i.id===id))delete hints.byItem[id]
-  profile={...profile,items,contact}
+  profile={...profile,items,contact,...(profile.library?{library:{...profile.library,
+    stars:profile.library.stars.map(x=>({...x,ids:x.ids.filter(id=>items.some(i=>i.id===id))}))}}:{})}
   const plan=previewPlan(profile,role,family,focus)
   // A manually included second example can rank below the automatic
   // cutoff. Retain it for résumé coverage, never as an answer citation.

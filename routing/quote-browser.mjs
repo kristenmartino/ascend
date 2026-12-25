@@ -14,7 +14,15 @@ const origin='https://ascend-test.invalid',actor='mock',email='fixture@example.o
 const applicant=process.env.ASCEND_AUTO_FIXTURE==='1'
 const match=createHash('sha256').update(JSON.stringify(['recipient.v1',pin,email])).digest('hex')
 const original=(await readFile('signed-materials.mjs','utf8')).match(/const recipient='([0-9a-f]{64})'/)[1]
-const data=saveJob(workspace(),{...blankJob(),...sampleJobs[0],postingInfo:{kind:'edited'}},email,'save')
+const hybrid=process.env.ASCEND_HYBRID_FIXTURE==='1'
+const example='Built Orbit, an independent AI assistant for sales reporting.'
+const profile=structuredClone(sampleProfile)
+if(hybrid){
+ profile.jobs.push({id:'EMP-INDEPENDENT',name:'Independent projects',title:'Developer',start:'2026'})
+ profile.items.push({id:'orbit',variant:'orb1',job:'EMP-INDEPENDENT',text:example,topics:['AI'],limits:['Fictional data only.']})
+ profile.library={owner:profile.name,styles:['concise'],stars:[],projects:[{id:'pr2',name:'PrivateOrbit',summary:'AI research experiment',tags:['AI'],ids:[],status:'Unverified'}]}
+}
+const data=saveJob(workspace(),{...blankJob(),...sampleJobs[0],...(hybrid?{resume:profile.contact+'\nEXPERIENCE\n• '+profile.items[0].text+'\nEDUCATION\nDegree'}:{}),postingInfo:{kind:'edited'}},email,'save')
 data.dailyBatch={ids:[data.jobs[0].id],date:today()}
 assert(submissionHold&&workspacePaused(data))
 const browser=await launchBrowser()
@@ -62,6 +70,12 @@ try{
     assert.equal(b.automatic,applicant?true:undefined)
     sends.push([b.ticket.id,b.packet.persona,b.consent])
     spending.spent=String(299999999+sends.length)
+    if(hybrid){
+     assert.equal(b.packet.task,'application')
+     assert.match(JSON.stringify(b.packet),/Built Orbit/)
+     assert.doesNotMatch(JSON.stringify(b.packet),/PrivateOrbit|alex@example/)
+     return json({id:b.ticket.id,charge:1,spending,value:JSON.stringify({feedback:'Mock career review',changes:[]})})
+    }
     if(applicant&&b.packet.persona==='revision'){
      // A metered failure must stop the workflow without another paid call.
      return req.respond({status:422,contentType:'application/json',body:JSON.stringify({
@@ -106,7 +120,42 @@ try{
   input.items.add(new File([JSON.stringify(profile)],'fixture.json',{type:'application/json'}))
   el.files=input.files
   el.dispatchEvent(new Event('change',{bubbles:true}))
- },sampleProfile)
+ },profile)
+ if(hybrid){
+  await click('Career library','dialog')
+  await click('Star this résumé','dialog')
+  await p.waitForFunction(()=>document.querySelector('dialog').innerText.includes('1 starred'))
+  await click('Materials','dialog')
+  await click('Chat about this application','dialog')
+  const send=async request=>{
+    await p.type('dialog textarea[aria-label="Application message"]',request)
+    await click('Ask about application','dialog')
+  }
+  await send('Revise my résumé with my Orbit project')
+  const preview='dialog[aria-labelledby="draft-consent"][open]'
+  if(applicant){
+   await p.waitForFunction(()=>document.querySelector('dialog').innerText.includes('Mock career review'))
+   assert.equal(await p.$(preview),null)
+  }else{
+  await p.waitForSelector(preview)
+  const wire=await p.$eval(preview+' pre',e=>e.textContent)
+  assert.match(wire,/Built Orbit/)
+  assert.match(wire,/Fictional data only/)
+  assert.doesNotMatch(wire,/PrivateOrbit|alex@example/)
+  await click('Cancel',preview)
+  await p.waitForSelector(preview,{hidden:true})
+  }
+  await p.$eval('dialog textarea[aria-label="Application message"]',e=>e.select())
+  await send('Add all relevant AI projects to my resume')
+  await click('Insert selected projects (1)','dialog')
+  const after=await p.$eval('dialog textarea[aria-label="Résumé"]',e=>e.value)
+  assert.ok(after.includes('SELECTED INDEPENDENT PROJECTS')&&after.includes(example))
+  assert.doesNotMatch(after,/PrivateOrbit/)
+  assert.equal(sends.length,applicant?1:0)
+  assert.equal(quotes.length,1)
+  assert.deepEqual(errors,[])
+  console.log('Starred the draft, verified the career preview, and inserted one approved project. No live calls.')
+ }else{
  await click('Plan the full application')
  await click('Preview package')
  assert.equal(sends.length,0)
@@ -185,6 +234,7 @@ try{
   assert.equal(quotes.length,4)
   assert.equal(seen,3)
   console.log('Other member kept manual review. Expired quote required explicit refresh. Revision cancelled.')
+ }
  }
  assert.deepEqual(errors,[])
 }finally{await browser.close()}

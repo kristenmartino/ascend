@@ -1,3 +1,4 @@
+import {inventory,insertProjects} from './career-context.mjs'
 import {useModels} from './routing/ModelContext'
 import {chatTask,selectModel} from './routing/models.mjs'
 import {claimIssue} from './claim-review.mjs'
@@ -9,6 +10,7 @@ import c from './ReviewTools.module.css'
 import s from './Workspace.module.css'
 
 const starters=[
+  ['Add AI projects','Add all relevant AI projects to my résumé.'],
   ['Review whole application','Assess my entire application against this posting. Cover the résumé, cover letter and available answers separately. Identify the strongest evidence, gaps and inconsistencies. Discuss first.'],
   ['Evaluate project selection','Compare the selected projects with alternatives in my profile. Rank them for this role and explain what to keep, replace or remove. Discuss first.'],
   ['Find gaps','As the hiring manager, what would keep you from interviewing me? Check the documents and answers for gaps or inconsistencies.'],
@@ -58,6 +60,12 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
   },[open,context])
   const snapshot=verified?.context===context?verified.digest:null
   const stale=!snapshot||last?.snapshot!==snapshot
+  const projects=connected&&last?.projectRequest&&!stale?inventory(profile,job,last.request).filter(x=>last.options.includes(x.id)):[]
+  function addProjects(){
+    if(stale||!connected||disabled||pending.current)return
+    try{onUse(insertProjects(profile,job,last.selected,last.request))}
+    catch(e){report(e.message,true)}
+  }
   const working=!!status
   const prompt=useRef<HTMLTextAreaElement>(null)
   useEffect(()=>()=>pending.current?.abort(),[])
@@ -77,14 +85,14 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
     try{
       const model=models
       const {route,client}=selectModel(model,chatTask(intent(request),request))
-      if(!asksPay(request,turns)&&intent(request)!=='rank'){
+      if(!asksPay(request,turns)&&!['rank','projects'].includes(intent(request))){
         const available=await client?.availability(languageOptions)
         if(!available||available==='unavailable')throw Error('Use Chrome with on-device AI enabled. Your drafts are unchanged.')
       }
       ctrl.signal.throwIfAborted()
       const reply=await chat({job,profile,questions,turns,request,model,readPosting,signal:ctrl.signal,progress:statusTo})
       ctrl.signal.throwIfAborted()
-      const method=reply.payLookup||reply.feedback?.startsWith('Posting excerpt')?'Posting lookup':route.label+' · '+route.persona
+      const method=reply.projectRequest?'Local project selection':reply.payLookup||reply.feedback?.startsWith('Posting excerpt')?'Posting lookup':route.label+' · '+route.persona
       save([...turns,{...reply,method,snapshot}]);write('')
     }catch(e){
       if(!ctrl.signal.aborted)report(/^(Use Chrome|A section|This application)/.test(e.message)?e.message:'Could not complete this review. Check the selected model and review the request.')
@@ -107,6 +115,7 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
         <p>Ask about the entire application here. Proposed edits are shown one passage at a time so you can choose which to keep. Contact details are excluded.</p>
       </details>
       <small>{live||questions.length?questions.length+' screening questions'+(!live?' from last review':''):'Questions not loaded · Check questions in Review'} · {connected?profile.items.length+' profile examples':'Saved materials only'}</small>
+      {connected&&<small>Career library · {profile.library?.projects.length||0} catalog records · {profile.library?.stars.length||0} starred references. Relevant approved examples can appear in hosted previews. Project additions run locally.</small>}
       {!connected&&<label>{profile?'Profile name differs from résumé. Choose a matching profile.':'Connect Ascend-Profile.json to compare other projects'}
         <input type="file" accept=".json" disabled={working||disabled} onChange={async e=>{
           const file=e.target.files?.[0];e.target.value=''
@@ -125,6 +134,20 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
         {last.issues?.map(issue=><p key={issue}>{issue}</p>)}
         {!!last.skipped&&<p>{last.skipped} unsupported edits omitted. Ask for another revision.</p>}</div>}
       {snapshot===''&&<p role="alert">Unable to verify the draft. Reopen the workspace in a secure browser.</p>}
+      {last?.projectRequest&&stale&&<small>The résumé or profile changed. Ask again to refresh suggestions.</small>}
+      {projects.length>0&&<div className={c.history}>
+        {projects.map(x=><div key={x.kind+x.id}>
+          {x.kind==='review'?<p><b>{x.label}</b> · Needs approved wording · {x.limits.join(' · ')}</p>:
+          <label><input type="checkbox" checked={last.selected.includes(x.id)} disabled={working||disabled}
+            onChange={e=>save([...turns.slice(0,-1),{...last,selected:e.target.checked?[...last.selected,x.id]:last.selected.filter(id=>id!==x.id)}])}/>
+            <b>{x.label} · {x.kind}</b> {x.text}</label>}
+          <small>{x.matches.length?'Posting overlap · '+x.matches.slice(0,6).join(', '):'Check relevance to this role.'}</small>
+          {x.kind!=='review'&&<small>{x.limits.join(' · ')}</small>}
+        </div>)}
+        <button type="button" className={s.primary} disabled={working||disabled||!last.selected.length} onClick={addProjects}>
+          {stage?'Review projects in Materials':'Insert selected projects'} ({last.selected.length})</button>
+        <small>Review the new sections and save the draft in Materials. Approval is separate.</small>
+      </div>}
       {last?.changes.length>0&&snapshot===null&&<small>Checking application context…</small>}
       {last?.changes.length>0&&!!snapshot&&(stale?<p>Application context changed. Ask again to revise the current draft.</p>:<>
         <b>Suggested changes ({last.changes.length})</b>
@@ -144,8 +167,8 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
       </>)}
       <div className={c.prompts}>{starters.map(([label,text])=><button type="button" key={label} disabled={working||disabled}
         onClick={()=>{write(text);prompt.current?.focus()}}>{label}</button>)}</div>
-      <small>{asksPay(input,turns)?'Posting pay lookup · Discussion only':intent(input)==='edit'?'Edit suggestions · Review before saving':intent(input)==='rank'?'Project comparison · Discussion only':'Discussion only · Ask to rewrite or revise for suggested edits'}</small>
-      {input.trim()&&<small>{asksPay(input,turns)?'Posting lookup':nextRoute.label+' · '+nextRoute.persona}</small>}
+      <small>{asksPay(input,turns)?'Posting pay lookup · Discussion only':intent(input)==='projects'?'Select project additions · Review before saving':intent(input)==='edit'?'Edit suggestions · Review before saving':intent(input)==='rank'?'Project comparison · Discussion only':'Discussion only · Ask to rewrite or revise for suggested edits'}</small>
+      {input.trim()&&intent(input)!=='projects'&&<small>{asksPay(input,turns)?'Posting lookup':nextRoute.label+' · '+nextRoute.persona}</small>}
       <div className={c.compose}>
         <textarea ref={prompt} aria-label="Application message" placeholder={last?'Ask a follow-up or refine the edits…':'Ask about the whole application…'}
           rows={3} maxLength={1800} value={input} disabled={working||disabled} onChange={e=>write(e.target.value)}

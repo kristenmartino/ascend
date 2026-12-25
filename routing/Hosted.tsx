@@ -129,7 +129,7 @@ export default function Hosted({children,session,actor,autoEnable}:Props){
           function cancel(){finish('cancel')}
           signal.addEventListener('abort',cancel,{once:true})
           setExpired(false)
-          show({ticket,route,wire,finish})
+          show({ticket,route,wire,finish,hasCareer:!!(packet.input?.career||packet.input?.evidence?.career)})
         })
         signal.throwIfAborted()
         if(choice==='cancel'){notify('Cancelled. Nothing sent to the provider.');throw Error('Cancelled')}
@@ -209,6 +209,7 @@ export default function Hosted({children,session,actor,autoEnable}:Props){
         <p>{pending.route.provider==='google'?'Google':'OpenAI'} · {pending.route.model} · {pending.route.effort} · {pending.route.task} {pending.route.persona}</p>
         <p>One request, up to <b>{dollars(pending.ticket.reserve)}</b>. {total}</p>
         {alert}
+        {pending.hasCareer&&<p>Includes selected career evidence, its limits and your writing preferences. Check the examples before sending.</p>}
         <p>The provider receives the text below. Review it for private details. Storage is disabled for this request. Provider retention policies may still apply. No application will be submitted.</p>
         <pre dir="ltr" tabIndex={0} aria-label="Exact provider request">{pending.wire}</pre>
         {expired&&<p role="status">This quote expired. Your draft is still here. Refresh the quote, then review the request again before sending.</p>}

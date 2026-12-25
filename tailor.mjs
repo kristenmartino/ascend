@@ -1,3 +1,4 @@
+import {validateLibrary,matchReferences,inventory} from './career-context.mjs'
 import {selectModel} from './routing/models.mjs'
 import {descriptionKind,summaryWarning} from './posting.mjs'
 // Pure, browser-side retrieval. Learn term weights from the private evidence
@@ -31,6 +32,7 @@ export function checkProfile(p){
     !p.skills.every(s=>typeof s.label==='string'&&strings(s.links))||
     !p.roles.every(r=>typeof r.name==='string'&&[r.targets,r.keywords,r.lead,r.support,r.skills].every(strings)))throw Error('Choose a valid Ascend career profile. A job shortlist goes in Import.')
   checkLearning(p,valid,strings)
+  validateLibrary(p)
   return p
 }
 // Course data is optional. Keep study topics and proposed project descriptions
@@ -109,13 +111,17 @@ export function planDraft(profile,job,override='',focus=''){
   }
   const suggested=[...p.roles].sort((a,b)=>byRole(b)-byRole(a))[0]
   const family=p.roles.find(r=>r.id===override)||suggested
+  const references=matchReferences(p,job,family)
+  const projects=inventory(p,job,focus)
   const lead=new Set(family.lead),support=new Set(family.support)
   const scores=p.items.map(i=>{
     const d=evidenceText(i)
     const anchors=['payment','billing','powerbi','salesforce','healthcare','claims','forecasting','snowflake','pricing','excel','sql','coupa','energy','retention','api','implementation','reconciliation','revenue','migration','integration','testing','python','machine learning']
     const hit=anchors.reduce((s,k)=>s+(has(d,k)?(has(title,k)?5:0)+(has(focus,k)?5:0)+(has(desc,k)?1:0):0),0)
     const direct=onTitle(d)*2+onDesc(d)+onFocus(d)*3+hit
-    const fit=(lead.has(i.id)?3:support.has(i.id)?1:0)+direct
+    const project=projects.find(x=>x.id===i.id&&x.kind==='portfolio')
+    const fit=(lead.has(i.id)?3:support.has(i.id)?1:0)+direct+references.boost(i.id)+
+      (project?Math.min(12,project.score*.65):0)
     return {...i,fit,direct}
   }).sort((a,b)=>b.fit-a.fit)
   const selected=[],headers=new Set()
@@ -130,7 +136,7 @@ export function planDraft(profile,job,override='',focus=''){
     }
   }
   selected.sort((a,b)=>b.fit-a.fit)
-  const skills=p.skills.map(s=>({...s,fit:(family.skills.includes(s.id)?2:0)+onTitle(s.label)*1.6+onDesc(s.label)+onFocus(s.label)+Math.min(1.8,s.links.filter(id=>selected.some(i=>i.id===id)).length*0.6)})).filter(s=>s.fit>0).sort((a,b)=>b.fit-a.fit).slice(0,8)
+  const skills=p.skills.map(s=>({...s,fit:references.boost(s.id,'skills')+(family.skills.includes(s.id)?2:0)+onTitle(s.label)*1.6+onDesc(s.label)+onFocus(s.label)+Math.min(1.8,s.links.filter(id=>selected.some(i=>i.id===id)).length*0.6)})).filter(s=>s.fit>0).sort((a,b)=>b.fit-a.fit).slice(0,8)
   const checks=[]
   if(descriptionKind(job)==='summary')checks.push(summaryWarning)
   if(descriptionKind(job)==='short')checks.push('This job description is short. Check for missing requirements before approval.')
@@ -139,7 +145,12 @@ export function planDraft(profile,job,override='',focus=''){
   if(/direct reports|people management|manage a team/i.test(desc))checks.push('Check formal people-management requirements. Mentoring alone does not establish direct reports.')
   if(/power query|performance tun/i.test(desc))checks.push('Verify a specific Power Query or performance tuning example before claiming it.')
   if(/recheck posting/i.test(job.nextAction||''))checks.push('Recheck that the posting is open.')
-  return {family,selected,skills,checks,learning:matchLearning(p,job,family,focus),other:scores.filter(i=>!selected.includes(i))}
+  const learning=matchLearning(p,job,family,focus)
+  if(p.library&&learning){
+    const courses=projects.filter(x=>x.kind==='course'&&x.score>=6&&x.matches.length>0).slice(0,2)
+    for(const x of learning.projects)x.selected=courses.some(y=>y.id===x.id)
+  }
+  return {family,selected,skills,checks,learning,references:{star:references.star,prior:references.prior},other:scores.filter(i=>!selected.includes(i))}
 }
 
 const datePart=s=>!s?'Present':s.length===7?s.slice(5)+'/'+s.slice(0,4):s

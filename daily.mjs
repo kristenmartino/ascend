@@ -5,7 +5,8 @@ import {browserPath,assistedTarget,formMessages,validCheck} from './assist.mjs'
 // The planner and the application queue use the same Eastern workday.
 import {today,weekCount,scoreJob,saveJob,isSubmitted} from './workflow.mjs'
 import {destination,reasons,lockedRun,emailIn,validEmail,reviewDelivery} from './delivery.mjs'
-import {checkProfile,planDraft,compose,chooseLearning} from './tailor.mjs'
+import {previewPlan} from './quality/selection.mjs'
+import {checkProfile,compose,chooseLearning} from './tailor.mjs'
 import {publicPosting,descriptionKind,capturePosting} from './posting.mjs'
 
 export const batchLimit=20
@@ -77,7 +78,7 @@ export async function prepareDay(data,ids,profile,actor,{readPosting=undefined,s
     requireClear(data,source)
     try{
       if(!source.description?.trim()||source.description.trim().length<40)throw Error('Add the full job description to prepare materials.')
-      const plan=planDraft(profile,source)
+      const plan=previewPlan(profile,source)
       if(plan.selected.length<2)throw Error('Choose at least two relevant examples in Tailor.')
       const draft=compose({...profile,contact},source,{...plan,learning:chooseLearning(plan)})
       const tailoring={...draft.trace,sections:['Résumé','Cover letter']}

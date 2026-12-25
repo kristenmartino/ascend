@@ -1,3 +1,5 @@
+import {careerBrief,careerRules} from './career-brief.mjs'
+import {wantsProjects,projectChoices} from './career-context.mjs'
 import {chatTask,selectModel} from './routing/models.mjs'
 import {claimIssue} from './claim-review.mjs'
 import {candidates,comparison,excerpts,rankSchema,projectSources,checkAttribution} from './project-comparison.mjs'
@@ -137,6 +139,7 @@ export function asksPay(request,turns=[]){
   return !!turns.at(-1)?.payLookup&&/^(?:what is the range|are you sure|why did you lie|how much|check again|yes it does|look again)$/i.test(current)
 }
 export function intent(request){
+  if(wantsProjects(request))return 'projects'
   const action=request.replace(/\b(?:do not|don['’]t|never)\s+(?:mention|include|add|claim|invent|use|reference|imply|introduce)\b(?!\s+(?:any\s+)?(?:edits?|changes?|revisions?))/gi,'')
   const caution=/\b(?:tips? (?:on|to|for)|advice (?:on|to|for)|suggestions? (?:on|to|for)|how (?:can|could|do|should|would|might) (?:I|we)|how to|should (?:I|we|you)|would (?:I|we|it)|do (?:I|we) need to|what (?:would|should|could) you|do you (?:think|recommend)|do not|don['’]t|not yet|never|just discuss|only discuss|feedback only|advice only|hold off|no (?:suggested |actual )?(?:edits?|changes?|rewrites?|revisions?))\b/i.test(action)
   const veto=caution||/\b(?:discuss first|discussion only|no (?:edits?|revisions?|changes?)|(?:do not|don['’]t|without|before) (?:make |making |suggesting |proposing )?(?:any )?(?:edit|revis|rewrit|chang|draft)\w*)\b/i.test(request)
@@ -169,6 +172,15 @@ export async function chat({job,profile,questions,turns,request,model,readPostin
   const rows=documents(job)
   const p=matchingProfile(job,profile)?profile:null
   const context={company:job.company,title:job.title,request:clean(request),postingStatus:found.reviewUnavailable?'partial or unavailable':'full'}
+  if(intent(request)==='projects'){
+    const choices=p?projectChoices(p,{...job,description:found.description},request):[]
+    const ready=choices.filter(x=>x.kind!=='review')
+    return {request,changes:[],issues:[],skipped:0,partial:!!found.reviewUnavailable,sectioned:false,
+      projectRequest:true,options:choices.map(x=>x.id),selected:ready.map(x=>x.id),
+      feedback:!p?'Connect the matching profile to add projects.':ready.length?
+        'Review the matching projects below. Only checked examples will be inserted.':
+        'No additional approved matches. Check your project library and the current résumé.'}
+  }
   const conversation=turns.map(t=>[clean(t.request),clean(t.feedback),t.changes.map(c=>[clean(c.before),clean(c.after),c.decision])])
   const mode=intent(request)
   const sourceModel=model
@@ -205,6 +217,7 @@ export async function chat({job,profile,questions,turns,request,model,readPostin
     // Free-form answer blobs lack reliable question boundaries. Only include
     // structured answers filtered by screeningContext, including on follow-up.
     posting:clean(found.description),questions,
+    career:p?careerBrief(p,{...job,description:found.description},request):undefined,
     conversation,
     experience:p?.items.map(x=>[p.jobs.find(j=>j.id===x.job)?.name,clean(x.text),x.limits]),
     skills:p?.skills.map(x=>x.label),education:p?.education,
@@ -214,7 +227,7 @@ export async function chat({job,profile,questions,turns,request,model,readPostin
   const kinds=[...new Set(current.filter(r=>r.editable&&r.section).map(r=>r.section))]
   const guide=kinds.length?' For résumé rows only, follow these section rules. '+style+' '+kinds.map(k=>k+' — '+guidance(k)).join(' '):''
   const system=editing?instructions+guide:rules+' Review the entire application. Answer factual posting questions directly in one sentence without assessing the candidate. Only current rows are in the drafts. Never attribute profile examples, earlier versions or screening answers to the résumé unless the matching current row contains them. R and L identifiers locate passages within the résumé and cover letter. They do not restrict the review to a single line. Answer now in feedback only. Give concrete evidence from the application and actual posting. Do not describe the input, promise future analysis or draft replacements.'
-  const ask=(materials,evidence)=>run(model,system,JSON.stringify({...context,current:materials,evidence}),signal,editing?schema:discussSchema,progress)
+  const ask=(materials,evidence)=>run(model,system+careerRules,JSON.stringify({...context,current:materials,evidence}),signal,editing?schema:discussSchema,progress)
   progress('Reviewing application…')
   let result=await ask(current,background)
   const sectioned=result===null
