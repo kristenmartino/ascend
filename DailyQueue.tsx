@@ -13,7 +13,7 @@ import {browserPath} from './assist.mjs'
 import {useEffect,useMemo,useRef,useState} from 'react'
 import {candidates,prepareDay,reviewRow,dailyCount,hasDraft,batchLimit} from './daily.mjs'
 import {emailIn,validEmail,reasons,lockedRun} from './delivery.mjs'
-import {checkProfile} from './tailor.mjs'
+import {ProfileLink} from './CareerProfile'
 import {isSubmitted,weekCount} from './workflow.mjs'
 import {descriptionKind} from './posting.mjs'
 import s from './Workspace.module.css'
@@ -57,7 +57,7 @@ export function SingleDelivery({job,data,profile,applyNow,busy,done}:any){
   </div>
 }
 
-function ReviewItem({threads,setThreads,setProfile,readPosting,row,checked,toggle,paused,disabled,open,note,step,forms,inspect}:any){
+function ReviewItem({threads,setThreads,readPosting,row,checked,toggle,paused,disabled,open,note,step,forms,inspect}:any){
   const {job,docs,version}=row
   const manual=manualFinish(row.target,row.check)
   const status=row.screen&&recoverable(job)?'':receipt(job)
@@ -86,7 +86,7 @@ function ReviewItem({threads,setThreads,setProfile,readPosting,row,checked,toggl
       {note&&!isSubmitted(job)&&!row.input&&<p>{note}</p>}
       {row.input&&<div className={q.meta}><Destination row={row}/><span>{row.target.letter?'Résumé + cover letter':!resumeReview&&row.target.provider==='greenhouse'&&docs.coverLetter?'Résumé + letter if accepted':'Résumé only'}</span></div>}
       {!isSubmitted(job)&&!lockedRun(job)&&job.status!=='Closed'&&(job.resume||job.coverLetter)&&
-        <ApplicationChat {...{job,threads,setThreads,setProfile,readPosting,disabled}} profile={forms.profile} check={row.check}
+        <ApplicationChat {...{job,threads,setThreads,readPosting,disabled}} profile={forms.profile} check={row.check}
           stage onUse={patch=>open(job,patch)}/>}
       {screening&&<Questions {...{readPosting,row,forms,disabled}} inspect={()=>inspect([job])}/>}
       {resumeReview&&!reading&&!disabled&&<FinalView row={row} paused={paused}/>}
@@ -108,7 +108,7 @@ function ReviewItem({threads,setThreads,setProfile,readPosting,row,checked,toggl
   </article>
 }
 
-export default function DailyQueue({linkIds,threads,setThreads,data,actor,profile,setProfile,day,open,save,readPosting,applySelected,checkForm,busy,prepare}:any){
+export default function DailyQueue({linkIds,threads,setThreads,data,actor,profile,day,open,save,readPosting,applySelected,checkForm,busy,prepare}:any){
   const paused=submissionsPaused(data)
   const pool=useMemo(()=>candidates(data),[data])
   const pace=dailyCount(data,day)
@@ -195,19 +195,12 @@ export default function DailyQueue({linkIds,threads,setThreads,data,actor,profil
     const ids=picked.includes(id)?picked.filter(x=>x!==id):[...picked,id]
     choose(ids);resize(String(ids.length))
   }
-  async function connect(file){
-    if(!file)return
-    warn('')
-    try{
-      if(file.size>1000000)throw Error('Choose a profile smaller than 1 MB.')
-      const connected=checkProfile(JSON.parse(await file.text()))
-      setProfile(connected)
-      if(draftable.length&&forms.inspect){
-        prepare(true)
-        try{await forms.inspect(draftable.map(r=>r.job),true,connected)}
-        finally{prepare(false)}
-      }
-    }catch{warn('Choose a valid Ascend-Profile.json file.')}
+  async function updateSuggestions(){
+    if(working||!profile||!forms.inspect||!draftable.length)return
+    prepare(true);warn('')
+    try{await forms.inspect(draftable.map(r=>r.job),true,profile)}
+    catch{warn('Could not update suggested answers. Try again.')}
+    finally{prepare(false)}
   }
   async function build(){
     if(working||running.current||!picked.length||picked.length>limit)return
@@ -255,8 +248,8 @@ export default function DailyQueue({linkIds,threads,setThreads,data,actor,profil
       <div className={q.inputs}>
         <label>Daily count<input type="number" value={size} min="0" max={limit} step="1" disabled={working}
           onChange={e=>{resize(e.target.value);choose(null)}}/></label>
-        <div>{profile?<><b>{profile.name}</b><p>{profile.items.length} examples · <button disabled={working} className={s.link} onClick={()=>setProfile(null)}>Disconnect profile</button></p></>:
-          <label>Career profile · stays in this tab<input type="file" accept=".json" disabled={working} onChange={e=>{void connect(e.target.files?.[0]);e.target.value=''}}/></label>}</div>
+        <div>{profile?<><b>{profile.name}</b><p>Saved profile · {profile.items.length} examples</p></>:
+          needsProfile?<ProfileLink disabled={working}/>:<span>Using saved materials</span>}</div>
         <button className={s.primary} disabled={working||!picked.length||!Number.isInteger(Number(size))||Number(size)>limit||Number(size)<1||needsProfile&&!profile}
           onClick={build}>{progress?'Preparing…':'Prepare '+picked.length+(picked.length===1?' application':' applications')}</button>
       </div>
@@ -273,7 +266,7 @@ export default function DailyQueue({linkIds,threads,setThreads,data,actor,profil
         </label>)}</div>
       </details>
       {Number(size)>limit&&<p className={q.warn}>Choose up to {limit} available roles.</p>}
-      <p>{needsProfile&&!profile?'Choose Ascend-Profile.json to draft new materials. ':''}Ascend checks supported postings and uses your profile to draft a résumé and cover letter for each new role. Drafts are saved to the shared workspace. Existing materials stay intact. Nothing goes to employers.</p>
+      <p>New drafts use your saved career profile and are shared with your workspace. Existing materials stay intact. Nothing goes to employers.</p>
       {progress&&<div className={q.line}><span role="status">{progress}</span>{cancel.current&&<button className={s.link} onClick={()=>cancel.current?.abort()}>Cancel preparation</button>}</div>}
     </div>}
     {!pool.length&&!rows.length&&<p className={q.message}>Add a role or import a shortlist to prepare applications.</p>}
@@ -290,8 +283,8 @@ export default function DailyQueue({linkIds,threads,setThreads,data,actor,profil
           <p>{profile?'Using your career profile and saved materials.':'Using saved résumés. Add a career profile for more examples and job-specific answers.'} Check each suggestion. Pay, work eligibility and personal decisions stay yours.</p>
           {!!draftable.length&&<p role="status">{suggestions} suggestions · {toAnswer.length} to answer here · {onSite.length} to finish on site · {hold.length} to verify</p>}
         </div>
-        {profile?<button disabled={working} className={s.link} onClick={()=>setProfile(null)}>Disconnect profile</button>:
-          <label>Answer profile · stays in this tab<input type="file" accept=".json" disabled={working} onChange={e=>{void connect(e.target.files?.[0]);e.target.value=''}}/></label>}
+        {profile?draftable.length>0&&<button className={s.link} disabled={working} onClick={updateSuggestions}>Update answer drafts</button>:
+          <ProfileLink disabled={working}/>}
       </div>}
       {forms.inspect&&(scans.length>0||forms.reading)&&<div className={q.scan}>
         {forms.reading?<><p role="status">Checking questions and drafting answers for {jobs.find(j=>j.id===forms.reading)?.company}… Nothing is being sent to the employer.</p>
@@ -301,7 +294,7 @@ export default function DailyQueue({linkIds,threads,setThreads,data,actor,profil
               {retryChecks.length!==scans.length&&<button className={s.btn} disabled={working} onClick={()=>inspect(scans.map(r=>r.job))}>Check {scans.length} {scans.length===1?'form':'forms'}</button>}</>}
       </div>}
       {saveable.length>1&&<div className={c.batch}><SaveAnswers batch rows={saveable} forms={forms} disabled={working}/></div>}
-      <div className={q.cards}>{rows.map(row=><ReviewItem key={row.job.id} {...{threads,setThreads,setProfile,readPosting,row,open,forms,inspect,paused}} step={steps[row.job.id]} note={notices.get(row.job.id)}
+      <div className={q.cards}>{rows.map(row=><ReviewItem key={row.job.id} {...{threads,setThreads,readPosting,row,open,forms,inspect,paused}} step={steps[row.job.id]} note={notices.get(row.job.id)}
         disabled={working||!applySelected} checked={!paused&&!!row.input&&selected.includes(row.signature)}
         toggle={()=>select(v=>v.includes(row.signature)?v.filter(x=>x!==row.signature):[...v,row.signature])}/>)}</div>
       <div className={q.send}>

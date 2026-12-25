@@ -14,7 +14,7 @@ export default function Sample(){
      <div className={s.scroll}>
        <label>Sample role<select value={index} onChange={e=>select(Number(e.target.value))}>{sampleJobs.map((j,i)=><option value={i} key={j.title}>{j.title} · {j.company}</option>)}</select></label>
        <p>{job.description}</p>
-       <Tailor key={index} job={job} sample profile={sampleProfile} setProfile={()=>{}} useDraft={()=>{}}/>
+       <Tailor key={index} job={job} sample profile={sampleProfile} useDraft={()=>{}}/>
      </div>
    </div>
  </main>

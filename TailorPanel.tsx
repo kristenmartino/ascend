@@ -1,8 +1,9 @@
 import {planStrategy} from './quality/strategy.mjs'
 import CareerLibrary from './CareerLibrary'
+import {ProfileLink,ProfileContext} from './CareerProfile'
 import {previewPlan} from './quality/selection.mjs'
-import {useEffect,useMemo,useRef,useState} from 'react'
-import {browserWrite,checkProfile,chooseLearning,compose,languageOptions,subset,writingInput} from './tailor.mjs'
+import {useContext,useEffect,useMemo,useRef,useState} from 'react'
+import {browserWrite,chooseLearning,compose,languageOptions,subset,writingInput} from './tailor.mjs'
 import {forApplication,nextSession} from './quality/session.mjs'
 import {descriptionKind} from './posting.mjs'
 import QualityPanel from './quality/QualityPanel'
@@ -24,7 +25,7 @@ export function Trace({trace}:any){
   </details>
 }
 
-export default function Tailor({job,profile,setProfile,useDraft,applicationEmail,sample=false,localGenerate}:any){
+export default function Tailor({job,profile,useDraft,applicationEmail,sample=false,localGenerate}:any){
   const [session,bind]=useState(()=>nextSession(null,profile,applicationEmail))
   const next=nextSession(session,profile,applicationEmail)
   if(next!==session)bind(next)
@@ -44,7 +45,8 @@ export default function Tailor({job,profile,setProfile,useDraft,applicationEmail
   const [useResume,chooseR]=useState(true)
   const [useLetter,chooseL]=useState(true)
   const [mode,selectMode]=useState('match')
-  const working=!!progress
+  const account=useContext(ProfileContext)
+  const working=!!progress||!!account?.saving
   useEffect(()=>{
     let live=true
     const model=(window as any).LanguageModel
@@ -57,15 +59,6 @@ export default function Tailor({job,profile,setProfile,useDraft,applicationEmail
   },[])
   useEffect(()=>{if(result)preview.current?.scrollIntoView({block:'start'})},[result])
   function clear(){show(null);fail('');tell('')}
-  async function readProfile(file:File){
-    if(!file)return
-    clear()
-    try{
-      if(file.size>1_000_000)throw Error('Choose a career profile smaller than 1 MB.')
-      const p=checkProfile(JSON.parse(await file.text()))
-      setProfile(p);pick('');exclude([]);add([]);setCourseChoices({})
-    }catch(e){fail(e instanceof SyntaxError?'Could not read this JSON file.':e.message)}
-  }
   const {plan,message}=useMemo<any>(()=>{
     if(!profile)return {}
     try{return {plan:previewPlan(profile,job,family,focus)}}catch(e){return {message:e.message}}
@@ -110,13 +103,13 @@ export default function Tailor({job,profile,setProfile,useDraft,applicationEmail
   return <section className={s.tailor} aria-label="Application tailoring">
     <div className={s.tailorHead}>
       <div className={s.eyebrow}>Application studio</div>
-      <h3>{profile?'Tailor to this role':'Connect your career profile'}</h3>
-      {profile?<><span>{profile.items.length} approved examples · {profile.roles.length} role families · {profile.date}</span>
-        {!sample&&<button className={s.link} disabled={working} onClick={()=>{clear();setProfile(null);exclude([]);add([]);setCourseChoices({});pick('')}}>Disconnect profile</button>}</>:
-        <><p>Choose Ascend-Profile.json on this device. It stays in this tab until you disconnect, refresh or sign out. Saving shares the selected materials, evidence IDs and review notes with your workspace.</p>
-        <label>Career profile<input type="file" accept=".json" onChange={e=>readProfile(e.target.files?.[0])}/></label></>}
+      <h3>Tailor to this role</h3>
+      {profile?<span>{profile.items.length} approved examples · {profile.roles.length} role families · {profile.date}</span>:
+        <><p>Save your career profile once to draft materials across Ascend.</p><ProfileLink disabled={working}/></>}
     </div>
-    {profile&&!sample&&<CareerLibrary {...{profile,job,plan}} disabled={working} setProfile={p=>{clear();setProfile(p);exclude([]);add([]);setCourseChoices({})}}/>}
+    {profile&&!sample&&<CareerLibrary {...{profile,job,plan}} disabled={working} setProfile={p=>{clear();void account.save(p);exclude([]);add([]);setCourseChoices({})}}/>}
+    {account?.saving&&<p role="status">Saving career profile…</p>}
+    {account?.error&&profile&&<p role="alert">{account.error} <ProfileLink/></p>}
     {issue&&<p className={s.caution} role="alert">{issue}</p>}
     {message&&<p className={s.caution}>{message}</p>}
     {plan&&<>

@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react'
 import {collectLinks,linkLimit,orderedCandidates,queueLinks} from './job-links.mjs'
 import {defaultCriteria} from './link-fit.mjs'
-import {checkProfile} from './tailor.mjs'
+import {ProfileLink} from './CareerProfile'
 import {candidates} from './daily.mjs'
 import s from './Workspace.module.css'
 import l from './JobLinks.module.css'
@@ -23,19 +23,12 @@ export function LinkPreferences({criteria,change,profile}:any){
     change({...criteria,skills,titles})
     warn('')
   }
-  async function suggestFile(file){
-    if(!file)return
-    try{
-      if(file.size>1000000)throw Error()
-      suggest(checkProfile(JSON.parse(await file.text())))
-    }catch{warn('Choose a valid career profile under 1 MB or enter the criteria below.')}
-  }
   return <details>
     <summary>Job link scoring criteria</summary>
     <p>Both members use these criteria. Saving changes updates automatically scored roles still waiting for drafts. Manual ratings stay as entered.</p>
-    <p>Optionally copy skill names and target titles from your profile. Review these shared lists before saving. The profile file stays on this device.</p>
-    {profile?<button className={s.link} onClick={()=>{try{suggest(profile)}catch(e){warn(e.message)}}}>Use connected profile</button>:
-      <label>Suggest from career profile<input type="file" accept=".json" onChange={e=>{suggestFile(e.target.files?.[0]);e.target.value=''}}/></label>}
+    <p>Optionally copy skill names and target titles from your profile. Review these shared lists before saving. Your full profile stays private.</p>
+    {profile?<button className={s.link} onClick={()=>{try{suggest(profile)}catch(e){warn(e.message)}}}>Use saved profile</button>:
+      <ProfileLink/>}
     {problem&&<p role="alert">{problem}</p>}
     {Object.entries({skills:'Skills',titles:'Target titles',locations:'Preferred locations'}).map(([k,label])=>
       <label key={k}>{label} · comma separated<textarea rows={k==='locations'?2:3} maxLength={5000} value={criteria[k]}
