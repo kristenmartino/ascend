@@ -213,16 +213,19 @@ export async function drive(page,meta,docs,beforeSubmit,guard=async()=>{}){
 
 // Wait only on the blank single-file review, before isolating the tab for
 // dropdown checks. Late setup can never promote a timed-out review.
-export async function reviewReady(page,meta,configured){
+export async function reviewReady(page,meta,configured,mark=()=>{}){
+  const stop=stage=>{mark(stage);return {ready:false}}
   const end=performance.now()+4500
   while(page.url()===meta.url){
     const shape=await page.evaluate(twoStepShape,null,true)
-    if(shape!==true&&shape!=='phone_pending')return {ready:false}
+    if(shape!==true&&shape!=='phone_pending')return stop('initial_shape')
     const check=await page.evaluate(inspectForm,meta)
     if(check.reason)return {reason:check.reason}
-    if(check.letter!==false||page.url()!==meta.url||performance.now()>=end)return {ready:false}
+    if(check.letter!==false)return stop('letter')
+    if(page.url()!==meta.url)return stop('destination')
+    if(performance.now()>=end)return stop(shape===true?'setup_timeout':'phone_timeout')
     const setup=configured()
-    if(setup===false)return {ready:false}
+    if(setup===false)return stop('setup_failed')
     if(shape===true&&setup===true)return {ready:true}
     await wait(100)
   }
@@ -277,6 +280,9 @@ async function runDirect(target,job,docs,guard,privateReview=false,twoStep=false
         : ok&&['GET','HEAD','OPTIONS'].includes(req.method())
     }
     let sealed=false,gate,setupRequest,configured
+    // Only fixed categories leave this handler. Never include request or
+    // response details, form text, sign-in state, or document metadata.
+    let stage='ready',setupState='absent'
     const pair=pairFor(target.url)
     const matching=target.provider==='greenhouse'&&(!!pair||boardMatches(target.url))
     if(docs&&twoStep)gate=await attachTwoStep(page,target,guard)
@@ -284,11 +290,18 @@ async function runDirect(target,job,docs,guard,privateReview=false,twoStep=false
     else{
       await page.setRequestInterception(true)
       if(matching)page.on('requestfailed',req=>{
-        if(req===setupRequest)configured=false
+        if(req===setupRequest){
+          configured=false
+          setupState='network'
+        }
       })
       if(matching)page.on('response',async res=>{
         if(res.request()===setupRequest){
-          const setup=await setupFor(res,!!pair).catch(()=>null)
+          const setup=await setupFor(res,!!pair,label=>{setupState=label}).catch(()=>{
+            setupState='body'
+            return null
+          })
+          if(setup)setupState='valid'
           if(configured===undefined)configured=!!setup
         }
       })
@@ -300,8 +313,11 @@ async function runDirect(target,job,docs,guard,privateReview=false,twoStep=false
         }
         if(matching&&!setupRequest&&req.frame()===page.mainFrame()&&isSetup(req,!!pair)){
           setupRequest=req
+          setupState='pending'
           return void req.continue().catch(()=>{})
         }
+        if(matching&&!setupRequest&&req.url().startsWith('https://boards.greenhouse.io/uncacheable_attributes/presigned_fields'))
+          setupState=req.frame()!==page.mainFrame()?'frame':'request_shape'
         void (read(req)?req.continue():req.abort()).catch(()=>{})
       })
     }
@@ -335,7 +351,7 @@ async function runDirect(target,job,docs,guard,privateReview=false,twoStep=false
       if(checked.reason&&!mismatch)return {reason:checked.reason}
       let ready=true
       if(matching&&!pair&&!privateReview&&!mismatch){
-        const result=await reviewReady(page,meta,()=>configured)
+        const result=await reviewReady(page,meta,()=>configured,label=>{stage=label})
         if(result.reason)return {reason:result.reason}
         ready=result.ready
       }
@@ -354,6 +370,28 @@ async function runDirect(target,job,docs,guard,privateReview=false,twoStep=false
       if(ready&&result.menusCheckedOffline&&configured&&page.url()===target.url&&await page.evaluate(twoStepShape,pair)){
         result.twoStepReady=true
         if(pair)result.twoFilesReady=true
+      }
+      if(matching&&!privateReview&&!pair&&result.menusCheckedOffline){
+        if(ready&&!result.twoStepReady)stage=page.url()!==target.url?'final_destination':!configured?'late_setup_loss':'final_shape'
+        if(stage==='initial_shape'||stage==='final_shape'){
+          const code=await page.evaluate(()=>{
+            const f=document.querySelector('form#application-form')
+            if(!f||f.method!=='get'||f.action!==location.href||f.target)return 1
+            if(f.querySelector('input[type=hidden],input[type=radio],button[formaction],input:checked,input[type=checkbox]'))return 2
+            if(f.querySelectorAll('input[type=file]').length!==1||!f.querySelector('input#resume[type=file]:enabled'))return 3
+            if(f.querySelectorAll('button[type=submit]').length!==1)return 4
+            const b=[...f.querySelectorAll('[role=combobox]')]
+            if(b.length!==4)return 5
+            if(b[0].id!=='country'||b[2].id!=='candidate-location'||b[3].id!=='question_9206145005')return 6
+            if(!f.querySelector('input#phone:enabled'))return 7
+            if(b[1].type!=='search'||!/^iti-\d+__search-input$/.test(b[1].id))return 8
+            return 0
+          }).catch(()=>null)
+          const detail=Number.isInteger(code)&&code>=0&&code<=8?
+            ['later_match','form','extra','files','button','count','fields','phone','search'][code]:'unknown'
+          stage+='_'+detail
+        }
+        console.info('Greenhouse inspection',stage,setupState)
       }
       return result
     }

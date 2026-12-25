@@ -237,3 +237,20 @@ test('setup received past the blank review deadline cannot validate a review',as
   }
   assert.deepEqual(await reviewReady(page,meta,()=>true),{ready:false})
 })
+
+test('anonymous review labels never reveal response details or promote invalid setup',async()=>{
+  const {reviewReady}=await import('./employer-browser.mjs')
+  const labels=[]
+  const record=label=>labels.push(label)
+  for(const status of [403,429,500,200]){
+    const res={status:()=>status,fromCache:()=>false,fromServiceWorker:()=>false,
+      headers:()=>({'content-type':'application/json'}),request:()=>({redirectChain:()=>[]}),
+      content:async()=>Buffer.from('{"url":"https://example.invalid/private"}')}
+    assert.equal(await setupFor(res,false,record),null)
+  }
+  const {page,meta}=probe()
+  assert.deepEqual(await reviewReady(page,meta,()=>false,record),{ready:false})
+  page.evaluate=async()=>false
+  assert.deepEqual(await reviewReady(page,meta,()=>true,record),{ready:false})
+  assert.deepEqual(labels,['forbidden','limited','status','origin','setup_failed','initial_shape'])
+})
