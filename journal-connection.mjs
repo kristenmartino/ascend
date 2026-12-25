@@ -63,11 +63,16 @@ export function connection(base,mode,config,connect=postgres){
       if(typeof operation!=='string'||!Object.hasOwn(allowed,operation)||!body)refuse()
       const keys=('member_id '+allowed[operation]).trim().split(' ')
       if(keys.length!==Object.keys(body).length||keys.some(k=>!Object.hasOwn(body,k)||body[k]==null))refuse()
-      const args=keys.map(k=>types[k]==='jsonb'?JSON.stringify(body[k]):body[k])
+      // postgres.js serializes JSONB itself. A pre-encoded string would store
+      // a scalar instead of the workspace or journal entry the RPC validates.
+      const values=keys.map(k=>body[k])
+      if(values.some((v,i)=>types[keys[i]]==='jsonb'&&
+        (typeof v!=='object'||v===null||Array.isArray(v)||typeof v.toJSON==='function')))refuse()
       const slots=keys.map((k,i)=>'$'+(i+1)+'::'+types[k]).join(',')
       // Every identifier and cast comes from the allowlist. All data is bound.
       const statement='select to_jsonb(r) as value from (select * from public.'+operation+'('+slots+')) r limit 2'
       return run(async sql=>{
+        const args=values.map((v,i)=>types[keys[i]]==='jsonb'?sql.json(v):v)
         const rows=await sql.unsafe(statement,args)
         if(!Array.isArray(rows)||rows.length>1)refuse()
         return rows[0]?.value
