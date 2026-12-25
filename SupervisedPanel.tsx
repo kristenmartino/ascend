@@ -1,58 +1,102 @@
+import {prepareWindow} from './blank-window.mjs'
+import GreenhouseTab from './submission/GreenhouseTab'
+import {configured} from './submission/greenhouse-tab.mjs'
 import {useEffect,useRef,useState} from 'react'
+import {watchAttempt} from './verification-return.mjs'
 import s from './Workspace.module.css'
 
 const messages={
   confirmed:'The Ascend journal records a confirmed employer receipt for this attempt. Do not resend.',
-  waiting:'Waiting for the original attempt to finish. Do not resend.',
+  waiting:'Waiting for a receipt for the original attempt. Do not resend.',
   unverified:'Prior activity is on hold. Do not resend. No confirmed receipt is recorded for this attempt.'
 }
 const blank={
   matched:'All six questions on the blank form match the approved review. This does not confirm a submission.',
   changed:'The blank form could not be matched to this review.',
-  verification:'The public page requires verification. The check stopped.',
+  human:'The blank page displayed a human verification prompt. The check stopped and closed the page.',
+  email:'The blank page displayed an email verification step. Ascend cannot receive or enter a code.',
+  login:'The blank page requested sign-in. A Greenhouse sign-in would not confirm receipt.',
+  verification:'The public page could not be verified. No live verification session is available here.',
   unavailable:'The blank form is unavailable.'
 }
 
 export default function SupervisedPanel({check,job,busy}:any){
-  const [message,note]=useState(''),[form,report]=useState(''),[waiting,wait]=useState('')
-  const latest=useRef(check),active=useRef(false),started=useRef(false)
-  const pending=useRef(false),remaining=useRef(5),timer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined)
+  const [state,setState]=useState<any>({})
+  const [proof,allow]=useState<Awaited<ReturnType<typeof prepareWindow>>>(null)
+  const [opened,mark]=useState(false)
+  const currentProof=useRef<Awaited<ReturnType<typeof prepareWindow>>>(null)
+  const latest=useRef(check),watch=useRef<ReturnType<typeof watchAttempt>|null>(null)
   latest.current=check
-  async function read(inspect=false){
-    if(!active.current||pending.current)return
-    clearTimeout(timer.current)
-    pending.current=true
-    wait(inspect?'form':'journal')
-    note('')
-    if(inspect)report('')
-    try{
-      const state=await latest.current(job.id,job.dispatch.version,inspect)
-      if(!active.current)return
-      if(state?.held!==true||state.receiptPaused!==true||!state.prior||
-        !Object.hasOwn(messages,state.tracking)||inspect&&!Object.hasOwn(blank,state.inspection))throw Error()
-      note(messages[state.tracking as keyof typeof messages])
-      if(inspect)report(blank[state.inspection as keyof typeof blank])
-      if(state.tracking==='waiting'&&remaining.current-->0)
-        timer.current=setTimeout(()=>{if(!document.hidden)void read()},5000)
-    }catch{
-      if(active.current){report('');note('Status unavailable. Refresh Ascend to check the original record. Do not resend.')}
-    }finally{pending.current=false;if(active.current)wait('')}
+  const {id,dispatch}=job
+  const {id:attemptId,version}=dispatch
+  useEffect(()=>{
+    let timer:ReturnType<typeof setTimeout>
+    function clear(){
+      clearTimeout(timer)
+      currentProof.current?.close()
+      currentProof.current=null
+      allow(null)
+      mark(false)
+    }
+    clear()
+    if(busy)return
+    const observer=watchAttempt({
+      read:async(inspect:boolean,signal:AbortSignal)=>{
+        if(inspect)clear()
+        const status=await latest.current(id,version,attemptId,inspect,signal)
+        if(inspect&&status?.inspection==='matched'){
+          const next=await prepareWindow(job,status,signal)
+          if(!next||signal.aborted)throw Error()
+          currentProof.current=next
+          allow(next)
+          timer=setTimeout(clear,120000)
+        }
+        return status
+      },
+      show:next=>{
+        if(!next.loading&&next.tracking!=='unverified')clear()
+        setState(old=>next.loading?{...old,...next}:next)
+      }
+    })
+    watch.current=observer
+    void observer.refresh()
+    return ()=>{clearTimeout(timer);currentProof.current=null;observer.stop();watch.current=null}
+  },[id,version,attemptId,busy,dispatch.url])
+  const canOpen=!!proof&&proof.fresh()&&state.tracking==='unverified'&&!busy
+  const pending=dispatch.state==='running'&&state.tracking==='waiting'
+  async function recheck(){
+    const result=await watch.current?.refresh()
+    return pending?result==='waiting':result==='unverified'&&currentProof.current?.fresh()===true
   }
-  useEffect(()=>{
-    active.current=true
-    return ()=>{active.current=false;clearTimeout(timer.current)}
-  },[])
-  useEffect(()=>{
-    if(!busy&&!started.current){started.current=true;void read()}
-  },[busy])
+  const canInspect=dispatch.state==='uncertain'&&(state.tracking==='unverified'||state.loading==='form')
   return <section className={s.posting} aria-label="Supervised browser">
     <strong>Supervised browser · On hold</strong>
     <p>Workspace and server submissions are paused. Receipt sync is off.</p>
-    <p role="status">{waiting?'Checking the original record…':message}</p>
-    <button type="button" className={s.btn} disabled={busy||!!waiting} onClick={()=>read()}>Check Ascend status</button>
-    <p>The browser can check the blank employer form without sending your answers or documents.</p>
-    <button type="button" className={s.btn} disabled={busy||!!waiting} onClick={()=>read(true)}>
-      {waiting==='form'?'Checking blank form…':'Check blank form'}</button>
-    <p role="status">{form}</p>
+    <p role="status">{state.loading?'Checking the original record…':state.error?
+      'Status unavailable. Refresh Ascend to check the original record. Do not resend.':
+      messages[state.tracking as keyof typeof messages]}</p>
+    {state.tracking==='waiting'&&<p>Only you can respond to a verification prompt in your original Greenhouse tab.
+      Ascend can check this record when you return. A completed prompt does not confirm receipt.</p>}
+    <button type="button" className={s.btn} disabled={busy||!!state.loading} onClick={()=>watch.current?.refresh()}>Check Ascend status</button>
+    {canInspect&&<>
+      <p>The browser can check the blank employer form without sending your answers or documents.
+        It cannot reopen your previous application session.</p>
+      <button type="button" className={s.btn} disabled={busy||!!state.loading} onClick={()=>watch.current?.refresh(true)}>
+        {state.loading==='form'?'Checking blank form…':'Check blank form'}</button>
+      <p role="status">{blank[state.inspection as keyof typeof blank]}</p>
+      {canOpen&&<div>
+        <p>Open the public posting in a new tab for viewing only. Your browser may autofill saved details.
+          Do not enter information or submit the form.</p>
+        <button type="button" className={s.btn} disabled={opened||!!state.loading} onClick={e=>{
+          if(!opened&&!state.loading&&proof?.open(e.nativeEvent,()=>watch.current?.refresh()))mark(true)
+        }}>Open blank Greenhouse form</button>
+        {opened&&<p role="status">Tab requested. If it was blocked, allow pop-ups and check the blank form again.</p>}
+      </div>}
+      {!canOpen&&state.inspection==='matched'&&!state.loading&&<p>Check the blank form again to open a fresh preview.</p>}
+    </>}
+    {configured()&&!busy&&(pending||canOpen)&&<details>
+      <summary>Optional Chrome helper</summary>
+      <GreenhouseTab key={attemptId} url={dispatch.url} busy={!!state.loading} read={recheck}/>
+    </details>}
   </section>
 }
