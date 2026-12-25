@@ -1,6 +1,10 @@
 # Ascend
 
-Use Node 22.17+ or 24+ and run npm ci, npm test, then npm run dev. The predev and prebuild hooks create the Next.js Pages Router entry if absent. The app uses a single shared Supabase pilot workspace. For account profiles, install the separate table described below before deploying the app.
+Use Node 22.19+ or 24+ and run npm ci, npm test, then npm run dev. The predev and prebuild hooks create the Next.js Pages Router entry if absent. The app uses a single shared Supabase pilot workspace. For account profiles, install the separate table described below before deploying the app.
+
+## Optional blank browser
+
+The original applicant can start a metered Vercel Sandbox from an eligible held review. This requires project OIDC. Each session lasts up to 15 minutes including startup. Only the public job page and its static assets load after installation. The browser then goes offline. The status controls can check or close that blank page. They cannot resume an application, answer verification prompts or change the submission journal. If the review changes or access is lost, you may lose the close control. A running session can still incur charges until its original time limit.
 
 ## Optional hosted drafting
 

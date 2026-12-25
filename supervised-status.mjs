@@ -1,5 +1,5 @@
 // An applicant can read only the journal entry for the current saved attempt.
-// No receipt projection, grant, retry, worker session or applicant input.
+// Browser commands operate on an isolated blank page, never on a delivery session.
 import {createHash} from 'node:crypto'
 import {isDeepStrictEqual as same} from 'node:util'
 import {submissionHold} from './submission-pause.mjs'
@@ -8,9 +8,12 @@ import {destination,packet,reviewCommitment} from './delivery.mjs'
 import {matchesRecipient} from './signed-materials.mjs'
 import {workspaceStore,validReceipt} from './application-service.mjs'
 import {keys} from './history-check.mjs'
+import {requestBudget} from './delivery-budget.mjs'
 import {connection} from './journal-connection.mjs'
-import {reviewedQuestions} from './greenhouse-menus.mjs'
+import {boardMatches,reviewedQuestions} from './greenhouse-menus.mjs'
 import {inspectHeldBoard} from './supervised-inspection.mjs'
+
+import {browserAction,browserModes,browserResult} from './browser-state.mjs'
 
 const closed={status:423},denied={status:403}
 function allowed(input){
@@ -18,10 +21,10 @@ function allowed(input){
     typeof input.attemptId!=='string'||!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(input.attemptId)||
     input.version!==2||!Number.isSafeInteger(input.revision)||input.revision<0)return false
   return Object.keys(input).sort().join()===(
-    input.action==='inspect'?'action,attemptId,id,revision,version':'attemptId,id,revision,version')
+    input.action==='inspect'||browserAction(input.action)?'action,attemptId,id,revision,version':'attemptId,id,revision,version')
 }
 
-async function readAttempt(job,actor,log){
+async function readAttempt(job,actor,log,pin){
   const v=job.versions?.at(-1),form=v?.reviewedForm,r=job.dispatch
   const target=destination(job)
   if(!r?.id||r.by!==actor||r.email!==actor||'initiatedBy' in r||r.version!==2||
@@ -52,6 +55,11 @@ async function readAttempt(job,actor,log){
   const p=event.payload,o=p?.outcome
   if(!o?.reason||!Number.isFinite(Date.parse(p.at)))return
   if(state!=='running'&&(p.at!==finishedAt||o.reason!==reason||o.letter!==letter))return
+  if(pin&&o.reason==='uncertain'&&state==='uncertain'){
+    pin.start=start.event_id
+    pin.head=event.event_id
+    pin.digest=s.reviewDigest
+  }
   if(o.reason!=='confirmed')return 'unverified'
   // Only the server's durable, verified result is affirmative. The journal
   // stores answer pairs, not the employer HTML, challenge or raw receipt.
@@ -62,8 +70,9 @@ async function readAttempt(job,actor,log){
   return 'confirmed'
 }
 
-export async function statusOnly(input,store,applicant=matchesRecipient,inspect=inspectHeldBoard){
+export async function statusOnly(input,store,applicant=matchesRecipient,inspect=inspectHeldBoard,host=null){
   if(!submissionHold||!receiptSyncHold||store.held!==true||!allowed(input))return closed
+  let cleanup
   try{
     const actor=await store.account(),owner=store.owner()
     if(!owner||!actor||!store.candidate(owner)||!await applicant(actor))return denied
@@ -75,10 +84,26 @@ export async function statusOnly(input,store,applicant=matchesRecipient,inspect=
     // The viewer identifies the attempt it originally opened. Read the ID only
     // from the authenticated workspace and stop on a stale or replaced record.
     if(job.dispatch?.id!==input.attemptId)return closed
-    const tracking=await readAttempt(job,actor,store.log)
+    const mode=browserAction(input.action)?browserModes[input.action]:null
+    const pin=mode?{}:null
+    const tracking=await readAttempt(job,actor,store.log,pin)
     if(!tracking)return closed
     const result={status:200,held:true,receiptPaused:true,prior:true}
-    if(input.action==='inspect'){
+    if(mode){
+      if(!host?.project||!pin.start||!pin.head||tracking!=='unverified'||job.dispatch.state!=='uncertain'||
+        !boardMatches(job.url,host.board)||typeof host.run!=='function')return closed
+      const {url,title,company,reqId}=job
+      if(![url,title,company,reqId].every(x=>typeof x==='string'&&x.trim()))return closed
+      const binding=createHash('sha256').update(JSON.stringify(['ascend.blank.v1',host.project,owner,
+        input.id,input.revision,input.version,input.attemptId,pin.start,pin.head,pin.digest])).digest('hex')
+      const invoke=mode=>host.run({mode,binding,job:{url,title,company,reqId}})
+      // Compensate only for an explicit open, always using the original
+      // binding. Never close a different session after an account switch.
+      if(mode==='open')cleanup=()=>invoke('close')
+      const value=await invoke(mode)
+      if(!browserResult(input.action,value))return closed
+      result.browser=value
+    }else if(input.action==='inspect'){
       if(tracking!=='unverified'||job.dispatch.state!=='uncertain')return closed
       const {url,title,company,reqId}=job
       const value=await inspect({url,title,company,reqId})
@@ -89,9 +114,16 @@ export async function statusOnly(input,store,applicant=matchesRecipient,inspect=
     const latest=await store.read()
     if(latest?.revision!==input.revision||latest.data?.automatedSubmissionsPaused!==true||
       !same(latest.data.jobs.filter(j=>j.id===input.id),jobs))return closed
-    if(input.action==='inspect'&&await readAttempt(job,actor,store.log)!==tracking)return closed
+    if(mode){
+      const latestPin={}
+      if(await readAttempt(job,actor,store.log,latestPin)!==tracking||!same(pin,latestPin))return closed
+      cleanup=null
+    }else if(input.action==='inspect'&&await readAttempt(job,actor,store.log)!==tracking)return closed
     return {...result,tracking}
   }catch{return closed}
+  finally{
+    if(cleanup)try{await cleanup()}catch{/* The isolated page also has a hard lifetime. */}
+  }
 }
 
 // The channel's only capabilities here are the two member-bound reads.
@@ -119,7 +151,12 @@ export default async function handler(req,res){
       if(!config||config===process.env.ASCEND_DELIVERY_DB)throw Error('Unavailable')
       return channel??=connection(base,'recovery',config)
     })
-    const result=await statusOnly(req.body,workspaceStore(base,key,auth,fetch,reader))
+    const host={
+      project:base,
+      run:async options=>(await import('./hosted-browser.mjs')).heldBrowser(options)
+    }
+    const result=await statusOnly(req.body,workspaceStore(base,key,auth,fetch,reader,
+      requestBudget(undefined,browserAction(req.body?.action))),matchesRecipient,inspectHeldBoard,host)
     return res.status(result.status).json(result)
   }catch{return res.status(403).end()}
   finally{await channel?.close()}

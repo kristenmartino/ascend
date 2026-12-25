@@ -132,3 +132,33 @@ test('Blank page classification distinguishes visible prompts from passive conte
       assert.equal(requests,0)
     }finally{await browser.close()}
   })
+
+test('a private blank session requires an explicit action each time, including after the tab returns',async()=>{
+  const gate=Promise.withResolvers()
+  const w=fixture([state('unverified'),gate.promise,{...state('unverified'),browser:'inactive'}])
+  await w.refresh('browser-open')
+  assert.equal(w.calls.length,0)
+  await w.refresh()
+  const first=w.refresh('browser-open')
+  await w.refresh('browser-open')
+  w.move(true);w.move(false)
+  gate.resolve({...state('unverified'),browser:'ready'})
+  assert.equal(await first,'unverified')
+  assert.equal(w.updates.at(-1).browser,'ready')
+  await w.tick()
+  await w.refresh('browser-read')
+  assert.equal(w.updates.at(-1).browser,'inactive')
+  assert.deepEqual(w.calls.map(c=>c.inspect),[false,'browser-open','browser-read'])
+  w.stop()
+})
+test('a host reply cannot replace a journal receipt or imply the application is ready',async()=>{
+  for(const reply of [{...state('confirmed'),browser:'ready'},{...state('unverified'),browser:'submitted'},
+     {...state('unverified'),browser:'ready',inspection:'matched'},state('unverified')]){
+    const w=fixture([state('unverified'),reply])
+    await w.refresh()
+    await w.refresh('browser-read')
+    assert.deepEqual(w.updates.at(-1),{error:true})
+    assert.equal(w.timers.size,0)
+    w.stop()
+  }
+})

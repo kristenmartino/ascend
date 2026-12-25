@@ -5,12 +5,13 @@
     "dev": "next dev --webpack",
     "build": "next build --webpack",
     "start": "next start",
-    "test": "node --test completion.test.mjs hybrid.test.mjs blank-window.test.mjs submission/greenhouse-tab.test.mjs verification-return.test.mjs supervised-inspection.test.mjs supervised-status.test.mjs journal-connection.test.mjs release-window.test.mjs country.test.mjs helper.test.mjs greenhouse-packet.test.mjs greenhouse-two-step.test.mjs web-pilot.test.mjs protected-service.test.mjs receipt-browser.test.mjs receipt-layout.test.mjs form-browser.test.mjs ranking.test.mjs link-fit.test.mjs job-links.test.mjs workflow.test.mjs routing-compatibility.test.mjs history/*.test.mjs workday/*.test.mjs tailor.test.mjs posting.test.mjs delivery.test.mjs daily.test.mjs draft-review.test.mjs reconcile.test.mjs standing.test.mjs assist.test.mjs screening.test.mjs review.test.mjs application-privacy.test.mjs salary-intent.test.mjs project-comparison.test.mjs planner.test.mjs career.test.mjs table-order.test.mjs eval/materials/compare.test.mjs quality/*.test.mjs routing/*.test.mjs career-profile.test.mjs foundations.test.mjs",
+    "test": "node --test completion.test.mjs hybrid.test.mjs blank-window.test.mjs submission/greenhouse-tab.test.mjs verification-return.test.mjs supervised-inspection.test.mjs supervised-status.test.mjs hosted-browser.test.mjs journal-connection.test.mjs release-window.test.mjs country.test.mjs helper.test.mjs greenhouse-packet.test.mjs greenhouse-two-step.test.mjs web-pilot.test.mjs protected-service.test.mjs receipt-browser.test.mjs receipt-layout.test.mjs form-browser.test.mjs ranking.test.mjs link-fit.test.mjs job-links.test.mjs workflow.test.mjs routing-compatibility.test.mjs history/*.test.mjs workday/*.test.mjs tailor.test.mjs posting.test.mjs delivery.test.mjs daily.test.mjs draft-review.test.mjs reconcile.test.mjs standing.test.mjs assist.test.mjs screening.test.mjs review.test.mjs application-privacy.test.mjs salary-intent.test.mjs project-comparison.test.mjs planner.test.mjs career.test.mjs table-order.test.mjs eval/materials/compare.test.mjs quality/*.test.mjs routing/*.test.mjs career-profile.test.mjs foundations.test.mjs",
     "predev": "node prepare.mjs",
     "prebuild": "node prepare.mjs && node --test career.test.mjs"
   },
   "dependencies": {
     "@sparticuz/chromium": "158.0.1",
+    "@vercel/sandbox": "5.4.1",
     "fflate": "0.8.2",
     "next": "16.5.1",
     "parse5": "8.0.0",

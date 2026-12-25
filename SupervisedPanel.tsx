@@ -1,3 +1,4 @@
+import BlankSession from './BlankSession'
 import {prepareWindow} from './blank-window.mjs'
 import GreenhouseTab from './submission/GreenhouseTab'
 import {configured} from './submission/greenhouse-tab.mjs'
@@ -41,13 +42,13 @@ export default function SupervisedPanel({check,job,busy}:any){
     clear()
     if(busy)return
     const observer=watchAttempt({
-      read:async(inspect:boolean,signal:AbortSignal)=>{
+      read:async(inspect:boolean|string,signal:AbortSignal)=>{
         // A manual read also satisfies the one outstanding refresh. Cancel
         // the timer before awaiting authentication so it cannot race this read.
         if(inspect)clear()
         else currentProof.current?.cancelReturn()
         const status=await latest.current(id,version,attemptId,inspect,signal)
-        if(inspect&&status?.inspection==='matched'){
+        if(inspect===true&&status?.inspection==='matched'){
           const next=await prepareWindow(job,status,signal)
           if(!next||signal.aborted)throw Error()
           currentProof.current=next
@@ -78,7 +79,7 @@ export default function SupervisedPanel({check,job,busy}:any){
   return <section className={s.posting} aria-label="Supervised browser">
     <strong>Supervised browser · On hold</strong>
     <p>Workspace and server submissions are paused. Receipt sync is off.</p>
-    <p role="status">{state.loading?'Checking the original record…':state.error?
+    <p role="status">{state.loading==='browser'?'Rechecking access and the original record…':state.loading?'Checking the original record…':state.error?
       'Status refresh failed. Select Check Ascend status to try again. Do not resend.':
       messages[state.tracking as keyof typeof messages]}</p>
     {!busy&&!state.loading&&state.checkedAt&&<p role="status">Ascend status checked at {state.checkedAt}.</p>}
@@ -86,6 +87,7 @@ export default function SupervisedPanel({check,job,busy}:any){
       Ascend can check this record when you return. A completed prompt does not confirm receipt.</p>}
     <button type="button" className={s.btn} disabled={busy||!!state.loading} onClick={()=>watch.current?.refresh()}>Check Ascend status</button>
     {canInspect&&<>
+      <BlankSession state={state} busy={busy} request={(action:string)=>watch.current?.refresh(action)}/>
       <p>The browser can check the blank employer form without sending your answers or documents.
         It cannot reopen your previous application session.</p>
       <button type="button" className={s.btn} disabled={busy||!!state.loading} onClick={()=>watch.current?.refresh(true)}>
