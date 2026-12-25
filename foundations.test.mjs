@@ -60,3 +60,69 @@ test('private profile round trip drops temporary choices, batch uses the same pl
   assert.equal(staged.jobs[0].tailoring.foundation.mode,'start')
   assert(!JSON.stringify(staged).includes(ref.key))
 })
+
+const labels=['Product Manager / Product Owner','AI Product Manager','AI Technical Product Manager',
+  'AI Solutions Architect','Data Product Manager','Project Manager / Delivery Lead',
+  'Data Analyst','Data Product Analyst','BI Analyst','Product Manager / Business Analyst']
+function library(){
+  // Equal content isolates the responsibility signals. Only the last reference
+  // belongs to the other family, which the previous filter would eliminate.
+  return addFoundations(p,labels.map((label,i)=>({label,key:String(i).padStart(64,'0'),
+    family:i===9?'delivery':'bi',related:[],ids:['report','accuracy'],skills:[],exact:[],skillsLast:false})))
+}
+test('each of ten foundations can win for the same title and role family based on the posting',()=>{
+  const profile=library()
+  const duties=[
+    'Own the product roadmap and prioritize the backlog. Run sprint planning as product owner.',
+    'Define the product roadmap for generative AI, LLMs and model evaluation.',
+    'Own the technical product roadmap for AI infrastructure, developer tools and APIs.',
+    'Lead client technical discovery and AI solutions architecture. Build a proof of concept and technical demos.',
+    'Define a product roadmap for data platforms with data engineering. Manage data governance.',
+    'Own project management, implementation plans, milestones and cutover for onboarding.',
+    'Analyze data using SQL and Python. Apply statistics to understand trends.',
+    'Measure product analytics, customer retention, conversion rates and user behavior with SQL.',
+    'Develop Power BI dashboards and reporting with semantic models and DAX.',
+    'Gather business requirements, map workflows, document user stories, UAT and functional specifications.'
+  ]
+  for(const [i,description] of duties.entries()){
+    const role={...job,title:'Senior Specialist',description}
+    const plan=previewPlan(profile,role,'bi')
+    assert.equal(plan.references.star?.label,labels[i],description)
+    const reversed={...profile,library:{...profile.library,stars:profile.library.stars.toReversed()}}
+    assert.equal(previewPlan(reversed,role,'bi').references.star?.label,labels[i])
+  }
+})
+test('specialist titles keep their meaning in either order and duties can outweigh the title',()=>{
+  const profile=library()
+  const pick=(title,description)=>previewPlan(profile,{...job,title,description}).references.star?.label
+  for(const title of ['Product Manager, AI','AI Product Manager','Product Manager']){
+    assert.equal(pick(title,'Drive the roadmap for generative AI, model evaluation and machine learning.'),labels[1])
+  }
+  for(const title of ['Product Manager, Data Platform','Data Product Manager','Product Manager, Data']){
+    assert.equal(pick(title,'Define the roadmap for data products and the data platform with data engineering.'),labels[4])
+  }
+  assert.equal(pick('Product Owner','Manage the product backlog, prioritize user stories and workflows, and lead sprint planning.'),labels[0])
+  assert.equal(pick('Systems Analyst','Document workflows, data mapping, user stories and acceptance criteria for Salesforce.'),labels[9])
+  assert.equal(pick('Pricing Analyst','Build pricing dashboards in Tableau and deliver monthly reporting.'),labels[8])
+  assert.equal(pick('BI Analyst','Map Salesforce workflows, user stories, functional requirements and UAT.'),labels[9])
+})
+test('linked evidence breaks ties across families and daily preparation uses the winning plan privately',async()=>{
+  const profile=library()
+  const refs=profile.library.stars
+  const first={...refs[0],label:'Consultant'}
+  const last={...refs[9],label:'Consultant',ids:['launch','mapping']}
+  const pair={...profile,library:{...profile.library,stars:[first,last]}}
+  const role={...job,id:'fresh',title:'Specialist',status:'Saved',versions:[],resume:'',
+    description:'Test order imports with branch managers before launch. Map order fields between two systems and document exceptions for customer support.'}
+  assert.equal(previewPlan(pair,role,'bi').references.star.key,last.key)
+  assert.equal(previewPlan(pair,{...role,description:job.description},'bi').references.star.key,first.key)
+  const target={...role,description:'Gather business requirements. Map workflows, document user stories, UAT and functional specifications.'}
+  refs[9].ids=['mapping','launch']
+  const plan=previewPlan(profile,target)
+  assert.equal(plan.references.star.label,labels[9])
+  const staged=await prepareDay(fictional(workspace({jobs:[target]})),[target.id],profile,'actor')
+  const expected=compose(profile,target,{...plan,learning:chooseLearning(plan)})
+  assert.equal(staged.jobs[0].resume,expected.resume)
+  assert.deepEqual(staged.jobs[0].tailoring.foundation,expected.trace.foundation)
+  for(const ref of refs)assert(!JSON.stringify(staged).includes(ref.key))
+})
