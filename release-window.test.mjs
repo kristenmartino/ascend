@@ -106,3 +106,24 @@ test('the third stopped run remains unresolved and never authorizes the applicat
     assert.equal(boundaryReview({...job,dispatch:{...dispatch,...change}},actor),false)
   assert.equal(windowRequest({...input,revision:70},'send'),false)
 })
+
+test('the fourth stopped run remains unresolved and never authorizes the application from the client',()=>{
+  const actor=input.email
+  const dispatch={id:'fourth',state:'uncertain',reason:'uncertain',version:2,by:actor,email:actor,
+    screenDigest:formKey,answerCount:6,url:input.destination,letter:false,finishedAt:'2026-12-24T13:00:00Z'}
+  const v={number:2,approvedBy:actor,reviewedForm:{jobId:input.id,version:2,digest:formKey,letter:false,answers:input.screen.answers}}
+  const job={id:input.id,reqId:'105',status:'Approved',company:'Sample',title:'Analyst',url:input.destination,
+    versions:[{number:1},v],dispatch,attemptIds:['first','second','third','fourth']}
+  const data={automatedSubmissionsPaused:true,jobs:[job]},copy=structuredClone(job)
+  assert.equal(boundaryReview(job,actor,73),true)
+  assert.equal(boundaryReview(job,'other',73),false)
+  bindHistory(data,{owner:'actor',session:'fixture',revision:73,items:historyItems('actor',[],0),complete:true,current:()=>true})
+  assert.equal(reviewedPacket(data,job,actor,73).packet.dispatch,undefined)
+  assert.deepEqual(job,copy)
+  assert.throws(()=>requireClear(data,job))
+  for(const ids of [['fourth'],['a','b','fourth'],['a','','b','fourth'],['a','b','b','fourth'],['a','b','c','d','fourth'],['a','b','c','third']])
+    assert.equal(boundaryReview({...job,attemptIds:ids},actor,73),false)
+  for(const change of [{state:'confirmed'},{reason:'unverified'},{letter:true},{initiatedBy:actor},{finishedAt:''}])
+    assert.equal(boundaryReview({...job,dispatch:{...dispatch,...change}},actor,73),false)
+  assert.equal(windowRequest({...input,revision:73},'send'),false)
+})

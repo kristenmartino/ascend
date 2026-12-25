@@ -32,7 +32,7 @@ export default function ApplyPanel({supervisedStatus,oneReview,reviewRole,beginR
   const priorManual=run?.state==='manual'||job.versions.some((v:any)=>v.dispatch?.state==='manual')
   const personal=priorManual&&!locked&&!direct&&(!route||route.provider==='dice')
   const listing=personal&&safeUrl(route?.url||job.url)
-  const boundary=!!oneReview&&reviewRole==='applicant'&&paused&&!dirty&&boundaryReview(job,actor)
+  const boundary=!!oneReview&&reviewRole==='applicant'&&paused&&!dirty&&boundaryReview(job,actor,73)
   const check=forms.report(boundary?{...job,dispatch:undefined,attemptIds:undefined}:job)
   const screen=needsScreen(direct)
   const manual=manualFinish(direct,check)
@@ -42,7 +42,7 @@ export default function ApplyPanel({supervisedStatus,oneReview,reviewRole,beginR
       const saved=data.jobs.find(j=>j.id===job.id)
       if(dirty||saved?.dispatch?.id!==job.dispatch.id||JSON.stringify(saved.versions)!==JSON.stringify(job.versions))
         throw Error('Check the original version.')
-      const {view,packet}=reviewedPacket(data,saved,actor)
+      const {view,packet}=reviewedPacket(data,saved,actor,73)
       return reviewRow(view,packet,email,check)
     }catch{return {job,issue:'Refresh to check prior applications.',input:null}}
   },[boundary,data,job,actor,email,check,dirty])
@@ -100,7 +100,7 @@ export default function ApplyPanel({supervisedStatus,oneReview,reviewRole,beginR
       <p>Continue personally only if you confirm the application was never received. If it was received, record it once in Submission.</p>
       {route&&<p>{route.text}</p>}
       {!dirty&&!busy&&docs&&listing&&<a className={s.link} href={listing} target="_blank" rel="noopener noreferrer">Open the saved {route?'Dice ':''}posting</a>}
-    </div>:boundary?<p>The last résumé upload could not be verified. Ascend must verify that no earlier attempt sent the application before you can send this version once.</p>:locked?<p>Check for confirmation before continuing. Do not resend.</p>:target?<p>Destination · <a className={s.link} href={target.url} target="_blank" rel="noopener noreferrer">{new URL(target.url).hostname}</a></p>:
+    </div>:boundary?<p>The last résumé upload succeeded. No application receipt was recorded. Ascend must verify that no prior application was sent before a one-time permission can be used.</p>:locked?<p>Check for confirmation before continuing. Do not resend.</p>:target?<p>Destination · <a className={s.link} href={target.url} target="_blank" rel="noopener noreferrer">{new URL(target.url).hostname}</a></p>:
       (route||screen)&&!locked?<p>{row?.issue||route?.text}</p>:<p>Use the approved files to finish on the employer site.</p>}
     {screen&&(boundary||(!locked&&!hasAttempt(job)))&&<>
       {target&&<p>{row.issue}</p>}

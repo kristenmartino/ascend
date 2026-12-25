@@ -198,8 +198,8 @@ export default function Home() {
     if(!snapshot||snapshot.preview||session.current!==auth)throw Error('Sign in first.')
     const job=snapshot.data.jobs.find(j=>j.id===id)
     const check=()=>{
-      if(!once&&!privateTab&&role==='applicant'&&snapshot.revision===70&&version===2&&boundaryReview(job,auth.user.email)){
-        reviewedPacket(snapshot.data,job,auth.user.email)
+      if(!once&&!privateTab&&role==='applicant'&&snapshot.revision===73&&version===2&&boundaryReview(job,auth.user.email,snapshot.revision)){
+        reviewedPacket(snapshot.data,job,auth.user.email,snapshot.revision)
         return
       }
       if(!once)return requireDraftInspection(snapshot.data,job,auth.user.email,version,privateTab)
@@ -265,18 +265,18 @@ export default function Home() {
       (!auth.expires_at||auth.expires_at*1000>Date.now())}
   }
   async function oneReview(input:any,phase:'check'|'send',progress?:(step:Step)=>void){
-    if(!snapshot||snapshot.preview||snapshot.revision!==70||role!=='applicant'||
+    if(!snapshot||snapshot.preview||snapshot.revision!==73||role!=='applicant'||
       snapshot.data.automatedSubmissionsPaused!==true||writing.current)throw Error(pauseMessage)
     const current=session.current,start=generation.current
     const job=snapshot.data.jobs.find(j=>j.id===input.id)
     if(!current||job?.versions.at(-1)?.approvedBy!==snapshot.actor)throw Error(pauseMessage)
     requireReview(snapshot.data,input,snapshot.revision)
-    const {view,packet}=reviewedPacket(snapshot.data,job,snapshot.actor)
+    const {view,packet}=reviewedPacket(snapshot.data,job,snapshot.actor,snapshot.revision)
     requireClear(view,packet,{destination:input.destination})
     const request=await singleApproval(packet,{...input,revision:snapshot.revision})
     if(current!==session.current||start!==generation.current||writing.current)throw Error(pauseMessage)
     requireReview(snapshot.data,input,snapshot.revision)
-    reviewedPacket(snapshot.data,job,snapshot.actor)
+    reviewedPacket(snapshot.data,job,snapshot.actor,snapshot.revision)
     requireClear(view,packet,{destination:request.destination})
     const result=await sendOne(request,snapshot.revision,phase,step=>{
       if(current===session.current&&start===generation.current)progress?.(step)
@@ -453,7 +453,7 @@ export default function Home() {
 
   const workspaceView=snapshot?<Workspace reviewRole={snapshot.preview?'applicant':role} key={refreshId} data={snapshot.data} actor={snapshot.actor} preview={snapshot.preview}
       supervisedStatus={!snapshot.preview&&role==='applicant'&&reviewOwner&&session.current?.user.id===reviewOwner?supervisedStatus:undefined}
-      oneReview={!snapshot.preview&&role==='applicant'&&snapshot.revision===70&&snapshot.data.automatedSubmissionsPaused===true?oneReview:undefined}
+      oneReview={!snapshot.preview&&role==='applicant'&&snapshot.revision===73&&snapshot.data.automatedSubmissionsPaused===true?oneReview:undefined}
       privatePanel={!snapshot.preview&&reviewOwner&&session.current?.user.id===reviewOwner?
         (props:any)=><SignedMaterials {...props} key={reviewOwner} access={materialsAccess} issue={importIssue}/>:null}
       profileAccess={profileAccess} careerAccess={careerAccess} studyLinks={studyLinks} planHistory={planHistory} owner={session.current?.user.id||"preview"}
