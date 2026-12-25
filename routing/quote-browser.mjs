@@ -44,19 +44,29 @@ try{
   if(path==='/api/draft'&&req.method()==='POST'){
    const b=JSON.parse(req.postData())
    const spending={spent:sends.length?'300000000':'299999999',seen,unverified:'1000000'}
-   if(b.action==='status')return json({spending})
+   if(b.action==='status'){
+    assert.equal(b.automatic,applicant?true:undefined)
+    return json({spending,automatic:applicant})
+   }
    if(b.action==='ack'){
     assert.equal(b.step,3)
     seen=b.step
     return json({spending:{...spending,seen}})
    }
    if(b.action==='quote'){
+    assert.equal(b.automatic,applicant?true:undefined)
     const n=quotes.push(b)
     return json({ticket:{...b,id:'test'+n,actor,expires:Date.now()+(n===2?850:120000)},spending})
    }
    if(b.action==='dispatch'){
+    assert.equal(b.automatic,applicant?true:undefined)
     sends.push([b.ticket.id,b.packet.persona,b.consent])
     spending.spent=String(299999999+sends.length)
+    if(applicant&&b.packet.persona==='revision'){
+     // A metered failure must stop the workflow without another paid call.
+     return req.respond({status:422,contentType:'application/json',body:JSON.stringify({
+      id:b.ticket.id,charge:1,settled:true,discard:'output-limit',spending})})
+    }
     const draft={resume:'• '+sampleProfile.items[0].text,coverLetter:'I built Power BI reports.',answers:[],
       notes:{letterIds:['report'],answerIds:[],gaps:[]}}
     return json({id:b.ticket.id,charge:1,spending,value:b.packet.persona==='writer'?JSON.stringify(draft):'Keep the internal scope.'})
@@ -95,53 +105,67 @@ try{
  },sampleProfile)
  await click('Plan the full application')
  await click('Preview package')
- await click('Review with automatic')
- const modal='dialog[aria-labelledby="draft-consent"][open]'
  assert.equal(sends.length,0)
- await p.waitForSelector(modal)
- assert.match(await p.$eval(modal,e=>e.innerText),/Next alert at \$30/)
- await click('Send once',modal)
- await p.waitForFunction(s=>document.querySelector(s)?.innerText.includes('package critic'),{},modal)
- const banner=modal+' [role=alert]'
- assert.match(await p.$eval(banner,e=>e.innerText),/spending reached \$30/)
- await click('Dismiss $30 alert',modal)
- await p.waitForSelector(banner,{hidden:true})
- assert.equal(sends.length,1)
- const wire=()=>p.$eval(modal+' pre',e=>e.textContent)
- const before=await wire()
- assert.equal(JSON.parse(before).reasoning.effort,'medium')
- assert.equal(JSON.parse(before).model,'gpt-6.3-astra')
- assert.ok(JSON.parse(before).max_output_tokens>4096)
- assert.match(await p.$eval(modal,e=>e.innerText),/medium · package critic/)
- await p.waitForFunction(s=>document.querySelector(s)?.innerText.includes('Refresh quote'),{},modal)
- assert.equal(quotes.length,2)
- assert.equal(sends.length,1)
- assert.equal(await p.$eval(modal,e=>e.innerText.includes('Send once')),false)
- await click('Refresh quote',modal)
- await p.waitForFunction(s=>document.querySelector(s)?.innerText.includes('Send once'),{},modal)
- assert.equal(await wire(),before)
- assert.deepEqual(quotes[1],quotes[2])
- assert.equal(await p.$(banner),null)
- assert.equal(sends.length,1)
- await click('Send once',modal)
- await p.waitForFunction(s=>document.querySelector(s)?.innerText.includes('package revision'),{},modal)
- await click('Cancel',modal)
- await p.waitForSelector(modal,{hidden:true})
- assert.deepEqual(sends,[['test1','writer','send-once'],['test3','critic','send-once']])
- assert.equal(quotes.length,4)
- assert.equal(seen,3)
+ assert.equal(quotes.length,0)
+ const modal='dialog[aria-labelledby="draft-consent"][open]'
+ await click('Review with automatic')
  if(applicant){
+  await p.waitForFunction(()=>document.querySelector('[aria-label="Drafting provider"]')?.innerText.includes('output limit'))
+  assert.equal(await p.$(modal),null)
+  assert.deepEqual(sends,[['test1','writer',undefined],['test2','critic',undefined],['test3','revision',undefined]])
+  assert.equal(quotes.length,3)
+  const banner='dialog[open] [role=alert]'
+  assert.match(await p.$eval(banner,e=>e.innerText),/spending reached \$30/)
+  assert.equal(seen,2)
   await p.goto("about:blank")
   await p.goto(origin,{waitUntil:"networkidle0"})
   await p.type('input[name=email]',email)
   await p.type('input[name=password]','fixture')
   await click('Sign in')
   await p.waitForSelector('[aria-label="Drafting provider"] button[aria-pressed=true]')
-  assert.equal(await p.$('[aria-label="Drafting provider"] [role=alert]'),null)
+  const bar='[aria-label="Drafting provider"]'
+  assert.match(await p.$eval(bar,e=>e.innerText),/spending reached \$30/)
+  await click('Dismiss $30 alert',bar)
+  await p.waitForSelector(bar+' [role=alert]',{hidden:true})
   await click('Use on-device AI')
   await p.waitForSelector('[aria-label="Drafting provider"] button[aria-pressed=false]')
-  assert.equal(sends.length,2)
+  assert.equal(sends.length,3)
+  assert.equal(seen,3)
+  console.log('Applicant started a package with three automatic calls. No approval or retry. Alert visible in editor and on next login. Dismissal and local switch incurred no calls.')
+ }else{
+  await p.waitForSelector(modal)
+  assert.match(await p.$eval(modal,e=>e.innerText),/Next alert at \$30/)
+  await click('Send once',modal)
+  await p.waitForFunction(s=>document.querySelector(s)?.innerText.includes('package critic'),{},modal)
+  const banner=modal+' [role=alert]'
+  assert.match(await p.$eval(banner,e=>e.innerText),/spending reached \$30/)
+  await click('Dismiss $30 alert',modal)
+  await p.waitForSelector(banner,{hidden:true})
+  assert.equal(sends.length,1)
+  const wire=()=>p.$eval(modal+' pre',e=>e.textContent)
+  const before=await wire()
+  assert.equal(JSON.parse(before).reasoning.effort,'medium')
+  assert.equal(JSON.parse(before).model,'gpt-6.3-astra')
+  assert.ok(JSON.parse(before).max_output_tokens>4096)
+  assert.match(await p.$eval(modal,e=>e.innerText),/medium · package critic/)
+  await p.waitForFunction(s=>document.querySelector(s)?.innerText.includes('Refresh quote'),{},modal)
+  assert.equal(quotes.length,2)
+  assert.equal(sends.length,1)
+  assert.equal(await p.$eval(modal,e=>e.innerText.includes('Send once')),false)
+  await click('Refresh quote',modal)
+  await p.waitForFunction(s=>document.querySelector(s)?.innerText.includes('Send once'),{},modal)
+  assert.equal(await wire(),before)
+  assert.deepEqual(quotes[1],quotes[2])
+  assert.equal(await p.$(banner),null)
+  assert.equal(sends.length,1)
+  await click('Send once',modal)
+  await p.waitForFunction(s=>document.querySelector(s)?.innerText.includes('package revision'),{},modal)
+  await click('Cancel',modal)
+  await p.waitForSelector(modal,{hidden:true})
+  assert.deepEqual(sends,[['test1','writer','send-once'],['test3','critic','send-once']])
+  assert.equal(quotes.length,4)
+  assert.equal(seen,3)
+  console.log('Other member kept manual review. Expired quote required explicit refresh. Revision cancelled.')
  }
  assert.deepEqual(errors,[])
- console.log('Writer sent once. Expired critic stopped. Manual refresh preserved the text and required separate approval. Revision cancelled.')
 }finally{await browser.close()}

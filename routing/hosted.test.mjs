@@ -464,3 +464,67 @@ test('a spending notice can be acknowledged only for the signed-in actor without
   assert.deepEqual(actions,[[headers.authorization,actor,'ack',null,32,'']])
   assert.deepEqual(sent,[])
 })
+
+const automaticQuote={action:'quote',automatic:true,reserve:spec.reserve,model:spec.route.model,
+  hash:digest(JSON.stringify([spec.route,spec.wire]))}
+test('automatic drafting binds a single applicant, request and mode without a manual click',async()=>{
+  const {host,call,quote,sent,calls}=fixture()
+  assert.equal((await call(automaticQuote))[0],403)
+  host.automaticAccount=async()=>actor
+  assert.deepEqual(await call({action:'status',automatic:true}),[200,{automatic:true,spending:counted}])
+  const manual=await quote()
+  const [code,{ticket}]=await call(automaticQuote)
+  assert.equal(code,200)
+  assert.equal(ticket.automatic,true)
+  const dispatch={action:'dispatch',automatic:true,ticket,packet}
+  for(const invalid of [
+    {...dispatch,consent:'send-once'}, {...manual,ticket}, {...dispatch,ticket:manual.ticket},
+    {...dispatch,ticket:{...manual.ticket,automatic:true}},
+    {...manual,ticket:{...ticket,automatic:undefined}},
+    {...dispatch,packet:{...packet,input:{...packet.input,request:'Try a different task.'}}}
+  ])assert.equal((await call(invalid))[0],403)
+  host.automaticAccount=async()=>other
+  assert.equal((await call(dispatch))[0],403)
+  assert.equal(calls.size,0)
+  host.automaticAccount=async()=>actor
+  assert.equal((await call(dispatch))[0],200)
+  assert.equal((await call(dispatch))[0],409)
+  assert.deepEqual(sent,[spec.wire])
+})
+test('automatic drafting rechecks applicant access, expiry and cancellation before spending',async()=>{
+  for(const reason of ['identity','expired','aborted']){
+    const {host,call,sent}=fixture()
+    host.automaticAccount=async()=>actor
+    const [,{ticket}]=await call(automaticQuote)
+    const ctrl=new AbortController()
+    const ledger=host.ledger
+    host.ledger=async(...args)=>{
+      const value=await ledger(...args)
+      if(args[2]==='reserve'){
+        if(reason==='identity')host.automaticAccount=async()=>null
+        if(reason==='expired')host.now=()=>ticket.expires
+        if(reason==='aborted')ctrl.abort()
+      }
+      return value
+    }
+    const body={action:'dispatch',ticket,automatic:true,packet}
+    assert.equal((await handle({method:'POST',headers,signal:ctrl.signal,body},host))[0],403)
+    assert.deepEqual(await ledger('',actor,'usage'),counted)
+    assert.equal(sent.length,0)
+  }
+})
+test('production checks the confirmed recipient independently of any client flag or role',async()=>{
+  const env={VERCEL_ENV:'production',NEXT_PUBLIC_SUPABASE_URL:'https://fixture.supabase.co',
+    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:'fixture',ASCEND_AI_ENABLED:'1',ASCEND_AI_SIGNING_KEY:'a'.repeat(64),
+    ASCEND_AI_MEMBERS:actor,ASCEND_AI_OPENAI:'a'.repeat(40),ASCEND_AI_GEMINI:'b'.repeat(40)}
+  const urls=[]
+  const host=production(env,async url=>{
+    urls.push(url)
+    return Response.json({id:actor,email:'other@example.org',email_confirmed_at:'2026-01-01'})
+  })
+  const h={...headers,origin:host.origin,host:new URL(host.origin).host}
+  for(const body of [{action:'status',automatic:true},{...automaticQuote,role:'applicant'}]){
+    assert.equal((await handle({method:'POST',headers:h,body},host))[0],403)
+  }
+  assert.deepEqual(urls,Array(2).fill(env.NEXT_PUBLIC_SUPABASE_URL+'/auth/v1/user'))
+})

@@ -1,7 +1,8 @@
-import {createContext,useContext} from 'react'
+import {createContext,useContext,type ReactNode} from 'react'
 
-// The page host can supply a scoped router. A normal Ascend tab has no
-// approved hosted connector and continues to use its own browser model.
+// Outside the signed-in hosted provider the browser model remains local.
+export const HostedContext=createContext<{automatic:boolean,alert:ReactNode}>({automatic:false,alert:null})
+export function useHosted(){return useContext(HostedContext)}
 export const ModelContext=createContext<any>(null)
 export function useModels(){
   const scoped=useContext(ModelContext)

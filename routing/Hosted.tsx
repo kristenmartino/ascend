@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState,type ReactNode} from 'react'
-import {ModelContext} from './ModelContext'
+import {HostedContext,ModelContext} from './ModelContext'
 import {createRouter,plan} from './models.mjs'
 import {prepare,project,dollars,clientWait} from './packet.mjs'
 import {summary,cost} from './spending.mjs'
@@ -40,6 +40,7 @@ export default function Hosted({children,session,actor,autoEnable}:Props){
   const [ledger,update]=useState<ReturnType<typeof summary>>(null)
   const [saving,save]=useState(false)
   const [ackError,warn]=useState(false)
+  const mode=autoEnable?{automatic:true}:{}
   const preference='ascend.deviceOnly.'+actor
   const [notice,notify]=useState('')
   const [busy,wait]=useState(false)
@@ -98,16 +99,21 @@ export default function Hosted({children,session,actor,autoEnable}:Props){
     try{
       const {route,wire,reserve}=spec
       const hash=await digest(JSON.stringify([route,wire]))
-      // Keep the in-memory stage while the user is away. Expiry grants no
-      // consent. Only a separate user action can request a new quote.
+      // Each stage uses its own short-lived signed quote. Only manual
+      // requests can wait for a click or request a new quote.
       let ticket
       for(;;){
-        const quote=await request({action:'quote',hash,reserve,model:route.model},signal)
+        const quote=await request({action:'quote',...mode,hash,reserve,model:route.model},signal)
         signal.throwIfAborted()
         record(quote.spending)
         ticket=quote.ticket
         if(ticket.actor!==actor||ticket.hash!==hash||ticket.model!==route.model||ticket.reserve!==reserve||
           !Number.isSafeInteger(ticket.expires)||ticket.expires<=Date.now())throw Error()
+        if(autoEnable){
+          if(ticket.automatic!==true)throw Error()
+          break
+        }
+        if(ticket.automatic!==undefined)throw Error()
         const choice=await new Promise<'cancel'|'refresh'|'send'>(resolve=>{
           let done=false
           function finish(action:'cancel'|'refresh'|'send'){
@@ -131,7 +137,8 @@ export default function Hosted({children,session,actor,autoEnable}:Props){
       }
       sent=true
       notify('Waiting for '+route.label+'…')
-      const result=await request({action:'dispatch',consent:'send-once',ticket,packet},signal)
+      const authorization=autoEnable?mode:{consent:'send-once'}
+      const result=await request({action:'dispatch',...authorization,ticket,packet},signal)
       signal.throwIfAborted()
       if(result.id!==ticket.id||typeof result.value!=='string'||!(result.charge>0&&result.charge<=reserve))throw Error()
       record(result.spending)
@@ -159,11 +166,12 @@ export default function Hosted({children,session,actor,autoEnable}:Props){
     controller.current=c
     wait(true)
     try{
-      const result=await request({action:'status'},c.signal)
+      const result=await request({action:'status',...mode},c.signal)
       c.signal.throwIfAborted()
+      if(autoEnable&&result.automatic!==true)throw Error()
       record(result.spending)
       set(connector(send,c.signal))
-      notify('Hosted AI on. Review each request before sending.')
+      notify(autoEnable?'Hosted AI is automatic. Drafting can incur charges.':'Hosted AI on. Review each request before sending.')
     }catch{if(!c.signal.aborted)notify('Hosted drafting unavailable. Check access and pending charges.')}
     finally{if(!c.signal.aborted)wait(false)}
   }
@@ -186,11 +194,13 @@ export default function Hosted({children,session,actor,autoEnable}:Props){
   return <ModelContext.Provider value={models}>
     <section className={s.bar} aria-label="Drafting provider">
       <button type="button" onClick={toggle} disabled={busy} aria-pressed={!!models}>{models?'Use on-device AI':'Enable hosted drafting'}</button>
-      <span role="status">{busy?'Checking hosted AI…':notice||'On-device AI · Hosted requests require separate approval.'}</span>
+      <span role="status">{busy?'Checking hosted AI…':notice||'On-device AI'}</span>
       {ledger&&<span>{total}</span>}
       {!pending&&alert}
     </section>
-    {children}
+    <HostedContext.Provider value={{automatic:autoEnable&&!!models,alert:pending?null:alert}}>
+      {children}
+    </HostedContext.Provider>
     <dialog ref={dialog} className={s.modal} aria-labelledby="draft-consent" onCancel={e=>{e.preventDefault();pending?.finish('cancel')}}>
       {pending&&<>
         <h2 id="draft-consent">Review before sending</h2>
