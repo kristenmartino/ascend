@@ -3,7 +3,7 @@
 import {pairFor} from './greenhouse-pair.mjs'
 import {boardMatches,menuLayout,reviewedQuestions} from './greenhouse-menus.mjs'
 import {reviewedUpload,matchesApplication} from './greenhouse-packet.mjs'
-import {screenPage,fillScreen,checkDropdowns,questionControls} from './employer-questions.mjs'
+import {screenPage,fillScreen,checkDropdowns,questionControls,cityReadback} from './employer-questions.mjs'
 import {makePdf,filename} from './application-pdf.mjs'
 import {currentProof} from './screening.mjs'
 import {observeReceipt} from './delivery-budget.mjs'
@@ -54,15 +54,32 @@ function setupFile(url,slot){
       allowed.every(k=>form.get(k)===fields[k])&&form.get('key')===key&&['application/octet-stream','application/pdf'].includes(form.get('Content-Type'))
   }}
 }
-export function selectedCity(data,reviewed){
+// The menu filters by the typed query. Keep the reviewed answer untouched.
+// Only the reviewed single-file layout uses this Florida city/state search.
+export function citySearch(reviewed){
+  if(typeof reviewed!=='string')return null
+  const parts=/^([^,\r\n]+),[ ]*(?:FL|Florida)(?:,[ ]*(?:US|USA|United States(?: of America)?))?$/i.exec(reviewed.trim())
+  return parts?.[1].trim()?parts[1].trim()+', FL':null
+}
+export function selectedCity(data,reviewed,strict=false){
   if(typeof reviewed!=='string'||!Array.isArray(data?.features))return null
   const norm=s=>s.toLowerCase().replace(/\s+/g,' ').trim().replace(/,\s*(?:united states(?: of america)?|us|usa)$/,'').replace(/,\s*florida$/,', fl')
   const matches=data.features.filter(f=>typeof f?.properties?.label==='string'&&norm(f.properties.label)===norm(reviewed))
   if(matches.length!==1)return null
   const {geometry,properties}=matches[0]
-  const [longitude,latitude]=geometry?.coordinates||[]
+  if(!Array.isArray(geometry?.coordinates))return null
+  const [longitude,latitude]=geometry.coordinates
   if(geometry?.type!=='Point'||properties.country_a!=='USA'||properties.layer!=='locality'||
      !Number.isFinite(latitude)||!Number.isFinite(longitude)||Math.abs(latitude)>90||Math.abs(longitude)>180)return null
+  if(strict){
+    const {name,locality,region,region_a,country}=properties
+    if(!citySearch(reviewed)||typeof name!=='string'||!name.trim()||name!==locality||
+       region_a!=='FL'||region!=='Florida'||country!=='United States'||
+       norm(name+', FL')!==norm(reviewed)||geometry.coordinates.length!==2)return null
+    // Greenhouse expands the selected feature's state and country in both
+    // the rendered choice and the outbound JSON. Verify both independently.
+    return {reviewed,label:[name,region,country].join(', '),latitude,longitude}
+  }
   return {reviewed,label:properties.label,latitude,longitude}
 }
 // A status code or navigation is insufficient. Require an explicit affirmative
@@ -113,7 +130,8 @@ export async function attachTwoStep(page,target,guard){
      !currentProof(target.screen)||target.screen.letter!==!!pair||typeof guard?.final!=='function'||
      pair&&(typeof guard.beforeLetter!=='function'||target.screen.answers.length!==pair.count)||
      typeof guard.beforeApplication!=='function'||typeof guard.budget?.canSend!=='function')bail()
-  const g={url,pair,locked:false,bad:false,files:[]}
+  const query=pair?null:citySearch(place)
+  const g={url,pair,query,locked:false,bad:false,files:[]}
   const active=()=>!g.bad&&g.active?.()&&page.url()===url&&currentProof(target.screen)&&guard.budget.canSend()===true
   g.allowed=active
   await page.setBypassServiceWorker(true)
@@ -152,7 +170,7 @@ export async function attachTwoStep(page,target,guard){
           if(!nav&&['www.recaptcha.net','www.gstatic.com','www.google.com'].includes(u.hostname)&&u.protocol==='https:'&&req.resourceType()==='script')return await req.continue()
         }
         if((!pair||pair.city)&&fetching&&active()&&!g.lookup&&u.origin===geocode&&u.pathname==='/v1/autocomplete'&&
-           u.searchParams.get('text')===place&&u.searchParams.getAll('text').length===1&&
+           u.searchParams.get('text')===(query??place)&&u.searchParams.getAll('text').length===1&&
            [...u.searchParams.keys()].every(k=>['api_key','text','lang','layers'].includes(k))){
           g.lookup=req;return await req.continue()
         }
@@ -177,8 +195,10 @@ export async function attachTwoStep(page,target,guard){
         file.req=req
         const body=await req.content()
         if(!body||body.length>file.bytes.length+65536)bail()
+        file.bodyRead=true
         const form=await new Response(body,{headers:{'Content-Type':type}}).formData()
         if(!file.config.matches(form))bail()
+        file.fieldsChecked=true
         file.attachment=await reviewedUpload(req.url(),form,file.name,file.bytes)
         if(!file.attachment||!active()||file!==g.ready)bail()
         file.sent=true
@@ -191,6 +211,7 @@ export async function attachTwoStep(page,target,guard){
         if(JSON.stringify(payload)!==raw||Object.keys(payload).some(k=>!['job_application','g-recaptcha-enterprise-token','fingerprint'].includes(k))||
            payload.job_application?.from_job_board_renderer!==true||payload.job_application.mapped_url_token!==null||
            payload.job_application.appcast_click_id!==null||!matchesApplication({...g.expected,attachment:g.files[0].attachment,letterAttachment:g.files[1]?.attachment},u.href,payload))bail()
+        g.packetChecked=true
         if(!active()||await guard.beforeApplication()===false||!active())bail()
         g.postSent=true
       }
@@ -204,7 +225,7 @@ export async function attachTwoStep(page,target,guard){
     try{
       const req=res.request()
       if(req===g.setup)g.config=await setupFor(res,!!pair)
-      if(req===g.lookup)g.city=selectedCity(await json(res,262144),place)
+      if(req===g.lookup)g.city=selectedCity(await json(res,262144),place,!!query)
       const file=g.files.find(f=>f.req===req)
       if(file&&file.sent){
         if(file.uploaded||!clean(res,[file.config.status]))bail()
@@ -247,6 +268,32 @@ function readyToClick(range){
   return [...f.elements].every(el=>!el.willValidate||el.validity.valid||
     boxes.includes(el)&&!el.checked&&el.validity.valueMissing&&!el.validity.customError)
 }
+// Server-only progress, never a delivery outcome. Return a fixed label only.
+// Never record request details, employer text, errors, identifiers or values.
+export function stopStage(g){
+  if(!g.expected){
+    if(!g.pair||g.pair.city){
+      if(!g.lookup)return 'before_city_lookup'
+      if(!g.city)return 'city_response'
+      if(!g.cityChecked)return 'city_selection'
+    }
+    return 'form_answers'
+  }
+  const file=g.ready
+  if(file&&!file.uploaded){
+    if(!file.req)return 'attachment_input'
+    if(!file.bodyRead)return 'attachment_body'
+    if(!file.fieldsChecked)return 'attachment_fields'
+    if(!file.sent)return 'attachment_verification'
+    return 'attachment_response'
+  }
+  if(!g.clicked)return 'form_readback'
+  if(!g.post)return 'application_request'
+  if(!g.packetChecked)return 'application_payload'
+  if(!g.postSent)return 'application_authorization'
+  if(!g.accepted||!g.responseOK)return 'application_response'
+  return 'confirmation'
+}
 export async function driveTwoStep(page,g,meta,docs,guard,inspectForm){
   const {screen,...view}=meta,paired=!!g.pair
   view.screened=true
@@ -274,16 +321,21 @@ export async function driveTwoStep(page,g,meta,docs,guard,inspectForm){
   const [resume,letter]=g.files
   const doc=file=>({name:file.name,size:file.bytes.length,data:file.bytes.toString('base64')})
   g.locked=true
+  let dispatched=false,confirmed=false
   try{
     await guard()
     if(g.bad||page.url()!==g.url||await guard.final()===false)return held
-    return await observeReceipt(guard.budget,async active=>{
+    dispatched=true
+    const outcome=await observeReceipt(guard.budget,async active=>{
       g.active=active
       if(!g.allowed())return held
-      const {answers}=await fillScreen(page,meta,async()=>{if(!g.allowed())bail()})
-      const unchanged=async()=>await checkDropdowns(page,answers)&&
+      const {answers}=await fillScreen(page,meta,async()=>{if(!g.allowed())bail()},g.query)
+      const cityMatches=async()=>!g.query||
+        !!g.city&&await cityReadback(page)===g.city.label
+      g.cityChecked=await cityMatches()
+      const unchanged=async()=>await checkDropdowns(page,answers)&&await cityMatches()&&
         (await page.evaluate(questionControls,meta.provider,'verify',answers))?.ok&&g.allowed()
-      if(!answers||!g.allowed()||(!paired||g.pair.city)&&!await until(g,()=>g.city,1100)||!await unchanged())return held
+      if(!answers||!g.cityChecked||!g.allowed()||(!paired||g.pair.city)&&!await until(g,()=>g.city,1100)||!await unchanged())return held
       g.expected={contact,city:g.city,destination:g.url,screen,questions:report.questions}
       g.ready=resume
       const filled=await page.evaluate(inspectForm,{...view,deferLetter:paired},{...contact,resume:doc(resume)})
@@ -311,6 +363,12 @@ export async function driveTwoStep(page,g,meta,docs,guard,inspectForm){
       return {reason:'confirmed',receiptVerified:true,letter:paired,...(paired?{bothFilesVerified:true}:{}),contact:['First name','Last name','Email','Phone'].map((question,i)=>
         ({question,answer:[first,last,email,phone][i]})),responses:answers.fields.map((field,i)=>({question:field.label,answer:answers.answers[i]}))}
     })
+    confirmed=outcome?.reason==='confirmed'
+    return outcome
   }catch{return held}
-  finally{g.active=null;g.expected=null;g.config=null;g.ready=null;g.files=[]}
+  finally{
+    g.active=null
+    if(dispatched&&!confirmed)console.warn('Greenhouse delivery stopped',stopStage(g))
+    g.expected=null;g.config=null;g.ready=null;g.files=[]
+  }
 }
