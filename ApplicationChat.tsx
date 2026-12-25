@@ -2,13 +2,14 @@ import CareerEvidence from './CareerEvidence'
 import {careerBrief} from './career-brief.mjs'
 import {useHosted} from './routing/ModelContext'
 import {inventory,insertProjects} from './career-context.mjs'
+import {ProfileLink} from './CareerProfile'
 import {useModels} from './routing/ModelContext'
 import {chatTask,selectModel} from './routing/models.mjs'
 import {claimIssue} from './claim-review.mjs'
 import {sections} from './resume-sections.mjs'
 import {useEffect,useMemo,useRef,useState} from 'react'
 import {chat,asksPay,intent,documents,matchingProfile,safeQuestions,screeningContext,stageChanges} from './application-chat.mjs'
-import {languageOptions,checkProfile} from './tailor.mjs'
+import {languageOptions} from './tailor.mjs'
 import c from './ReviewTools.module.css'
 import s from './Workspace.module.css'
 
@@ -19,7 +20,7 @@ const starters=[
   ['Find gaps','As the hiring manager, what would keep you from interviewing me? Check the documents and answers for gaps or inconsistencies.'],
   ['Revise both documents','Propose specific improvements to both my résumé and cover letter based on this conversation and the job requirements. Explain each change.']
 ]
-export default function ApplicationChat({job,profile,setProfile,readPosting,check,threads,setThreads,disabled,onUse,stage}:any){
+export default function ApplicationChat({job,profile,readPosting,check,threads,setThreads,disabled,onUse,stage}:any){
   const models=useModels()
   const [open,toggle]=useState(false)
   const [input,write]=useState('')
@@ -129,20 +130,11 @@ export default function ApplicationChat({job,profile,setProfile,readPosting,chec
       {connected&&<small>Career library · {profile.library?.projects.length||0} catalog records · {profile.library?.stars.length||0} starred references. {automatic?'Asking hosted AI sends matched career evidence automatically.':'Review matched evidence below.'} Project additions run locally.</small>}
       <CareerEvidence career={career} hosted={nextRoute.provider!=='browser'}/>
       {reviewOnly.length>0&&<details><summary>Catalog matches needing review ({reviewOnly.length})</summary>
-        <p>These stay on this device. Confirm your contribution and add approved wording to the profile before reuse.</p>
+        <p>These stay in your private profile. Confirm your contribution and add approved wording to the profile before reuse.</p>
         {reviewOnly.map(x=><p key={x.id}><b>{x.label}</b> · {x.limits.join(' · ')}<br/>{x.text}</p>)}
       </details>}
-      {!connected&&<label>{profile?'Profile name differs from résumé. Choose a matching profile.':'Connect Ascend-Profile.json to compare other projects'}
-        <input type="file" accept=".json" disabled={working||disabled} onChange={async e=>{
-          const file=e.target.files?.[0];e.target.value=''
-          if(!file)return
-          try{
-            if(file.size>1000000)throw Error()
-            const p=checkProfile(JSON.parse(await file.text()))
-            if(!matchingProfile(job,p))throw Error()
-            setProfile(p);report('')
-          }catch{report('Select a valid career profile matching the résumé name.')}
-        }}/></label>}
+      {!connected&&(profile?<small>The profile name differs from this résumé. Using saved materials only.</small>:
+        <ProfileLink disabled={working||disabled}/>)}
       {turns.slice(0,-1).map((t,i)=><details key={i}><summary>{t.request}</summary><div className={c.history}>{t.feedback}
         {t.changes.map(x=><p key={x.id}>{x.decision} · {x.after}</p>)}</div></details>)}
       {last&&<div className={c.reply} aria-live="polite"><b>{last.request}</b>{last.feedback}

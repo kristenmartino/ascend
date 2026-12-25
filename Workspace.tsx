@@ -1,3 +1,4 @@
+import {ProfileContext,ProfileDialog,ProfileLink,useCareerProfile} from './CareerProfile'
 import {useHosted} from './routing/ModelContext'
 import {withHistory} from './career-context.mjs'
 import {useEvidence,EarlierAttempt,PersonalPreferences} from './PersonalReview'
@@ -22,7 +23,7 @@ import {defaultCriteria} from './link-fit.mjs'
 import {updateCriteria,withFit} from './job-links.mjs'
 import Planner from './Planner'
 import {TodayGuide} from './PlanGuide'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useId, useEffect, useMemo, useRef, useState } from 'react'
 import {
   stages, today, weekCount, scoreJob, blankJob, previewImport, importSelected,
   saveJob, isSubmitted, safeUrl, matchJob
@@ -43,6 +44,7 @@ const paths = {
   close: 'M6 6l12 12M6 18 18 6',
   lock: 'M7 10V7a5 5 0 0 1 10 0v3M5 10h14v11H5zM12 14v3',
   refresh: 'M20 4v5h-5m5 0a8.5 8.5 0 1 0 0 7',
+  person: 'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21v-2a8 5 0 0 1 16 0v2',
   sliders: 'M3 8h4m4 0h10M3 16h10m4 0h4M11 8a2 2 0 1 1-4 0 2 2 0 1 1 4 0zm6 8a2 2 0 1 1-4 0 2 2 0 1 1 4 0z',
   check: 'M5 12l5 5L20 6',
   bell: 'M6 10a6 6 0 0 1 12 0v3l2 4H4l2-4zM10 20q2 3 4 0M12 3V2',
@@ -72,13 +74,13 @@ const pageSize = 20
 const filters = {q:'', stage:'', source:'', track:'', sort:'Priority'}
 const tabNames = ['Today','Pipeline','Review']
 
-export default function Workspace({supervisedStatus,oneReview,reviewRole,personal,recoverAttempt,data,careerAccess,actor,preview,busy,error,save,refresh,lock,readPosting,applyNow,planAccess,studyLinks,planHistory,owner,applySelected,checkForm,privatePanel}:any) {
+export default function Workspace({supervisedStatus,oneReview,reviewRole,personal,recoverAttempt,data,profileAccess,careerAccess,actor,preview,busy,error,save,refresh,lock,readPosting,applyNow,planAccess,studyLinks,planHistory,owner,applySelected,checkForm,privatePanel}:any) {
   const tabs = careerAccess ? ['Today',...(planAccess?['Planner','Activity']:[]),'Applications','Network','Insights','Review'] : planAccess ? ['Today','Planner','Activity','Pipeline','Review'] : tabNames
   const [preparing,prepare]=useState(false)
   const lockedUI=busy||preparing
   const [threads,setThreads]=useState<any>({})
-  const [file,setProfile]=useState<any>(null)
-  const profile=useMemo(()=>withHistory(file,data.jobs),[file,data.jobs])
+  const account=useCareerProfile(profileAccess)
+  const profile=useMemo(()=>withHistory(account.profile,data.jobs),[account.profile,data.jobs])
   const [page, pageTo] = useState(0)
   const [view, setView] = useState(()=>{
     const hash=typeof window!=='undefined'?window.location.hash:''
@@ -191,7 +193,7 @@ export default function Workspace({supervisedStatus,oneReview,reviewRole,persona
     shell.current?.focus({preventScroll:true})
     shell.current?.scrollIntoView({block:'start'})
   }
-  return <div className={s.app}>
+  return <ProfileContext.Provider value={account}><div className={s.app}>
     <header className={s.header}>
       <div className={s.frame}>
         <div className={s.brand}>
@@ -208,6 +210,7 @@ export default function Workspace({supervisedStatus,oneReview,reviewRole,persona
         </nav>
         <div className={s.user}>
           <span className={s.actor} title={actor}>{preview?'Local preview':actor}</span>
+          <button className={s.icon} disabled={lockedUI} aria-label="Career profile" title="Career profile" onClick={()=>account.manage(true)}><Icon name="person"/></button>
           <button className={s.icon} disabled={lockedUI||!!hub.saving} aria-label="Refresh workspace" title="Refresh workspace" onClick={()=>{if(leavePlanner()&&leaveReview())refresh()}}><Icon name="refresh"/></button>
           <button className={s.icon} disabled={lockedUI} aria-label="Workspace settings" title="Workspace settings" onClick={()=>setModal('settings')}><Icon name="sliders"/></button>
           {!preview && <button className={s.icon} disabled={lockedUI} aria-label="Lock workspace" title="Lock workspace" onClick={()=>{if(leavePlanner())lock()}}><Icon name="lock"/></button>}
@@ -325,7 +328,7 @@ export default function Workspace({supervisedStatus,oneReview,reviewRole,persona
       </section>}
       {view==='Review'&&<details className={s.batchTools} open={queueLinks.length>0||undefined}>
         <summary>Batch tools · Daily applications</summary>
-      <DailyQueue key={day} linkIds={queueLinks} {...{threads,setThreads,data,actor,profile,setProfile,day,save,open,readPosting,applySelected,checkForm,busy,prepare}}/>
+      <DailyQueue key={day} linkIds={queueLinks} {...{threads,setThreads,data,actor,profile,day,save,open,readPosting,applySelected,checkForm,busy,prepare}}/>
       </details>}
       </>}
       <div role="status" className={(message||busy)&&!modal?s.toast:''}>{!modal&&(busy?'Updating workspace…':message)}</div>
@@ -334,22 +337,24 @@ export default function Workspace({supervisedStatus,oneReview,reviewRole,persona
     {modal==='links' && <JobLinks {...props} Dialog={Dialog} hasHistory={!!careerAccess} hub={hub} readPosting={readPosting}
       viewQueue={ids=>{if(go('Review')){setModal('');focusLinks(ids)}}}/>}
     {modal==='import' && <Import {...props}/>}
-    {modal==='role' && <Role {...props} personal={personal} threads={threads} setThreads={setThreads} revision={revision} checkForm={checkForm} readPosting={readPosting} profile={profile} setProfile={setProfile} original={role} applyNow={applyNow} initialTab={revision?'Materials':role?.status==='Approved'?'Apply':view==='Review'?'Materials':'Role'}/>}
-  </div>
+    {modal==='role' && <Role {...props} personal={personal} threads={threads} setThreads={setThreads} revision={revision} checkForm={checkForm} readPosting={readPosting} profile={profile} original={role} applyNow={applyNow} initialTab={revision?'Materials':role?.status==='Approved'?'Apply':view==='Review'?'Materials':'Role'}/>}
+    {account.open&&<ProfileDialog {...{Dialog,preview,actor}}/>}
+  </div></ProfileContext.Provider>
 }
 
 function Dialog({title,subtitle,close,children,footer,busy,error,wide=false,tabs,dismiss='Cancel'}:any){
   const {alert:spendingAlert}=useHosted()
+  const titleId=useId()
   const ref=useRef<HTMLDialogElement>(null)
   useEffect(()=>{
     const el=ref.current!
     el.showModal()
     return ()=>el.close()
   },[])
-  return <dialog ref={ref} className={wide?s.wide:s.modal} aria-labelledby="title" onCancel={e=>{e.preventDefault(); if(!busy)close()}}>
+  return <dialog ref={ref} className={wide?s.wide:s.modal} aria-labelledby={titleId} onCancel={e=>{e.preventDefault(); if(!busy)close()}}>
     <div className={s.inside}>
       <div className={s.modalTop}>
-        <div><div className={s.eyebrow}>{subtitle}</div><h2 id="title">{title}</h2></div>
+        <div><div className={s.eyebrow}>{subtitle}</div><h2 id={titleId}>{title}</h2></div>
         <button disabled={busy} className={s.icon} aria-label="Close dialog" onClick={close}><Icon name="close" size={21}/></button>
       </div>
       {tabs}
@@ -399,6 +404,7 @@ function Settings({data,busy,error,save,close,done,actor,preview,profile}:any) {
         checked={paused} disabled={busy||submissionHold} onChange={e=>setPaused(e.target.checked)}/>Pause automated submissions</label>
       <p id="pause-help">{submissionHold?'Locked on until we verify receipt tracking and duplicate prevention. ':''}Pausing blocks new individual and batch submissions for both members. A submission already in progress may finish. Resuming never sends anything on its own.</p>
     </>}
+    <div><ProfileLink label="Manage my private career profile"/></div>
     <label>Application email<input type="email" placeholder="Use the candidate’s profile or résumé" value={email} onChange={e=>setEmail(e.target.value.trim())}/></label>
     <p>This is the default for new résumés. Approved files keep the email you reviewed. Your sign-in stays the same.</p>
     {email&&!validEmail(email)&&<p role="alert">Enter a valid email address.</p>}
@@ -483,7 +489,7 @@ function Posting({url}) {
   return href?<a className={s.link} href={href} target="_blank" rel="noopener noreferrer">Open posting <Icon name="out" size={15}/></a>:null
 }
 
-function Role({supervisedStatus,oneReview,reviewRole,personal,recoverAttempt,threads,setThreads,revision,data,actor,busy,error,save,close,done,original,initialTab,profile,setProfile,readPosting,applyNow,checkForm}:any) {
+function Role({supervisedStatus,oneReview,reviewRole,personal,recoverAttempt,threads,setThreads,revision,data,actor,busy,error,save,close,done,original,initialTab,profile,readPosting,applyNow,checkForm}:any) {
   const [job,edit]=useState<any>(()=>({
     ...blankJob(),...original,...revision,
     ...(revision&&original?.tailoring?{tailoring:{...original.tailoring,edited:true}}:{}),
@@ -738,7 +744,7 @@ function Role({supervisedStatus,oneReview,reviewRole,personal,recoverAttempt,thr
       </div>}
     </>}
     {['Materials','Tailor'].includes(section)&&posting}
-    {allowTailor&&section==='Tailor'&&!pending&&<Tailor job={job} profile={profile} setProfile={setProfile} applicationEmail={data.applicationEmail}
+    {allowTailor&&section==='Tailor'&&!pending&&<Tailor job={job} profile={profile} applicationEmail={data.applicationEmail}
       useDraft={delta=>{patch(delta);move('Materials')}}/>}
     {flow.active&&personal&&(!prior||note.available)&&<div hidden={section!==steps[0]&&section!==steps[1]}>
       <PersonalPreferences {...{flow,original,personal,busy}} questions={section===steps[1]}/>
@@ -749,7 +755,7 @@ function Role({supervisedStatus,oneReview,reviewRole,personal,recoverAttempt,thr
       {flow.active&&<><p role="status" className={s.notice}>{flow.message}</p>
         {job.answers&&<details><summary>Saved draft answers</summary><p className={s.pre}>{job.answers}</p></details>}</>}
       {allowTailor&&<div className={s.inline}><h3>Application materials</h3><button className={s.link} disabled={pending||busy} onClick={()=>move('Tailor')}>Tailor application <Icon name="arrow"/></button></div>}
-      {allowTailor&&job.id&&(job.resume||job.coverLetter)&&<ApplicationChat {...{job,threads,setThreads,profile,setProfile,readPosting}} disabled={busy||pending} onUse={patch}/>}
+      {allowTailor&&job.id&&(job.resume||job.coverLetter)&&<ApplicationChat {...{job,threads,setThreads,profile,readPosting}} disabled={busy||pending} onUse={patch}/>}
       {revision&&<p className={s.notice}>Your revision is in the editor. Check it before saving. Cancel to keep the previous version.</p>}
       <Trace trace={job.tailoring}/>
       {submitted ? <p className={s.notice}>{job.externalSubmission?'External application. Any saved drafts below were not verified as submitted.':hasText(job)?'Submitted materials are locked.':'There are no materials attached to this historical record.'}</p> :

@@ -1,6 +1,6 @@
 # Ascend
 
-Use Node 22.17+ or 24+ and run npm ci, npm test, then npm run dev. The predev and prebuild hooks create the Next.js Pages Router entry if absent. The app uses a single shared Supabase pilot workspace. No schema migration is needed when upgrading the original tracker.
+Use Node 22.17+ or 24+ and run npm ci, npm test, then npm run dev. The predev and prebuild hooks create the Next.js Pages Router entry if absent. The app uses a single shared Supabase pilot workspace. For account profiles, install the separate table described below before deploying the app.
 
 ## Optional hosted drafting
 
@@ -14,6 +14,14 @@ When signed in, access and refresh tokens live only in the current page. Reloadi
 
 Versions and activity attestations are application-level records in shared JSON. An authorized editor has database permission to edit that JSON. This is a trusted two-person pilot. Larger datasets and document attachments should use separate rows, server-side version checks and private storage before wider collaboration.
 
+## Private career profile
+
+Run [career-profile.sql](career-profile.sql) once after schema.sql in the target Supabase project. It creates a separate table with one row per account. Only a signed-in workspace member can read or write their own row. A null payload preserves the revision after removal. Refresh after a conflicting update. For an app rollback, keep the table in place to preserve saved profiles.
+
+Choose **Career profile** beside Refresh, select your Ascend-Profile.json file (up to 1 MB), check the name and choose **Save profile**. You can replace or remove it there. Earlier tab-only uploads need to be saved once. Ascend loads your profile on sign-in and workspace refresh. The fictional development preview uses separate local browser storage.
+
+The profile stays out of the shared pipeline. Drafts, answers and scoring criteria that you save to the workspace remain shared after profile changes. Selected examples may be used in hosted drafting according to your [drafting settings](routing/README.md). Loading a profile never starts a model request or an application.
+
 ## Shared answers
 
 Both members can open Review → Answer Bank. Preview and confirm an answer to save it. After someone else makes a change, refresh inside Ascend to see it. Choose **Copy answer** to reuse the text manually, then check it against the current question. **Restore in this view** enables a reviewed preference for eligible matching fields. Editing or forgetting an answer leaves earlier submissions unchanged.
@@ -26,7 +34,7 @@ On Today or Review, choose **Add job links**, paste 1–20 public HTTPS job link
 
 A role gets a rank among all scored jobs available for preparation. All eligible new roles enter the shared queue, regardless of score. **View queue** opens Review with these jobs checked and ordered by score. After reopening Ascend, use **Review → Change set** if a set exists, then **Choose roles → Highest score first**. A different signed-in member can refresh the workspace to see new jobs. Changing the daily count selects from the visible order. The current set only changes when you prepare another set. Adding links never prepares drafts, approves a version or contacts an employer to apply.
 
-Each score uses the five workspace fit weights. The browser compares distinct skill phrases, target titles, location, required experience and stated annual USD pay. Interest measures title relevance. Missing benchmarks and ambiguous information start at 50. Scores are sorting aids, not hiring predictions. Choose **Workspace settings → Job link scoring criteria** to edit the shared lists, years and annual minimum. You can preview skill labels and title suggestions from a local profile before saving the criteria. The profile and its evidence stay local. Changing criteria recalculates automatic ratings on waiting roles. On the role’s Fit tab, move a slider for a manual override or choose **Score with shared criteria** to restore automatic ratings. File imports retain their original source scores.
+Each score uses the five workspace fit weights. The browser compares distinct skill phrases, target titles, location, required experience and stated annual USD pay. Interest measures title relevance. Missing benchmarks and ambiguous information start at 50. Scores are sorting aids, not hiring predictions. Choose **Workspace settings → Job link scoring criteria** to edit the shared lists, years and annual minimum. You can preview skill labels and title suggestions from your saved profile before saving the criteria. Changing criteria recalculates automatic ratings on waiting roles. On the role’s Fit tab, move a slider for a manual override or choose **Score with shared criteria** to restore automatic ratings. File imports retain their original source scores.
 
 Duplicate checks compare the shared pipeline, this batch and the signed-in member’s private history. They do not read the other member’s private records. Exact matches are skipped. Check similar employer and title pairs before using Add role for a genuinely different opening. A concurrent write leaves the links unsaved and displays a refresh warning.
 
@@ -50,7 +58,7 @@ The release hold in `submission-pause.mjs` locks this switch on until #42, #43 a
 
 From Today, choose Daily applications, or open Review. The suggested count divides the remaining weekly minimum by the weekdays left, up to 20 roles per set. Weekends are optional. Choose roles lets you swap jobs from the current pipeline. Prior approvals and drafts come first, then priority, browser support and score. A new set replaces the day's selection, keeping all previous drafts in the pipeline.
 
-Choose the private profile in this tab and click Prepare. Ascend checks supported public links for missing or summarized postings, matches profile evidence and builds a résumé and cover letter per new role. The workspace stores the resulting drafts, sources, review notes and set. The profile file stays in this tab. Preparation runs on request. Existing drafts and approvals stay intact. It does not search for new openings or send applications.
+Click Prepare. New drafts use your saved career profile. Ascend checks supported public links for missing or summarized postings, matches profile evidence and builds a résumé and cover letter per new role. The workspace stores the resulting drafts, sources, review notes and set. Preparation runs on request. Existing drafts and approvals stay intact. It does not search for new openings or send applications.
 
 Expand Review materials to check the match, wording, claims and contact details. Save any edits before selecting the revised version. The queue checks the posting, version, destination, possible prior applications, contact header, draft placeholders and PDF character support. For Greenhouse and Lever, Ready also requires a current check of the public application form. A later step or verification can still require the employer site.
 
@@ -72,9 +80,9 @@ For a network-isolated UI check, build locally with NEXT_PUBLIC_SUPABASE_URL=htt
 
 ### Answer drafts
 
-Use Answer profile in Review to load a career profile before or after checking the forms. When no matching file is connected, Ascend uses the role’s own résumé. During a form check it can suggest a phone country, city, LinkedIn link and written examples. An optional screeningDrafts list in the private profile matches the employer, normalized posting URL, full question, source IDs and any applicable menu choice. Keep that file out of version control.
+Review uses the saved career profile. Choose Update answer drafts to use it on questions already checked. When no profile matches, Ascend uses the role’s own résumé. During a form check it can suggest a phone country, city, LinkedIn link and written examples. An optional screeningDrafts list in the private profile matches the employer, normalized posting URL, full question, source IDs and any applicable menu choice. Keep that file out of version control.
 
-An available on-device language model can rank relevant examples. Otherwise Ascend matches the question to existing evidence locally. The model can select an example, never submit an application. Suggestions appear with their sources. Check the wording, especially skill levels. Work eligibility, sponsorship, salary and consent are left for you. A recheck preserves edits only when the job and question set still match. Suggestions already shown stay visible after disconnecting a profile until you leave Review.
+An available on-device language model can rank relevant examples. Otherwise Ascend matches the question to existing evidence locally. The model can select an example, never submit an application. Suggestions appear with their sources. Check the wording, especially skill levels. Work eligibility, sponsorship, salary and consent are left for you. A recheck preserves edits only when the job and question set still match. Suggestions already shown stay visible after removing a profile until you leave Review.
 
 Only a separate Apply action sends confirmed answers along with the selected documents. The server checks the saved version, posting, destination, required fields and choices again before filling. For screened forms, the delivery record includes a form fingerprint and answer count. On confirmed delivery, the shared submitted version also retains the verified questions and answers and available contact fields. Both workspace members can see the shared version. Only the separate save controls add answers to the workspace answer book.
 
@@ -120,19 +128,19 @@ Test sign-in with two authorized accounts and check denial with an unlisted acco
 
 ### Career library and application chat
 
-Connect a profile in **Tailor** or **Materials → Chat about this application**. The same profile applies in this tab to batch preparation, single-role drafting and review. Use **Tailor → Career library** to attach the matching Knowledge Base projects.json, choose writing preferences or star the current résumé for the selected role family. **Download private profile** saves these choices locally. Reconnect the downloaded copy next time. Keep it private.
+Your private account profile applies to batch preparation, single-role drafting and review. Use **Tailor → Career library** to attach the matching Knowledge Base projects.json, choose writing preferences or star the current résumé for the selected role family. Changes save to your account. **Download private profile** saves a local backup. Keep it private.
 
 The starting reference is the closest star in the chosen family. Ascend also compares up to three other approved résumé versions from matching shared applications. Each reference can prioritize existing approved examples and skills. The original documents, contact headers and unsupported claims are never copied into new drafts. Check the matched references in Career library. Closely matching edited bullets under a recognized employer can be explicitly confirmed for future use. Preserve the original file to revert. Saving a draft alone never updates your profile.
 
 Hybrid batch preparation requests a complete posting and leaves an incomplete job for individual review. **Tailor** still allows a preliminary preview. Review **Choose examples**, **Credentials & coursework** and the requirement check before replacing any material. Check every suggestion and the final PDF.
 
-In application chat use **Add AI projects** or type “Add all relevant AI projects to my résumé.” Check the proposed independent and course projects before inserting them. Review-only records stay local and cannot be inserted. Saving in Materials creates a new version. To compare instead, use **Evaluate project selection**. The browser can fall back to local matching if a model cannot rank the alternatives.
+In application chat use **Add AI projects** or type “Add all relevant AI projects to my résumé.” Check the proposed independent and course projects before inserting them. Review-only records stay in your private profile and cannot be inserted. Saving in Materials creates a new version. To compare instead, use **Evaluate project selection**. The browser can fall back to local matching if a model cannot rank the alternatives.
 
 Expand **Career evidence** to inspect the matches before asking. A refreshed posting may change the selection. Hosted résumé and letter editing and application chat can receive approved examples, scope limits, skills, education and selected style instructions. The designated applicant's hosted requests run automatically and may incur charges. Choose **Use on-device AI** to keep model review local. No raw library, other applications, screening answers or prior chat turns enter hosted application chat.
 
 To test without an account, open `/sample`. The two fictional jobs use the same preview as the private workspace. The sample has no access to workspace data and cannot save a draft.
 
-Open an unsubmitted role, choose Tailor and select your private Ascend-Profile.json on this device. The app keeps the parsed profile in the current tab until you disconnect, refresh or sign out. Each member who wants to generate drafts needs a local copy. Members can review saved materials without a profile.
+Open an unsubmitted role and choose Tailor to use the profile saved to your account. Members can review saved materials without a profile.
 
 When a file includes a full description, import prefers it and retains separate summary text for comparison. For an unsubmitted role with a summary, a short description or no description, Tailor checks supported public job links automatically. You can also choose Get full posting on Role or Materials. Ascend preserves manual edits and skips automatic retrieval for edited text.
 

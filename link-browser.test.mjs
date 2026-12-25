@@ -11,6 +11,7 @@ test('one member ranks a mixed batch and the other prepares it without submittin
   const origin='https://ascend-test.invalid'
   const links=[10101,20202,30303].map(id=>'https://job-boards.greenhouse.io/example/jobs/'+id)
   const errors=[],reads=[],writes=[]
+  const profiles=new Map()
   let snapshot={data:workspace({jobs:[],automatedSubmissionsPaused:true}),revision:9}
   const browser=await launchBrowser()
   try{
@@ -33,6 +34,20 @@ test('one member ranks a mixed batch and the other prepares it without submittin
         return json({access_token:id,expires_at:2100000000,user:{id,email}})
       }
       const auth=req.headers().authorization
+      if(path==='/rest/v1/rpc/shared_review_role')return json('member')
+      if(path==='/rest/v1/members')return json([{id:auth.slice(7)}])
+      if(path==='/rest/v1/career_records'&&u.searchParams.get('record_key')==='like.h:*')
+        return req.respond({status:200,headers:{'Content-Range':'*/0'},contentType:'application/json',body:'[]'})
+      if(path==='/rest/v1/career_profiles'){
+        const owner=auth.slice(7),row=profiles.get(owner)
+        if(req.method()!=='POST'&&u.searchParams.get('owner_id')!=='eq.'+owner)return json([],403)
+        if(req.method()==='GET')return json(row?[row]:[])
+        if(req.method()==='POST'&&row)return json([],409)
+        if(req.method()==='PATCH'&&u.searchParams.get('revision')!=='eq.'+row?.revision)return json([])
+        const saved={owner_id:owner,revision:1,...JSON.parse(req.postData())}
+        profiles.set(owner,saved)
+        return json([saved])
+      }
       if(path==='/rest/v1/pipeline'){
         if(req.method()==='PATCH'){
           writes.push(auth)
@@ -53,6 +68,8 @@ test('one member ranks a mixed batch and the other prepares it without submittin
         return json({...role,url:body.url,description:(role.description+' ').repeat(6),
           location:'Remote, US',validThrough:null,checkedAt:new Date().toISOString()})
       }
+      if(path==='/api/draft'&&JSON.parse(req.postData()).action==='status')
+        return json({spending:{spent:'0',seen:0,unverified:'0'},automatic:false})
       if(path==='/api/study')return json({})
       if(req.method()!=='GET'||path.startsWith('/api/'))errors.push('Unexpected request '+path)
       return json([])
@@ -63,6 +80,7 @@ test('one member ranks a mixed batch and the other prepares it without submittin
       await el.evaluate(e=>e.click())
     }
     async function signIn(member){
+      await p.goto('about:blank')
       await p.goto(origin,{waitUntil:'networkidle0'})
       await p.type('input[name=email]',member+'@example.org')
       await p.type('input[name=password]','fixture')
@@ -116,6 +134,7 @@ test('one member ranks a mixed batch and the other prepares it without submittin
     await p.setViewport({width:1280,height:900})
     await signIn('candidate')
     await click('Daily applications')
+    await click('Batch tools')
     await p.waitForSelector(picker+' input[type=checkbox]')
     if(!await p.$eval(picker,e=>e.open))await click('Choose roles')
     // The default count can be zero at weekends. Select exactly the imported pair.
@@ -126,12 +145,30 @@ test('one member ranks a mixed batch and the other prepares it without submittin
     }))
     assert.equal(available.length,2)
     for(const job of sampleJobs)assert(available.some(text=>text.includes(job.title)))
-    await p.$eval('section[aria-label="Daily applications"] input[type=file]',(el,profile)=>{
+    await click('Add career profile')
+    const upload=profile=>p.$eval('dialog[open] input[type=file]',(el,profile)=>{
       const transfer=new DataTransfer()
       transfer.items.add(new File([JSON.stringify(profile)],'Profile.json',{type:'application/json'}))
       el.files=transfer.files
       el.dispatchEvent(new Event('change',{bubbles:true}))
-    },{...sampleProfile,privateMarker:'local-profile-only'})
+    },profile)
+    await upload({...sampleProfile,privateMarker:'local-profile-only'})
+    await click('Save profile')
+    await p.waitForFunction(()=>document.body.innerText.includes('Saved profile'))
+    assert.equal(profiles.size,1)
+    assert.equal(profiles.get('candidate').revision,1)
+    await signIn('helper')
+    await p.click('button[aria-label="Career profile"]')
+    await p.waitForSelector('dialog input[type=file]')
+    assert.doesNotMatch(await p.$eval('dialog',e=>e.innerText),/Alex Taylor/)
+    await signIn('candidate')
+    await click('Daily applications')
+    await click('Batch tools')
+    await p.waitForFunction(()=>document.body.innerText.includes('Saved profile'))
+    assert.equal(await p.$('section[aria-label="Daily applications"] input[type=file]'),null)
+    await p.$$eval('section[aria-label="Daily applications"] details input[type=checkbox]',boxes=>{
+      for(const box of boxes)if(!box.checked)box.click()
+    })
     await click('Prepare 2 applications')
     await p.waitForFunction(()=>document.body.innerText.includes('2 new drafts saved'))
     assert.deepEqual(writes,['Bearer helper','Bearer candidate'])
@@ -167,7 +204,7 @@ test('one member ranks a mixed batch and the other prepares it without submittin
 
     await click('View settings')
     await click('Job link scoring criteria')
-    await click('Use connected profile')
+    await click('Use saved profile')
     await click('Save settings')
     await p.waitForFunction(()=>!document.querySelector('dialog[open]'))
     assert(snapshot.data.linkCriteria.titles.includes('Reporting Analyst'))
@@ -195,6 +232,25 @@ test('one member ranks a mixed batch and the other prepares it without submittin
     assert.equal(await p.$eval('dialog input[name=company]',el=>el.value),'Fourth Company')
     assert.equal(await p.$eval('dialog',el=>el.innerText.includes('View queue')),false)
     assert.equal(writes.length,5)
+    await signIn('candidate')
+    await p.click('button[aria-label="Career profile"]')
+    await p.waitForSelector('dialog input[type=file]')
+    await upload({bad:true})
+    await p.waitForFunction(()=>document.querySelector('dialog')?.innerText.includes('Choose a valid'))
+    assert.equal(profiles.get('candidate').revision,1)
+    await upload({...sampleProfile,version:'second'})
+    await click('Replace saved profile')
+    await p.waitForFunction(()=>!document.querySelector('dialog[open]'))
+    assert.equal(profiles.get('candidate').revision,2)
+    await p.click('button[aria-label="Refresh workspace"]')
+    await p.waitForFunction(()=>!document.querySelector('button[aria-label="Refresh workspace"]').disabled)
+    await p.click('button[aria-label="Career profile"]')
+    await p.waitForFunction(()=>document.querySelector('dialog')?.innerText.includes('Version second'))
+    await click('Remove saved profile')
+    await click('Confirm removal')
+    await p.waitForFunction(()=>!document.querySelector('dialog[open]'))
+    assert.equal(profiles.get('candidate').payload,null)
+    assert.equal(profiles.get('candidate').revision,3)
     assert.deepEqual(errors,[])
   }finally{await browser.close()}
 })

@@ -10,6 +10,7 @@ import {singleApproval} from './delivery.mjs'
 import Hosted from './routing/Hosted'
 import {sharedRole} from './helper-access.mjs'
 
+import {accountProfile,previewProfile} from './career-profile.mjs'
 import {records,localRecords} from './career-store.mjs'
 import {pauseMessage,submissionsPaused} from './submission-pause.mjs'
 import {localDay,remoteDay,localPeriod,remotePeriod} from './planner-store.mjs'
@@ -321,6 +322,20 @@ export default function Home() {
     return false
   }
 
+  // Bind callbacks to the session that rendered this workspace, including
+  // callbacks that finish reading a file after lock or account switching.
+  const profileGeneration=generation.current
+  const profileOwner=session.current?.user.id
+  async function profileAccess(edit?:any){
+    if(snapshot?.preview&&isLocal())return previewProfile(localStorage,edit)
+    const auth=await activeSession()
+    const active=()=>generation.current===profileGeneration&&session.current===auth&&auth.user.id===profileOwner
+    if(!active())throw Error('Sign in again.')
+    const result=await accountProfile({base,key},auth,edit)
+    if(!active())throw Error('Sign in again.')
+    return result
+  }
+
   async function careerAccess(changes?:any[]){
     if(snapshot?.preview&&isLocal())return localRecords(localStorage,changes)
     const auth=await activeSession()
@@ -431,7 +446,7 @@ export default function Home() {
       oneReview={!snapshot.preview&&role==='applicant'&&snapshot.revision===70&&snapshot.data.automatedSubmissionsPaused===true?oneReview:undefined}
       privatePanel={!snapshot.preview&&reviewOwner&&session.current?.user.id===reviewOwner?
         (props:any)=><SignedMaterials {...props} key={reviewOwner} access={materialsAccess} issue={importIssue}/>:null}
-      careerAccess={careerAccess} studyLinks={studyLinks} planHistory={planHistory} owner={session.current?.user.id||"preview"}
+      profileAccess={profileAccess} careerAccess={careerAccess} studyLinks={studyLinks} planHistory={planHistory} owner={session.current?.user.id||"preview"}
       planAccess={process.env.NEXT_PUBLIC_ASCEND_PLANNER==='0'?undefined:planAccess}
       personal={snapshot.preview||role!=='applicant'?undefined:personal}
       checkForm={snapshot.preview?undefined:checkForm}

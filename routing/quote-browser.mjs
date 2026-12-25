@@ -30,6 +30,7 @@ try{
  const p=await browser.newPage()
  await p.setViewport({width:1220,height:900})
  p.setDefaultTimeout(6000)
+ let savedProfile={owner_id:actor,revision:1,payload:JSON.stringify(profile)}
  const quotes=[],sends=[],errors=[]
  let seen=2,deviceOnly=false
  await p.setRequestInterception(true)
@@ -86,6 +87,12 @@ try{
     return json({id:b.ticket.id,charge:1,spending,value:b.packet.persona==='writer'?JSON.stringify(draft):'Keep the internal scope.'})
    }
   }
+  if(path==='/rest/v1/career_profiles'){
+    if(req.method()==='PATCH'&&new URL(req.url()).searchParams.get('revision')==='eq.'+savedProfile.revision){
+      savedProfile={...savedProfile,...JSON.parse(req.postData())}
+    }else if(req.method()!=='GET')return deny()
+    return json([savedProfile])
+  }
   if(req.method()!=='GET')return deny()
   if(path==='/rest/v1/pipeline')return json([{data,revision:0}])
   if(path==='/api/study')return json({})
@@ -114,17 +121,14 @@ try{
  await p.waitForSelector('[aria-label="Drafting provider"] button[aria-pressed=true]')
  await click('Edit Draft','article')
  await click('Tailor','dialog')
- const file=await p.waitForSelector('[aria-label="Application tailoring"] input[type=file]')
- await file.evaluate((el,profile)=>{
-  const input=new DataTransfer()
-  input.items.add(new File([JSON.stringify(profile)],'fixture.json',{type:'application/json'}))
-  el.files=input.files
-  el.dispatchEvent(new Event('change',{bubbles:true}))
- },profile)
+ await p.waitForFunction(()=>document.querySelector('[aria-label="Application tailoring"]')?.innerText.includes('approved examples'))
+ assert.doesNotMatch(await p.$eval('[aria-label="Application tailoring"]',e=>e.innerText),/Add career profile/)
  if(hybrid){
   await click('Career library','dialog')
   await click('Star this résumé','dialog')
   await p.waitForFunction(()=>document.querySelector('dialog').innerText.includes('1 starred'))
+  assert.equal(JSON.parse(savedProfile.payload).library.stars.length,1)
+  assert.equal(JSON.parse(savedProfile.payload).references,undefined)
   await click('Materials','dialog')
   await click('Chat about this application','dialog')
   const send=async request=>{

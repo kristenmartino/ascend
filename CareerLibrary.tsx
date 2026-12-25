@@ -39,7 +39,7 @@ export default function CareerLibrary({profile,job,plan,setProfile,disabled}:any
     <summary>Career library · {lib.projects.length} catalog records · {Object.keys(lib.storyTopics||{}).length} story matches · {lib.stars.length} starred</summary>
     <p>{refs?.star?'Starting reference · '+refs.star.label:'No starred reference matched this role.'} {refs?.prior.length||0} related approved versions. References guide example and skill order. Only profile wording can enter a new draft.</p>
     {refs?.prior.map(x=><small key={x.job+'-'+x.number}>{x.label} · v{x.number} · {x.ids.length} matched examples<br/></small>)}
-    <p>Changes stay in this tab. Download your private profile and reconnect it next time to keep your choices.</p>
+    <p>Changes save to your private career profile. Download a copy for your records.</p>
     <div className={s.generate}>
       {job.resume&&plan&&<button type="button" className={s.btn} disabled={disabled} onClick={star}>Star this résumé for {plan.family.name}</button>}
       <button type="button" className={s.btn} disabled={disabled} onClick={download}>Download private profile</button>
@@ -47,7 +47,7 @@ export default function CareerLibrary({profile,job,plan,setProfile,disabled}:any
     {lib.stars.map((x,i)=><div key={i}>{x.label} · {profile.roles.find(r=>r.id===x.family)?.name} · {x.ids.length} examples
       <button className={s.link} type="button" disabled={disabled} onClick={()=>change({stars:lib.stars.filter((_,j)=>j!==i)})}>Remove star</button></div>)}
     {options.length>0&&<details><summary>Review edited wording for future drafts ({options.length})</summary>
-      <p>Confirm only wording that describes the same work. This updates the example in this tab. Download your profile to keep it.</p>
+      <p>Confirm only wording that describes the same work. This updates the example in your saved profile.</p>
       {options.map(({row,item,text})=>{
         const issue=claimIssue({...row,text:'• '+item.text},'• '+text,job,profile)
         return <div key={row.start}>

@@ -125,7 +125,7 @@ function Conversation({readPosting,job,profile,field,q,label,value,part,mode,onU
     {used&&<p role="status">{field?'Revision inserted. Save to keep this edit.':'Answer updated. Save to remember it.'}</p>}
     {!explain&&<small>
       {input.evidenceSource==='Career profile'?'Career profile · '+profile.items.length+' examples searched':
-        profile?'Résumé only · The profile name doesn’t match this résumé.':'Résumé only · Connect your career profile in Review to include more examples.'}
+        profile?'Résumé only · The profile name doesn’t match this résumé.':'Résumé only · Add a career profile to your account to include more examples.'}
       {!input.evidence.length&&' No matching examples found.'}
     </small>}
     {menu&&input.incompleteChoices&&<small>Some options are too long or incomplete. Compare them on the employer form.</small>}
