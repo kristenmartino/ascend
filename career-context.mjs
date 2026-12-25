@@ -1,6 +1,6 @@
 // A reference is an ordered list of pointers, never a second source of facts.
 // Keep private reference metadata out of shared drafts and model requests.
-import {classify} from './foundation-roles.mjs'
+import {rankFoundations} from './foundation-ranking.mjs'
 import {styleInstructions} from './quality/library.mjs'
 import {resumeLines} from './resume-sections.mjs'
 const norm=s=>String(s??'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()
@@ -90,40 +90,19 @@ export function matchReferences(p,job,family,choice=p.foundationChoice||{}){
     (family.lead.includes(id)?3:0)+overlap(words(p.items.find(i=>i.id===id)?.text),q).length/5,0)
   const best=arr=>arr.map(ref=>({ref,n:score(ref)})).sort((a,b)=>b.n-a.n).map(x=>x.ref)
   const stars=p.library?.stars||[]
-  const title=classify(p,job.title)
-  const posting=' '+norm(job.description)+' '
-  const relevant=title||family.keywords.filter(k=>norm(k).length>=4&&posting.includes(' '+norm(k)+' ')).length>=2
-  const eligible=stars.filter(x=>!x.key||relevant).filter(x=>x.family===family.id||x.related?.includes(family.id))
-  const titleTerms=words(job.title)
-  const rank=x=>{
-    // Average the evidence contribution so longer résumés do not win by default.
-    const specific=overlap(words(x.label),titleTerms).length
-    const topic=/\bai\b|machine learning|llm/i.test(job.description)&&/\bai\b/i.test(x.label)||
-      /data platform|data product|data engineering/i.test(job.description)&&/data product/i.test(x.label)
-    return (title?.label===x.label?8:0)+specific*2+(topic?4:0)+score(x)/Math.max(1,x.ids.length)
-  }
-  const ranked=eligible.map(x=>({x,n:rank(x)})).sort((a,b)=>b.n-a.n||(b.x.revision||0)-(a.x.revision||0))
-  const star=Number.isInteger(choice.index)?stars[choice.index]:ranked[0]?.x
-  // Require a distinct area of emphasis and a new example. A single generic
-  // term such as "data" or "manager" is insufficient for a second résumé.
-  const emphasis=[
-    [/\bai\b/i,/\b(ai|llms?|machine learning|artificial intelligence|generative ai)\b/i],
-    [/data product/i,/\bdata (products?|platforms?|engineering|pipelines?)\b/i],
-    [/\bbi analyst/i,/\b(business intelligence|power bi|tableau)\b/i],
-    [/business analyst/i,/\b(business analysis|business analyst|requirements gathering|uat)\b/i],
-    [/delivery lead/i,/\b(project management|delivery lead|project plans?|cutover)\b/i],
-    [/solutions? architect/i,/\bsolutions? (architect|architecture|engineering)\b/i]
-  ]
+  const ranked=rankFoundations(p,job,family)
+  const star=Number.isInteger(choice.index)?stars[choice.index]:ranked.find(r=>r.relevant)?.ref
   const support=[]
-  if(star)for(const [label,pattern] of emphasis){
-    if(label.test(star.label)||!pattern.test(job.title+' '+job.description))continue
-    const extra=stars.filter(x=>label.test(x.label)&&!support.includes(x)&&
-      x.ids.some(id=>!star.ids.includes(id))).sort((a,b)=>rank(b)-rank(a))[0]
-    if(extra)support.push(extra)
+  const covered=new Set(star?.ids)
+  const topics=new Set([star?.label])
+  if(star)for(const {ref,relevant,duties} of ranked){
+    if(!relevant||duties<2||topics.has(ref.label)||!ref.ids.some(id=>!covered.has(id)))continue
+    support.push(ref)
+    topics.add(ref.label)
+    for(const id of ref.ids)covered.add(id)
     if(support.length===2)break
   }
-  const close=star?.key&&title?.label===star.label&&star.ids.length>=2&&job.descriptionKind!=='summary'&&
-    star.skills.some(id=>p.skills.some(s=>s.id===id&&posting.includes(' '+norm(s.label)+' ')))
+  const close=star?.key&&ranked.find(r=>r.ref===star)?.close&&star.ids.length>=2&&job.descriptionKind!=='summary'
   const mode=!star?'none':choice.mode==='start'||choice.mode==='reference'?choice.mode:close?'start':'reference'
   const prior=best((p.references||[]).filter(r=>r.job!==job.id&&(r.family?r.family===family.id:
     overlap(words(r.label),words(job.title)).some(w=>!['senior','manager','lead','analyst'].includes(w))))).slice(0,3)
