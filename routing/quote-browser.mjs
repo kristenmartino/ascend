@@ -121,22 +121,27 @@ try{
   const banner='dialog[open] [role=alert]'
   assert.match(await p.$eval(banner,e=>e.innerText),/spending reached \$30/)
   assert.equal(seen,2)
-  await p.goto("about:blank")
-  await p.goto(origin,{waitUntil:"networkidle0"})
-  await p.type('input[name=email]',email)
-  await p.type('input[name=password]','fixture')
-  await click('Sign in')
+  async function signBackIn(){
+   await p.goto('about:blank')
+   await p.goto(origin,{waitUntil:'networkidle0'})
+   for(const [field,value] of [['email',email],['password','fixture']]){
+    const selector='input[name='+field+']'
+    await p.$eval(selector,(el,text)=>{
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,text)
+      el.dispatchEvent(new Event('input',{bubbles:true}))
+    },value)
+    assert.equal(await p.$eval(selector,e=>e.value),value)
+   }
+   await click('Sign in')
+  }
+  await signBackIn()
   await p.waitForSelector('[aria-label="Drafting provider"] button[aria-pressed=true]')
   const bar='[aria-label="Drafting provider"]'
   assert.match(await p.$eval(bar,e=>e.innerText),/spending reached \$30/)
   await click('Use on-device AI')
   await p.waitForSelector(bar+' button[aria-pressed=false]')
   deviceOnly=true
-  await p.goto('about:blank')
-  await p.goto(origin,{waitUntil:'networkidle0'})
-  await p.type('input[name=email]',email)
-  await p.type('input[name=password]','fixture')
-  await click('Sign in')
+  await signBackIn()
   await p.waitForSelector(bar+' [role=alert]',{visible:true})
   assert.ok(await p.$(bar+' button[aria-pressed=false]'))
   assert.match(await p.$eval(bar,e=>e.innerText),/spending reached \$30/)
