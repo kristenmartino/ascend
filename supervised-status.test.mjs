@@ -1,0 +1,108 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {createHash,randomUUID} from 'node:crypto'
+import {statusOnly,readChannel} from './supervised-status.mjs'
+import {reviewedQuestions as digest} from './greenhouse-menus.mjs'
+import {keys} from './history-check.mjs'
+import {reviewCommitment,packet} from './delivery.mjs'
+
+const actor='jules@example.invalid',member=randomUUID()
+const url='https://job-boards.greenhouse.io/fiction/jobs/12345'
+const input={revision:72,id:'example',version:2}
+const inspectInput={...input,action:'inspect'}
+const meta={company:'Fiction',title:'Systems Analyst',reqId:'123',url}
+const answers=['+1','Example','Reviewed answer one','Reviewed answer two','Profile','Yes']
+const approved={...meta,resume:'Jules Example\n'+actor+' 202-555-0102\n\n'+'Reviewed a report. '.repeat(15),
+  coverLetter:'',answers:answers.join('\n'),approvedBy:actor,approvedAt:'2025-08-01T00:00:00.000Z',number:2,
+  reviewedForm:{jobId:input.id,version:2,digest,letter:false,answers}}
+const at='2025-08-02T00:00:00.000Z',finishedAt='2025-08-02T00:00:04.000Z'
+async function fixture(reason='uncertain'){
+  const run={id:randomUUID(),version:2,url,by:actor,email:actor,state:'running',screenDigest:digest,answerCount:6,at}
+  const dispatch=reason==='uncertain'?{...run,reason,state:'uncertain',finishedAt,letter:false}:{...run}
+  const job={...structuredClone(approved),id:input.id,versions:[{},structuredClone(approved)],dispatch,
+    attemptIds:[randomUUID(),randomUUID(),randomUUID(),run.id],description:'Fictional analyst',status:'Approved'}
+  const docs=packet(job,actor),screenAt=Date.parse(at)-60000
+  const reviewDigest=await reviewCommitment(job,docs,{answers,digest,letter:false,at:screenAt},url)
+  const destination=createHash('sha256').update(url).digest('hex')
+  const contact={first:docs.first,last:docs.last,email:actor,phone:docs.phone}
+  const start={kind:'start',run_id:run.id,event_id:randomUUID(),seq:9,destination,
+    payload:{id:job.id,run,version:structuredClone(approved),identity:keys(job),description:job.description,
+      reviewedAnswers:[...answers],reviewDigest,letter:false,screenAt,contact}}
+  const outcome={reason,letter:false}
+  if(reason==='confirmed'){
+    outcome.responses=answers.map((answer,i)=>({question:'Question '+i,answer}))
+    outcome.contact=['First name','Last name','Email','Phone'].map((question,i)=>({question,answer:Object.values(contact)[i]}))
+  }
+  const head=reason==='waiting'?structuredClone(start):{kind:'result',run_id:run.id,event_id:randomUUID(),seq:10,destination,
+    payload:{outcome,at:finishedAt,workerAt:finishedAt,dispatchMs:Date.parse(at)+100}}
+  const row={revision:72,data:{automatedSubmissionsPaused:true,jobs:[job]}}
+  const calls=[]
+  const store={held:true,account:async()=>actor,owner:()=>member,candidate:id=>id===member,read:async()=>structuredClone(row),
+    log:{recovery:()=>true,start:id=>{calls.push('start');assert.equal(id,run.id);return start},
+      head:target=>{calls.push('head');assert.equal(target,url);return head}}}
+  const inspect=async data=>{assert.deepEqual(data,meta);calls.push('inspect');return 'matched'}
+  return {store,job,start,head,row,calls,read:(body=input,probe=inspect)=>statusOnly(body,store,x=>x===actor,probe)}
+}
+
+test('A held attempt reads automatically without contacting a board or writing',async()=>{
+  const f=await fixture()
+  const copy=structuredClone(f.row)
+  const result={status:200,prior:true,held:true,receiptPaused:true,tracking:'unverified'}
+  assert.deepEqual(await f.read(),result)
+  assert.deepEqual(f.calls,['start','head'])
+  assert.deepEqual(await f.read(inspectInput),{...result,inspection:'matched'})
+  assert.deepEqual(f.calls,['start','head','start','head','inspect','start','head'])
+  assert.deepEqual(f.row,copy)
+})
+test('The original active attempt can be observed and only a stamped matched result confirms',async()=>{
+  const waiting=await fixture('waiting')
+  assert.equal((await waiting.read()).tracking,'waiting')
+  assert.equal((await waiting.read(inspectInput)).status,423)
+  const ok=await fixture('confirmed')
+  assert.equal((await ok.read()).tracking,'confirmed')
+  assert.equal((await ok.read(inspectInput)).status,423)
+  for(const change of [p=>delete p.dispatchMs,p=>delete p.workerAt,p=>p.outcome.responses.pop(),
+    p=>p.outcome.contact.pop(),p=>p.outcome.responses[0].answer='different',p=>p.outcome.reason='received']){
+    const f=await fixture('confirmed')
+    change(f.head.payload)
+    assert.equal((await f.read()).tracking,'unverified')
+  }
+})
+test('No member, version, packet or attempt substitutions and no client-controlled destination',async()=>{
+  for(const change of [
+    f=>f.store.held=false,f=>f.store.account=()=> 'helper@example.invalid',f=>f.store.candidate=()=>false,
+    f=>f.store.log.recovery=()=>false,f=>f.row.revision++,f=>f.row.data.automatedSubmissionsPaused=false,
+    f=>f.row.data.jobs.push(f.job),f=>f.job.dispatch.initiatedBy=actor,f=>f.job.versions[1].approvedBy='other',
+    f=>f.job.resume+=' changed',f=>f.job.attemptIds.reverse(),f=>f.start.payload.contact.email='other',
+    f=>f.start.payload.reviewDigest='other',f=>f.start.payload.reviewedAnswers[0]='changed',
+    f=>f.head.seq++,f=>f.head.run_id=randomUUID(),f=>f.head.destination='other',f=>f.head.payload.at=at]){
+    const f=await fixture()
+    change(f)
+    assert.ok([403,423].includes((await f.read(inspectInput)).status))
+    assert.equal(f.calls.includes('inspect'),false)
+  }
+  const f=await fixture()
+  for(const extra of [{url},{version:1},{action:'send'},{action:'inspect',id:'else'},{revision:70}]){
+    assert.equal((await f.read({...input,...extra})).status,423)
+  }
+  assert.deepEqual(f.calls,[])
+})
+test('Recheck access, record and read-only result after inspection',async()=>{
+  for(const change of [f=>f.store.account=()=>null,f=>f.row.revision++,f=>f.job.url+='x',f=>f.head.run_id=randomUUID()]){
+    const f=await fixture()
+    const result=await f.read(inspectInput,async()=>{change(f);return 'matched'})
+    assert.deepEqual(Object.keys(result),['status'])
+    assert.ok([403,423].includes(result.status))
+  }
+  const f=await fixture()
+  assert.equal((await f.read(inspectInput,async()=>({raw:'excluded'}))).status,423)
+})
+test('The connection permits exactly two journal reads',()=>{
+  const called=[]
+  const channel=readChannel(()=>({expires:1000,call:op=>called.push(op)}))
+  for(const name of ['project_delivery','decide_delivery','delivery_start','authorize_delivery','reserve_single'])
+    assert.throws(()=>channel.call(name))
+  channel.call('recovery_start')
+  channel.call('recovery_head')
+  assert.deepEqual(called,['recovery_start','recovery_head'])
+})

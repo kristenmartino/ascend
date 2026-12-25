@@ -235,6 +235,21 @@ export default function Home() {
     if(response.status===422||response.status===200)return {...await response.json(),status:response.status}
     throw Error('Delivery paused. Check your inbox and refresh the workspace. Do not resend. The application status may have changed.')
   }
+  async function supervisedStatus(id:string,version:number,inspect=false){
+    const start=generation.current
+    const auth=await activeSession()
+    const current=()=>snapshot&&!snapshot.preview&&start===generation.current&&session.current===auth&&
+      role==='applicant'&&reviewOwner&&auth.user.id===reviewOwner&&auth.user.email===snapshot.actor&&
+      snapshot.data.automatedSubmissionsPaused===true&&!writing.current
+    if(!current())throw Error(pauseMessage)
+    const res=await fetch('/api/supervised-status',{method:'POST',cache:'no-store',redirect:'error',credentials:'omit',
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token},
+      body:JSON.stringify({id,version,revision:snapshot.revision,...(inspect?{action:'inspect'}:{})}),signal:AbortSignal.timeout(inspect?58000:20000)})
+    if(!res.ok||!current())throw Error(pauseMessage)
+    const result=await res.json()
+    if(!current())throw Error(pauseMessage)
+    return result
+  }
   async function oneReview(input:any,phase:'check'|'send'){
     if(!snapshot||snapshot.preview||snapshot.revision!==70||role!=='applicant'||
       snapshot.data.automatedSubmissionsPaused!==true||writing.current)throw Error(pauseMessage)
@@ -407,6 +422,7 @@ export default function Home() {
   }
 
   const workspaceView=snapshot?<Workspace reviewRole={snapshot.preview?'applicant':role} key={refreshId} data={snapshot.data} actor={snapshot.actor} preview={snapshot.preview}
+      supervisedStatus={!snapshot.preview&&role==='applicant'&&reviewOwner&&session.current?.user.id===reviewOwner?supervisedStatus:undefined}
       oneReview={!snapshot.preview&&role==='applicant'&&snapshot.revision===70&&snapshot.data.automatedSubmissionsPaused===true?oneReview:undefined}
       privatePanel={!snapshot.preview&&reviewOwner&&session.current?.user.id===reviewOwner?
         (props:any)=><SignedMaterials {...props} key={reviewOwner} access={materialsAccess} issue={importIssue}/>:null}
