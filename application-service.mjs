@@ -214,7 +214,7 @@ async function inspectReview(job,input,inspect,send,actor,shared){
   return {twoStep,labels:report.questions.map(q=>q.label)}
 }
 
-function validReceipt(outcome,snapshot,labels){
+export function validReceipt(outcome,snapshot,labels){
   const {reviewedAnswers,contact,letter,run}=snapshot
   const {responses}=outcome
   if(outcome.letter!==letter||!Array.isArray(responses)||responses.length!==reviewedAnswers.length||

@@ -1,8 +1,10 @@
+import SupervisedPanel from './SupervisedPanel'
 import {boundaryReview,reviewedPacket} from './boundary-review.mjs'
 import ReleaseWindow from './ReleaseWindow'
 import {canOpenPacket} from './approved-answers.mjs'
 import {canReviewAgain} from './draft-review.mjs'
 import AttemptRecovery from './AttemptRecovery'
+import {formKey} from './release-window.mjs'
 import {manualFinish} from './review-transport.mjs'
 import {openAttempt,hasAttempt} from './attempt-hold.mjs'
 import {safeUrl} from './workflow.mjs'
@@ -19,7 +21,7 @@ import {useMemo,useRef,useState} from 'react'
 import {destination,packet,emailIn,validEmail,lockedRun,reasons} from './delivery.mjs'
 import s from './Workspace.module.css'
 
-export default function ApplyPanel({oneReview,reviewRole,beginReview,recoverAttempt,readPosting,job,profile,data,busy,dirty,applyNow,checkForm,move,done,save,actor}:any){
+export default function ApplyPanel({supervisedStatus,oneReview,reviewRole,beginReview,recoverAttempt,readPosting,job,profile,data,busy,dirty,applyNow,checkForm,move,done,save,actor}:any){
   const run=job.dispatch
   const paused=submissionsPaused(data)
   const locked=lockedRun(job)
@@ -79,10 +81,17 @@ export default function ApplyPanel({oneReview,reviewRole,beginReview,recoverAtte
   return <section className={s.sendPanel} aria-label="Application delivery">
     <div className={s.eyebrow}>Approved · Version {job.versions.at(-1)?.number}</div>
     <h3>{job.company} · {job.title}</h3>
+    {supervisedStatus&&reviewRole==='applicant'&&paused&&data.automatedSubmissionsPaused===true&&!dirty&&
+      direct?.provider==='greenhouse'&&job.versions.at(-1)?.approvedBy===actor&&job.status==='Approved'&&
+      run?.id&&run.by===actor&&!run.initiatedBy&&run.version===2&&run.screenDigest===formKey&&
+      job.versions.at(-1)?.reviewedForm?.digest===formKey&&job.versions.at(-1)?.number===run.version&&
+      <SupervisedPanel key={job.id+':'+run.id+':'+run.state} check={supervisedStatus} job={job} busy={busy}/>}
     {run&&!boundary&&!locked&&!personal&&!(screen&&recoverable(job))&&run.state==='manual'&&<p className={s.caution} role="status">{reasons[run.reason||run.state]}</p>}
     {prior&&<div className={s.caution} role="status">
       <strong>Application outcome unresolved</strong>
       <p>Version {prior.version??'unknown'} · {prior.at||'Time unavailable'} · Reference {prior.id||'unavailable'}</p>
+      {locked&&direct?.provider==='greenhouse'&&prior.state==='uncertain'&&prior.screenDigest===formKey&&
+        <p>Check MyGreenhouse and your confirmation email for this job. A résumé upload alone does not confirm an application. Ascend cannot complete an employer verification challenge for you. Keep this application on hold while its status is unclear. Do not resend.</p>}
       <AttemptRecovery key={prior.id} job={job} data={data} busy={busy||dirty} recover={recoverAttempt}/>
       <p>Refresh the workspace to check for a recorded receipt. A missing email does not rule out delivery.</p>
     </div>}
