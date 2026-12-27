@@ -1,6 +1,7 @@
 // An applicant can read only the journal entry for the current saved attempt.
 // Blank sessions are separate. A trusted attended host may focus an existing
 // prompt on a running attempt, never an uncertain or completed attempt.
+import {frameKey,viewMode,viewCommand,viewReply} from './reading-state.mjs'
 import {sessionForBrowser} from './browser-owner.mjs'
 import {attendedBinding} from './attended-window.mjs'
 import {promptKey,validWindow} from './attended-state.mjs'
@@ -24,6 +25,10 @@ function allowed(input){
   if(!input||typeof input.id!=='string'||!input.id||input.id.length>128||
     typeof input.attemptId!=='string'||!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(input.attemptId)||
     input.version!==2||!Number.isSafeInteger(input.revision)||input.revision<0)return false
+  if(viewMode(input.action)){
+    const {id,attemptId,version,revision,...command}=input
+    return viewCommand(command)
+  }
   if(input.action==='attended-focus')return promptKey(input.promptId)&&
     Object.keys(input).sort().join()==='action,attemptId,id,promptId,revision,version'
   return Object.keys(input).sort().join()===(
@@ -94,7 +99,9 @@ export async function statusOnly(input,store,applicant=matchesRecipient,inspect=
     // The viewer identifies the attempt it originally opened. Read the ID only
     // from the authenticated workspace and stop on a stale or replaced record.
     if(job.dispatch?.id!==input.attemptId)return closed
-    const mode=browserAction(input.action)?browserModes[input.action]:null
+    const reading=viewMode(input.action)
+    const mode=reading||(browserAction(input.action)?browserModes[input.action]:null)
+    let session
     const focus=input.action==='attended-focus'
     const attached=!!host?.project&&typeof host.attended==='function'&&
       boardMatches(job.url,host.board)&&job.dispatch.state==='running'&&!mode&&input.action!=='inspect'
@@ -114,18 +121,31 @@ export async function statusOnly(input,store,applicant=matchesRecipient,inspect=
     }else if(focus)return closed
     else if(mode){
       if(!host?.project||!pin.start||!pin.head||tracking!=='unverified'||job.dispatch.state!=='uncertain'||
-        !boardMatches(job.url,host.board)||typeof host.run!=='function')return closed
+        !boardMatches(job.url,host.board)||typeof (reading?host.view:host.run)!=='function')return closed
       const {url,title,company,reqId}=job
       if(![url,title,company,reqId].every(x=>typeof x==='string'&&x.trim()))return closed
-      const binding=createHash('sha256').update(JSON.stringify(['ascend.blank.v1',host.project,owner,
+      if(reading){
+        session=host.sessionBinding()
+        if(!frameKey(session)||host.disconnected?.())return closed
+      }
+      const scope=reading?['ascend.sealed-form.v1',session]:['ascend.blank.v1']
+      const binding=createHash('sha256').update(JSON.stringify([...scope,host.project,owner,
         input.id,input.revision,input.version,input.attemptId,pin.start,pin.head,pin.digest])).digest('hex')
-      const invoke=mode=>host.run({mode,binding,job:{url,title,company,reqId}})
+      const invoke=mode=>{
+        const options={mode,binding,job:{url,title,company,reqId}}
+        return reading?host.view(mode==='scroll'?{...options,frame:input.frame,direction:input.direction}:options):host.run(options)
+      }
       // Compensate only for an explicit open, always using the original
       // binding. Never close a different session after an account switch.
       if(mode==='open')cleanup=()=>invoke('close')
       const value=await invoke(mode)
-      if(!browserResult(input.action,value))return closed
-      result.browser=value
+      if(reading){
+        if(!viewReply(value,mode,input.frame))return closed
+        result.view=value
+      }else{
+        if(!browserResult(input.action,value))return closed
+        result.browser=value
+      }
     }else if(input.action==='inspect'){
       if(tracking!=='unverified'||job.dispatch.state!=='uncertain')return closed
       const {url,title,company,reqId}=job
@@ -144,7 +164,8 @@ export async function statusOnly(input,store,applicant=matchesRecipient,inspect=
         delete result.attended
         return {...result,tracking:latestTracking}
       }
-      if(latestTracking!==tracking||!same(pin,latestPin))return closed
+      if(latestTracking!==tracking||!same(pin,latestPin)||
+        reading&&(host.sessionBinding()!==session||host.disconnected?.()))return closed
       cleanup=null
     }else if(input.action==='inspect'&&await readAttempt(job,actor,store.log)!==tracking)return closed
     return {...result,tracking}
@@ -184,9 +205,12 @@ async function serve(req,res,attachedForRequest){
       if(!config||config===process.env.ASCEND_DELIVERY_DB)throw Error('Unavailable')
       return channel??=connection(base,'recovery',config)
     })
-    const store=workspaceStore(base,key,auth,fetch,reader,requestBudget(undefined,browserAction(req.body?.action)))
+    const store=workspaceStore(base,key,auth,fetch,reader,requestBudget(undefined,browserAction(req.body?.action)||!!viewMode(req.body?.action)))
     const host={
       project:base,
+      sessionBinding:()=>sessionForBrowser(base,store.owner(),auth),
+      disconnected:()=>req.aborted||res.destroyed,
+      view:async options=>(await import('./readonly-browser.mjs')).readOnlyBrowser(options),
       // Resolve only inside the verified, running, original-owner branch.
       attended:attachedForRequest?async command=>{
         const sessionBinding=sessionForBrowser(base,store.owner(),auth)
