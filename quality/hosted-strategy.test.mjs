@@ -58,3 +58,55 @@ test('a negative review or changed inputs withholds the package without retry',a
    assert.equal(calls.length,4)
  }
 })
+
+import {boundedBrief} from './hosted-strategy.mjs'
+test('a professional question can retrieve overlooked employment without raising the limit or claiming a skill',()=>{
+ const selected=Array.from({length:12},(_,i)=>extra('project'+i,'Reviewed store reports.'))
+ const other=[extra('resolution','Resolved billing discrepancies between invoices and receipts.')]
+ const evidence=[...selected,...other],base={selected,other,skills:[]}
+ const request={role:{...job,description:'Review store reports.'},questions:[],evidence,skills:[{id:'unrelated',links:['unselected']}]}
+ const original=boundedBrief(request,base)
+ assert.deepEqual(original.evidence,selected)
+ assert.deepEqual(boundedBrief({...request,questions:[{label:'What was your role?'}]},base).evidence,selected)
+ const targeted=boundedBrief({...request,questions:[{label:'Describe a discrepancy you investigated.'}]},base)
+ assert.equal(targeted.evidence.length,12)
+ assert.deepEqual(targeted.evidence.slice(0,5),selected.slice(0,5))
+ assert.ok(targeted.evidence.includes(other[0]))
+ assert.deepEqual(targeted.skills,[])
+ assert.equal(new Set(targeted.evidence.map(e=>e.id)).size,12)
+})
+
+import {previewLearning} from './hosted-strategy.mjs'
+test('broad course hits do not displace experience and targeted training keeps its credential',()=>{
+ const learning={credentials:[{id:'credential',selected:true}],subjects:[],
+  projects:[{id:'general',selected:true,hits:['startup','GTM']},{id:'specific',selected:true,hits:['document retrieval']},{id:'off',selected:false,hits:['web search']}]}
+ const view=previewLearning({learning})
+ assert.deepEqual(view.projects.map(x=>x.selected),[false,true,false])
+ assert.ok(view.credentials[0].selected&&learning.projects[0].selected)
+ assert.equal(previewLearning({}),null)
+})
+test('job duties can surface direct commercial work ahead of incidental terms, preserving source boundaries',()=>{
+ const selected=Array.from({length:12},(_,i)=>extra('case'+i,'Prepared weekly sales reports.'))
+ for(const [title,text] of [['Sales Commissions Analyst','Reviewed invoices at financial close.'],
+   ['Product Manager, Payments','Helped define subscription billing rules.'],
+   ['Procurement Analyst','Tested access permissions with a colleague.'],
+   ['Revenue Operations Analyst','Measured churn.']]){
+   const evidence={...extra('example',text),limits:['No sole ownership.']}
+   const base={selected,other:[evidence],skills:[]}
+   const request={role:{...job,title},questions:[],evidence:[...selected,evidence],skills:[]}
+   const brief=boundedBrief(request,base)
+   assert.equal(brief.evidence.length,12)
+   assert.deepEqual(brief.evidence.slice(0,5),selected.slice(0,5))
+   assert.equal(brief.evidence[5],evidence)
+ }
+})
+
+test('a relevant independent demonstration retains its restrictions and cannot confer a job skill',()=>{
+ const selected=Array.from({length:12},(_,i)=>extra('row'+i,'Reviewed weekly reports.'))
+ const demo={...extra('example','Healthcare reporting and reconciliation using fictional records.'),job:'EMP-INDEPENDENT',independent:true,limits:['Synthetic only.']}
+ const base={selected,other:[demo],skills:[]}
+ const request={role:{...job,description:'Coordinate healthcare implementation and mapping.'},questions:[],evidence:[...selected,demo],skills:[{id:'private',links:[demo.id]}]}
+ const brief=boundedBrief(request,base)
+ assert.equal(brief.evidence[5],demo)
+ assert.deepEqual(brief.skills,[])
+})

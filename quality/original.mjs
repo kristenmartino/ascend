@@ -98,6 +98,22 @@ export function supportedCollaborations(text,example){
   }
   return true
 }
+// A prospective check can still presuppose an existing employer tool.
+// Require a description of actual use, not a skill or a future assignment.
+function assumedDashboard(proposal,description){
+  const tool=/\b(?:the|their|your|our|its|[\w-]+(?:['’]s|s['’]))\s+((?:[\w-]+\s+){0,5}dashboards?)\b/gi
+  for(const [,name] of proposal.matchAll(tool)){
+    if(/\b(?:a|an|create|build|design|propose) (?:new |proposed )?dashboard/i.test(name))continue
+    const label=name.toLowerCase().replace(/^(?:existing|current) /,'').replace(/s$/,'')
+    const supported=description.toLowerCase().split(/[.!?\n]/).some(line=>{
+      if(/\b(?:experience|preferred|proficien\w*|skills?|ability|familiarity|must|should|would|could|will|plan\w*|never|no|not|without|lack\w*)\b/.test(line))return false
+      const actual=/\b(?:our|we (?:currently )?(?:use|have|maintain)|(?:teams?|managers?|employees?|staff|analysts?) (?:currently )?(?:uses?|relies? on|reviews?))\s+(?:[\w-]+\s+){0,5}dashboards?\b/g
+      return (line.match(actual)||[]).some(tool=>new RegExp('\\b'+label+'s?$').test(tool))
+    })
+    if(!supported)return true
+  }
+  return false
+}
 export function prospective(proposal,context){
   // A conditional can introduce a hypothetical. A second historical clause
   // must still be checked even when it appears inside the same sentence.
@@ -277,6 +293,10 @@ export async function originalDraft(profile,job,plan,research,settings={}){
         continue
       }
       const proposal=value.first+' '+value.last
+      if(!brief.source&&assumedDashboard(proposal,brief.role.description)){
+        correction='Do not presume a dashboard exists. Describe the check itself.'
+        continue
+      }
       if(!prospective(proposal,[brief.role.company,brief.role.description,brief.source?.note].join(' '))){
         correction='Speak only about what I would do. Name the company. No personal history. No new names or team titles.'
         continue

@@ -53,3 +53,42 @@ test('auditor must match each quotation to the correct career record',async()=>{
    return approve(u)
  }}),/Inputs changed/)
 })
+
+import {planReviewMessage} from './application-plan.mjs'
+test('withholding reasons distinguish decisions from invalid reviews without disclosing model content',async()=>{
+ const privateText='Sensitive reviewer detail'
+ for(const [invalid,reason] of [
+  [{part:'letter'},/complete decision/],
+  [{supported:false},/did not support/],
+  [{relevant:false},/mismatch/],
+  [{reason:'Unverified '+privateText},/explanation/],
+  [{quotes:[]},/required set/],
+  [{quotes:{accuracy:privateText,report:privateText}},/could not be verified/]
+ ]){
+  await assert.rejects(run({audit:u=>({...approve(u),reason:privateText,...invalid})}),e=>{
+    const message=planReviewMessage(e)
+    assert.match(message,/Withheld after summary review/)
+    assert.match(message,reason)
+    assert.ok(!message.includes(privateText))
+    return true
+  })
+ }
+ const outside=Error('Application plan needs review. '+privateText)
+ assert.equal(planReviewMessage(outside),'')
+ await assert.rejects(run({audit:()=>{throw outside}}),e=>e===outside)
+})
+
+import {salutationName} from './application-plan.mjs'
+test('the greeting adopts consistent employer case without changing the company or borrowing another name',()=>{
+ const name=description=>salutationName({company:'Exampleworks',description})
+ assert.equal(name('ExampleWorks serves retailers. At ExampleWorks we check reports.'),'ExampleWorks')
+ assert.equal(name('ExampleWorks partners with AnotherCompany.'),'Exampleworks')
+ assert.equal(name('ExampleWorks Labs. ExampleWORKS Labs.'),'Exampleworks')
+ assert.equal(name('OtherExampleWorks, OtherExampleWorks.'),'Exampleworks')
+})
+test('target headlines stay out of the résumé even when the audit accepts them',async()=>{
+ const heading='Who gets the next call'
+ const draft=await run({write:()=>({...result,heading})})
+ assert.ok(draft.resume.includes('PROFESSIONAL SUMMARY'))
+ assert.ok(!draft.resume.includes(heading.toUpperCase()))
+})

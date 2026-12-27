@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react'
 import {useHosted,useModels} from '../routing/ModelContext'
 import {publicPosting,capturePosting} from '../posting.mjs'
 import {researchFor} from './automatic-research.mjs'
+import {planReviewMessage} from './application-plan.mjs'
 import {hostedStrategy} from './hosted-strategy.mjs'
 import s from './Quality.module.css'
 
@@ -45,10 +46,11 @@ export default function StrategyPreview({profile,readPosting,disabled,visible}:a
          set(rows=>[...rows,{...result,draft}])
        }catch(e:any){
          if(signal.aborted)throw e
-         const issue=e?.code==='HOSTED_SIZE'?'Request too large.':e?.message?.startsWith('Application plan needs review.')?e.message:'Check the hosted usage notice before another request.'
+         const review=planReviewMessage(e)
+         const issue=review||(e?.code==='HOSTED_SIZE'?'Request too large.':'Check the hosted usage notice before another request.')
          set(rows=>[...rows,{...result,issue}])
          // Do not repeat a metered failure or run another job after an unknown charge.
-         if(e?.message?.startsWith('Application plan needs review.'))continue
+         if(review)continue
          throw e
        }
      }
