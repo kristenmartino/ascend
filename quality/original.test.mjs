@@ -208,3 +208,47 @@ test('a second action can involve a different collaborator, without transferring
  assert.ok(!supportedCollaborations('I worked on mapping. I designed tests with the vendor.',record))
  assert.ok(!supportedCollaborations('I worked with the vendor. I worked with Finance.',record))
 })
+
+test('posting-only letters replace a stock title opening and still require a separate factual verdict',async()=>{
+ const title={...future,first:'As a business analyst at Sample Markets, I would check the dates on a return.'}
+ for(const [revision,accepted] of [[title,false],[future,true],[{...future,last:'I saved Sample Markets $200.'},false]]){
+   const replies=[choice,line,ok,history,title,revision,ok],requests=[]
+   const result=await originalDraft(profile,job,plan,null,{generate:async({data})=>{
+     requests.push(JSON.parse(data))
+     return replies.shift()
+   }})
+   assert.match(requests[5].correction,/title/)
+   assert.equal(Boolean(result.coverLetter),accepted)
+   assert.doesNotMatch(result.coverLetter,/As a business analyst|saved Sample/)
+   if(accepted){
+     assert.ok(JSON.stringify(requests[6]).includes(future.first))
+     assert.ok(result.coverLetter.includes(future.last))
+   }else assert.deepEqual(result.trace.letter,[])
+ }
+})
+test('the posting and decision prompt never enter a personal record or become proof of past work',async()=>{
+ const invalid={personal:'I implemented the store checkout at Example Retail.'}
+ const replies=[choice,line,ok,invalid,invalid],packets=[]
+ const result=await originalDraft(profile,job,plan,null,{generate:async({data})=>{
+   packets.push(JSON.parse(data))
+   return replies.shift()
+ }})
+ assert.equal(result.coverLetter,'')
+ assert.equal(packets.length,5)
+ for(const p of [packets[1],...packets.slice(3)])assert.ok(!p.choice&&!p.assignment&&!p.posting)
+})
+test('a repeated backlog example yields only to unambiguous, selected personal ownership',async()=>{
+ const role={...job,description:'Own the product backlog and refine stories with the engineering team. '+job.description}
+ const old={...profile.items[0],text:'Refined product backlog stories with the engineering team and reviewed engineering priorities.'}
+ const fresh={...profile.items[1],text:'Owned the backlog for returns.'}
+ for(const [options,second,expected] of [[{},fresh,fresh.id],[{preferredId:old.id},fresh,old.id],[{focus:'Prioritize refinement'},fresh,old.id],[{},{...fresh,contribution:'team'},old.id]]){
+   const selected=[old,second],input={...profile,items:selected},packets=[]
+   await originalDraft(input,role,{...plan,selected},null,{...options,usedExamples:new Set([old.id]),generate:async({data})=>{
+     const packet=JSON.parse(data)
+     packets.push(packet)
+     if(packet.duties)return {key:old.id,duty:Object.keys(packet.duties).find(k=>packet.duties[k].includes('Own the product'))}
+     return null
+   }})
+   assert.equal(packets[1]?.record?.key,expected)
+ }
+})
