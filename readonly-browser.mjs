@@ -8,7 +8,7 @@ const tag='ascend-readonly-v1',max=900000
 const denied=Object.freeze({state:'unavailable'})
 const hex=v=>typeof v==='string'&&/^[0-9a-f]{64}$/.test(v)
 async function stop(b){
-  await b.stop({signal:AbortSignal.timeout(8000)})
+  await b.stop({signal:AbortSignal.timeout(15000)})
   return {state:'closed'}
 }
 
@@ -54,7 +54,10 @@ export async function readOnlyBrowser(options){
        !job||Object.keys(job).sort().join()!=='company,reqId,title,url'||!boardMatches(job.url)||
        job.company!=='Evio'||job.reqId!=='105'||job.title!=='Systems Analyst')return denied
     const {Sandbox}=await import('@vercel/sandbox')
-    const signal=AbortSignal.timeout(mode==='open'?85000:17500)
+    // Scroll reads two fresh samples on each side of a single, non-retried
+    // command. Allow for sequential provider calls without changing frame
+    // freshness, the 15 minute VM lifetime or the surrounding request budget.
+    const signal=AbortSignal.timeout({open:85000,read:35000,scroll:55000,close:20000}[mode])
     const prefix='ascend-read-'+binding.slice(0,40)
     let name
     const owns=b=>b.name===name&&b.tags?.mode===tag&&b.tags.binding===binding&&
