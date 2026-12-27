@@ -1,3 +1,4 @@
+import PrivatePractice from './PrivatePractice'
 import BlankSession from './BlankSession'
 import {prepareWindow} from './blank-window.mjs'
 import GreenhouseTab from './submission/GreenhouseTab'
@@ -21,7 +22,7 @@ const blank={
   unavailable:'The blank form is unavailable.'
 }
 
-export default function SupervisedPanel({check,job,busy}:any){
+export default function SupervisedPanel({practice,check,job,busy}:any){
   const [state,setState]=useState<any>({})
   const [proof,allow]=useState<Awaited<ReturnType<typeof prepareWindow>>>(null)
   const [opened,mark]=useState(false)
@@ -83,10 +84,17 @@ export default function SupervisedPanel({check,job,busy}:any){
       'Status refresh failed. Select Check Ascend status to try again. Do not resend.':
       messages[state.tracking as keyof typeof messages]}</p>
     {!busy&&!state.loading&&state.checkedAt&&<p role="status">Ascend status checked at {state.checkedAt}.</p>}
-    {state.tracking==='waiting'&&<p>Only you can respond to a verification prompt in your original Greenhouse tab.
-      Ascend can check this record when you return. A completed prompt does not confirm receipt.</p>}
+    {pending&&state.attended?.stage==='prompt'&&<div>
+      <p role="status">Greenhouse needs your attention. Respond in the original application window.
+        Ascend will keep checking for a receipt.</p>
+      <button type="button" className={s.btn} disabled={busy||!!state.loading}
+        onClick={event=>{if(event.isTrusted&&!busy&&!state.loading)
+          void watch.current?.refresh('focus:'+state.attended.promptId)}}>Return to application window</button>
+    </div>}
+    {pending&&state.attended?.stage==='focused'&&<p>Continue in the original window. Completing verification does not confirm receipt.</p>}
     <button type="button" className={s.btn} disabled={busy||!!state.loading} onClick={()=>watch.current?.refresh()}>Check Ascend status</button>
     {canInspect&&<>
+      {practice&&<PrivatePractice request={practice} busy={!!busy||!!state.loading}/>}
       <BlankSession state={state} busy={busy} request={(action:string)=>watch.current?.refresh(action)}/>
       <p>The browser can check the blank employer form without sending your answers or documents.
         It cannot reopen your previous application session.</p>
@@ -103,7 +111,7 @@ export default function SupervisedPanel({check,job,busy}:any){
       {opened&&state.inspection==='matched'&&!state.loading&&<p role="status">Tab requested. Ascend will check the original record automatically. If the tab was blocked, check the blank form again.</p>}
       {!opened&&!canOpen&&state.inspection==='matched'&&!state.loading&&<p>Check the blank form again to open a fresh preview.</p>}
     </>}
-    {configured()&&!busy&&(pending||canOpen)&&<details>
+    {configured()&&!busy&&(!state.attended&&pending||canOpen)&&<details>
       <summary>Optional Chrome helper</summary>
       <GreenhouseTab key={attemptId} url={dispatch.url} busy={!!state.loading} read={recheck}/>
     </details>}

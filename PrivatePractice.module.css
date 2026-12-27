@@ -1,0 +1,8 @@
+.panel{margin:14px 0;padding:12px 14px;background:var(--paper);border:1px solid var(--line);border-radius:10px}
+.panel summary{cursor:pointer;font-weight:650;color:var(--pine)}
+.tools{display:flex;gap:8px;flex-wrap:wrap}
+.panel p:empty{display:none}
+.display{position:relative;width:min(100%,960px);margin:10px auto;aspect-ratio:8/5}
+.display img{display:block;width:100%;height:100%;border-radius:8px}
+.panel .display button{position:absolute;left:27.083333%;top:58.666667%;width:45.833333%;height:12.666667%;padding:0;min-height:0;border:0;background:transparent;cursor:pointer}
+.display button:focus-visible{outline:3px solid var(--slate);outline-offset:2px}

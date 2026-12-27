@@ -201,3 +201,146 @@ test('a browser label cannot assert a receipt, disclose data or start another op
     assert.deepEqual(f.requests.map(x=>x.mode),['read'])
   }
 })
+
+import {attendedBinding,attendedWindow} from './attended-window.mjs'
+async function attached(reason='waiting'){
+  const f=await fixture(reason)
+  const project='fixture',controls={focus:0,reads:0,current:true,time:1}
+  const base={...input,attemptId:f.job.dispatch.id}
+  const details={...base,project,owner:member,start:f.start.event_id,digest:f.start.payload.reviewDigest}
+  const binding=attendedBinding(details)
+  const w=attendedWindow({binding,current:async()=>controls.current,
+    expires:900001,now:()=>controls.time,focus:async()=>{controls.focus++;return true}})
+  const host={project,board:createHash('sha256').update(url).digest('hex'),attended:cmd=>{
+    controls.reads++
+    assert.deepEqual(Object.keys(cmd).sort(),cmd.promptId?['binding','promptId']:['binding'])
+    return w.read(cmd)
+  }}
+  const read=(delta={})=>statusOnly({...base,...delta},f.store,x=>x===actor,undefined,host)
+  const focus=(promptId,delta={})=>read({action:'attended-focus',promptId,...delta})
+  return {...f,w,host,controls,binding,details,read,focus}
+}
+test('a visible step on an existing run can be focused once, only the journal can confirm',async()=>{
+  const f=await attached()
+  const original=structuredClone(f.row)
+  assert.equal(f.w.observe({type:'passive'}),true)
+  assert.deepEqual((await f.read()).attended,{stage:'monitoring'})
+  f.w.observe({type:'prompt'})
+  const {promptId}= (await f.read()).attended
+  assert.equal((await f.focus(randomUUID())).attended,undefined)
+  const results=await Promise.all([f.focus(promptId),f.focus(promptId)])
+  assert.equal(results.filter(x=>x.attended?.stage==='focused').length,1)
+  assert.equal(f.controls.focus,1)
+  assert.ok(results.every(x=>x.tracking==='waiting'))
+  f.w.observe({type:'resumed'})
+  f.w.observe({type:'waiting'})
+  assert.deepEqual((await f.read()).attended,{stage:'waiting'})
+  f.w.observe({type:'prompt'})
+  const next=(await f.read()).attended.promptId
+  assert.notEqual(next,promptId)
+  assert.equal((await f.focus(promptId)).attended,undefined)
+  assert.equal((await f.focus(next)).attended.stage,'focused')
+  f.w.observe({type:'resumed'})
+  f.w.observe({type:'confirmed'})
+  const pending=await f.read()
+  assert.equal(pending.tracking,'waiting')
+  assert.equal(pending.attended,undefined)
+  assert.deepEqual(f.row,original)
+  const ok=await fixture('confirmed')
+  Object.assign(f.head,ok.head,{run_id:f.start.run_id})
+  assert.equal((await f.read()).tracking,'confirmed')
+  assert.equal(f.controls.focus,2)
+})
+test('uncertain, completed and unconfigured records cannot attach or focus',async()=>{
+  for(const reason of ['uncertain','confirmed']){
+    const f=await attached(reason)
+    assert.equal((await f.read()).attended,undefined)
+    assert.equal((await f.focus(randomUUID())).status,423)
+    assert.equal(f.controls.reads,0)
+  }
+  const f=await attached()
+  delete f.host.attended
+  assert.equal((await f.focus(randomUUID())).status,423)
+  assert.equal((await f.read()).tracking,'waiting')
+  assert.equal(f.controls.focus,0)
+})
+test('reject supplied binding, input, claims, empty and invalid prompts before host access',async()=>{
+  const f=await attached()
+  for(const extra of [{binding:f.binding},{code:'fiction'},{promptId:''},{promptId:[]},{url},{resume:true},{confirmed:true}]){
+    assert.equal((await f.focus(randomUUID(),extra)).status,423)
+  }
+  for(const action of ['start','resumed','submit','focus','confirmed','attended-open']){
+    assert.equal((await f.read({action})).status,423)
+  }
+  assert.equal(f.controls.reads,0)
+  for(const attended of [{stage:'confirmed'},{stage:'prompt',promptId:'bad'},{stage:'focused',url}]){
+    f.host.attended=async()=>attended
+    assert.deepEqual(await f.read(),{status:423})
+  }
+})
+test('session loss or expiry retires a pending handoff and prevents revival',async()=>{
+  for(const field of ['current','time']){
+    const f=await attached()
+    f.w.observe({type:'prompt'})
+    const {promptId}=(await f.read()).attended
+    f.controls[field]=field==='time'?900001:false
+    assert.equal((await f.focus(promptId)).attended,undefined)
+    f.controls.current=true;f.controls.time=1
+    assert.equal((await f.focus(promptId)).attended,undefined)
+    assert.equal(f.controls.focus,0)
+  }
+})
+test('the existing host and exact current record both have to match',async()=>{
+  for(const key of ['project','owner','id','revision','attemptId','start','digest']){
+    const f=await attached()
+    const binding=attendedBinding({...f.details,[key]:key==='revision'?73:'different'})
+    assert.equal(await f.w.read({binding}),null)
+  }
+  for(const mutate of [
+    f=>f.row.revision++,f=>f.store.account=async()=>'other@example.invalid',
+    f=>f.job.versions.at(-1).reviewedForm.answers[2]='changed',f=>f.row.data.jobs.push(f.job),
+    f=>f.store.held=false,f=>f.row.data.automatedSubmissionsPaused=false,
+    f=>f.host.board='b'.repeat(64),f=>f.head.event_id=randomUUID()
+  ]){
+    const f=await attached()
+    f.w.observe({type:'prompt'})
+    const {promptId}=(await f.read()).attended
+    mutate(f)
+    assert.ok([403,423].includes((await f.focus(promptId)).status))
+    assert.equal(f.controls.focus,0)
+  }
+})
+test('reject an in-flight change and prefer a terminal journal result over pending controls',async()=>{
+  const f=await attached()
+  f.host.attended=async()=>{f.row.revision++;return {stage:'monitoring'}}
+  assert.equal((await f.read()).status,423)
+  const g=await attached()
+  const ok=await fixture('confirmed')
+  g.host.attended=async()=>{Object.assign(g.head,ok.head,{run_id:g.start.run_id});return {stage:'prompt',promptId:randomUUID()}}
+  const state=await g.read()
+  assert.equal(state.tracking,'confirmed')
+  assert.equal(state.attended,undefined)
+})
+test('declined and pending focus cannot report a successful handoff',async()=>{
+  const binding='d'.repeat(64)
+  const pending=Promise.withResolvers()
+  const window=attendedWindow({binding,current:async()=>true,expires:1000,now:()=>1,
+    focus:()=>pending.promise})
+  window.observe({type:'prompt'})
+  const original=await window.read({binding})
+  const action=window.read({binding,promptId:original.promptId})
+  assert.deepEqual(await window.read({binding}),original)
+  pending.resolve(false)
+  assert.equal(await action,null)
+  assert.equal(await window.read({binding}),null)
+  assert.equal(window.observe({type:'prompt'}),false)
+})
+test('the original page may clear a prompt during focus without losing a healthy session',async()=>{
+  const binding='e'.repeat(64)
+  const window=attendedWindow({binding,current:async()=>true,expires:1000,now:()=>1,
+    focus:async()=>{window.observe({type:'resumed'});return false}})
+  window.observe({type:'prompt'})
+  const {promptId}=await window.read({binding})
+  assert.deepEqual(await window.read({binding,promptId}),{stage:'monitoring'})
+  assert.deepEqual(await window.read({binding}),{stage:'monitoring'})
+})

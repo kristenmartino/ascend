@@ -1,3 +1,4 @@
+import {focusAction} from './attended-state.mjs'
 import {browserAction} from './browser-state.mjs'
 import {media,readCompletion} from './completion-view.mjs'
 import type {Step} from './CompletionView'
@@ -252,6 +253,21 @@ export default function Home() {
     if(response.status===422||response.status===200)return {...await response.json(),status:response.status}
     throw Error('Delivery paused. Check your inbox and refresh the workspace. Do not resend. The application status may have changed.')
   }
+  async function practice(body:object,signal:AbortSignal){
+    const start=generation.current
+    const auth=await activeSession()
+    const current=()=>snapshot&&!snapshot.preview&&role==='applicant'&&reviewOwner&&
+      auth.user.id===reviewOwner&&session.current===auth&&auth.user.email===snapshot.actor&&
+      snapshot.data.automatedSubmissionsPaused===true&&!signal.aborted&&generation.current===start&&!writing.current
+    if(!current())throw Error(pauseMessage)
+    const response=await fetch('/api/private-rehearsal',{method:'POST',credentials:'omit',cache:'no-store',
+      redirect:'error',headers:{Authorization:'Bearer '+auth.access_token,'Content-Type':'application/json'},
+      body:JSON.stringify(body),signal:AbortSignal.any([signal,AbortSignal.timeout(118000)])})
+    if(!response.ok||!current())throw Error(pauseMessage)
+    const result=await response.json()
+    if(!current())throw Error(pauseMessage)
+    return result
+  }
   async function supervisedStatus(id:string,version:number,attemptId:string,inspect:boolean|string,signal:AbortSignal){
     const original=snapshot?.data.jobs.find(job=>job.id===id)
     if(signal.aborted||!original?.dispatch?.id||original.dispatch.id!==attemptId||
@@ -262,10 +278,11 @@ export default function Home() {
       role==='applicant'&&reviewOwner&&auth.user.id===reviewOwner&&auth.user.email===snapshot.actor&&
       snapshot.data.automatedSubmissionsPaused===true&&!writing.current
     if(!current())throw Error(pauseMessage)
-    const action=inspect===true?'inspect':browserAction(inspect)?inspect:null
+    const promptId=typeof inspect==='string'&&focusAction(inspect)?inspect.slice(6):null
+    const action=promptId?'attended-focus':inspect===true?'inspect':browserAction(inspect)?inspect:null
     const res=await fetch('/api/supervised-status',{method:'POST',cache:'no-store',redirect:'error',credentials:'omit',
       headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token},
-      body:JSON.stringify({id,version,attemptId,revision:snapshot.revision,...(action?{action}:{})}),
+      body:JSON.stringify({id,version,attemptId,revision:snapshot.revision,...(action?{action}:{}),...(promptId?{promptId}:{})}),
       signal:AbortSignal.any([signal,AbortSignal.timeout(browserAction(action)?118000:inspect?58000:20000)])})
     if(!res.ok||!current())throw Error(pauseMessage)
     const result=await res.json()
@@ -461,6 +478,7 @@ export default function Home() {
   }
 
   const workspaceView=snapshot?<Workspace reviewRole={snapshot.preview?'applicant':role} key={refreshId} data={snapshot.data} actor={snapshot.actor} preview={snapshot.preview}
+      practice={!snapshot.preview&&role==='applicant'&&reviewOwner&&session.current?.user.id===reviewOwner?practice:undefined}
       supervisedStatus={!snapshot.preview&&role==='applicant'&&reviewOwner&&session.current?.user.id===reviewOwner?supervisedStatus:undefined}
       oneReview={!snapshot.preview&&role==='applicant'&&snapshot.revision===73&&snapshot.data.automatedSubmissionsPaused===true?{action:oneReview,renew}:undefined}
       privatePanel={!snapshot.preview&&reviewOwner&&session.current?.user.id===reviewOwner?

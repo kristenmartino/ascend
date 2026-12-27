@@ -1,5 +1,9 @@
 // An applicant can read only the journal entry for the current saved attempt.
-// Browser commands operate on an isolated blank page, never on a delivery session.
+// Blank sessions are separate. A trusted attended host may focus an existing
+// prompt on a running attempt, never an uncertain or completed attempt.
+import {sessionForBrowser} from './browser-owner.mjs'
+import {attendedBinding} from './attended-window.mjs'
+import {promptKey,validWindow} from './attended-state.mjs'
 import {createHash} from 'node:crypto'
 import {isDeepStrictEqual as same} from 'node:util'
 import {submissionHold} from './submission-pause.mjs'
@@ -20,6 +24,8 @@ function allowed(input){
   if(!input||typeof input.id!=='string'||!input.id||input.id.length>128||
     typeof input.attemptId!=='string'||!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(input.attemptId)||
     input.version!==2||!Number.isSafeInteger(input.revision)||input.revision<0)return false
+  if(input.action==='attended-focus')return promptKey(input.promptId)&&
+    Object.keys(input).sort().join()==='action,attemptId,id,promptId,revision,version'
   return Object.keys(input).sort().join()===(
     input.action==='inspect'||browserAction(input.action)?'action,attemptId,id,revision,version':'attemptId,id,revision,version')
 }
@@ -49,7 +55,11 @@ async function readAttempt(job,actor,log,pin){
       letter:false,at:s.screenAt},r.url))return
   const event=await log.head(r.url)
   if(!event?.event_id||event.run_id!==r.id||event.destination!==dest)return
-  if(event.kind==='start')return same(start,event)&&state==='running'?'waiting':undefined
+  if(event.kind==='start'){
+    if(!same(start,event)||state!=='running')return
+    if(pin){pin.start=start.event_id;pin.digest=s.reviewDigest}
+    return 'waiting'
+  }
   if(event.kind==='decision')return 'unverified'
   if(event.kind!=='result'||event.event_id===start.event_id||event.seq!==start.seq+1)return
   const p=event.payload,o=p?.outcome
@@ -85,11 +95,24 @@ export async function statusOnly(input,store,applicant=matchesRecipient,inspect=
     // from the authenticated workspace and stop on a stale or replaced record.
     if(job.dispatch?.id!==input.attemptId)return closed
     const mode=browserAction(input.action)?browserModes[input.action]:null
-    const pin=mode?{}:null
+    const focus=input.action==='attended-focus'
+    const attached=!!host?.project&&typeof host.attended==='function'&&
+      boardMatches(job.url,host.board)&&job.dispatch.state==='running'&&!mode&&input.action!=='inspect'
+    if(focus&&!attached)return closed
+    const pin=mode||attached?{}:null
     const tracking=await readAttempt(job,actor,store.log,pin)
     if(!tracking)return closed
     const result={status:200,held:true,receiptPaused:true,prior:true}
-    if(mode){
+    if(attached&&tracking==='waiting'){
+      const binding=attendedBinding({project:host.project,owner,id:input.id,revision:input.revision,
+        version:input.version,attemptId:input.attemptId,...pin})
+      const view=await host.attended({binding,...(focus?{promptId:input.promptId}:{})})
+      if(view!==null){
+        if(!validWindow(view))return closed
+        result.attended=view.stage==='prompt'?{stage:'prompt',promptId:view.promptId}:{stage:view.stage}
+      }
+    }else if(focus)return closed
+    else if(mode){
       if(!host?.project||!pin.start||!pin.head||tracking!=='unverified'||job.dispatch.state!=='uncertain'||
         !boardMatches(job.url,host.board)||typeof host.run!=='function')return closed
       const {url,title,company,reqId}=job
@@ -114,9 +137,14 @@ export async function statusOnly(input,store,applicant=matchesRecipient,inspect=
     const latest=await store.read()
     if(latest?.revision!==input.revision||latest.data?.automatedSubmissionsPaused!==true||
       !same(latest.data.jobs.filter(j=>j.id===input.id),jobs))return closed
-    if(mode){
+    if(mode||attached&&tracking==='waiting'){
       const latestPin={}
-      if(await readAttempt(job,actor,store.log,latestPin)!==tracking||!same(pin,latestPin))return closed
+      const latestTracking=await readAttempt(job,actor,store.log,latestPin)
+      if(attached&&tracking==='waiting'&&['confirmed','unverified'].includes(latestTracking)){
+        delete result.attended
+        return {...result,tracking:latestTracking}
+      }
+      if(latestTracking!==tracking||!same(pin,latestPin))return closed
       cleanup=null
     }else if(input.action==='inspect'&&await readAttempt(job,actor,store.log)!==tracking)return closed
     return {...result,tracking}
@@ -133,7 +161,12 @@ export function readChannel(get){
     return get().call(op,...args)
   }}
 }
-export default async function handler(req,res){
+// The host can read or focus a running window only for its original sign-in.
+export function statusHandler(attachedForRequest){
+  return async (req,res)=>serve(req,res,attachedForRequest)
+}
+export default statusHandler(async command=>(await import('./private-attended.mjs')).readAttended(command))
+async function serve(req,res,attachedForRequest){
   res.setHeader('Cache-Control','private, no-store')
   if(req.method!=='POST')return res.status(405).end()
   const origin=process.env.ASCEND_APPLICATION_ORIGIN
@@ -151,12 +184,17 @@ export default async function handler(req,res){
       if(!config||config===process.env.ASCEND_DELIVERY_DB)throw Error('Unavailable')
       return channel??=connection(base,'recovery',config)
     })
+    const store=workspaceStore(base,key,auth,fetch,reader,requestBudget(undefined,browserAction(req.body?.action)))
     const host={
       project:base,
+      // Resolve only inside the verified, running, original-owner branch.
+      attended:attachedForRequest?async command=>{
+        const sessionBinding=sessionForBrowser(base,store.owner(),auth)
+        return attachedForRequest({...command,sessionBinding})
+      }:undefined,
       run:async options=>(await import('./hosted-browser.mjs')).heldBrowser(options)
     }
-    const result=await statusOnly(req.body,workspaceStore(base,key,auth,fetch,reader,
-      requestBudget(undefined,browserAction(req.body?.action))),matchesRecipient,inspectHeldBoard,host)
+    const result=await statusOnly(req.body,store,matchesRecipient,inspectHeldBoard,host)
     return res.status(result.status).json(result)
   }catch{return res.status(403).end()}
   finally{await channel?.close()}

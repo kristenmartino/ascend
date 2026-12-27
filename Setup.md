@@ -6,6 +6,12 @@ Use Node 22.19+ or 24+ and run npm ci, npm test, then npm run dev. The predev an
 
 The original applicant can start a metered Vercel Sandbox from an eligible held review. This requires project OIDC. Each session lasts up to 15 minutes including startup. Only the public job page and its static assets load after installation. The browser then goes offline. The status controls can check or close that blank page. They cannot resume an application, answer verification prompts or change the submission journal. If the review changes or access is lost, you may lose the close control. A running session can still incur charges until its original time limit.
 
+## Private browser rehearsal
+
+In a held applicant review, open **Private browser rehearsal** and choose **Start rehearsal**. Only the sample button in the image accepts input. The isolated browser uses fictional data and goes offline before opening the sample form. **Check rehearsal** reads that practice session. **Close rehearsal** ends metered time. Each browser has a 15-minute limit and up to three starts per sign-in while the provider retains the stopped names. Changing sign-in loses access to the earlier browser.
+
+A separate connection can only read or focus an existing attended worker for the exact running journal entry and original sign-in. The worker must already own the original applicant-visible window and recheck access, document identity and the current prompt. The web app cannot create such a worker through the review. Neither the practice result nor a focus request confirms delivery. Keep both submission pauses and receipt sync locked.
+
 ## Optional hosted drafting
 
 Hosted drafting starts for the designated applicant after the server confirms access. Choose **Use on-device AI** to turn it off in this tab. Ask AI, application chat and automatic package review send eligible requests without further prompts for that applicant. One package review can incur several charges, including a separate hosted factual check. No browser model is required for hosted review. Other members still start on device and must approve each paid request. There is no cumulative Ascend spending limit. [Routing and consent](routing/README.md) explain the shared usage ledger and persistent $10 alerts. Drafting does not change the submission pause.
