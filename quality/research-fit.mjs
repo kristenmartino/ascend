@@ -12,6 +12,13 @@ const topics=[
 ].map(pair=>pair.map(re=>new RegExp('\\b(?:'+re.source+')\\b','i')))
 export function researchFit(job,note){
   if(/(?:\b[A-Z][a-z]+ ){6,}/.test(note)||/\b(?:is the leading|industry.leading|read the full|find out more|learn how|explore our|customer stories|download (?:the|our)|testimonial|trusted by|will be linked|game.changer|fastest.growing|best.in.class|world.class|award.winning|success for all our|cutting.edge|industry.leader|click here|read more|sign up|book a|privacy policy|all rights reserved|learn more|request a|schedule a demo)\b/i.test(note))return -1
+  // Shared words like controls, automation and metrics can otherwise put
+  // a product rollout ahead of the commercial terms relevant to a payout.
+  if(/\b(?:sales commissions?|commissions? analyst|sales compensation|incentive compensation)\b/i.test(job.title)){
+    if(/\b(?:commissions?|payouts?|quota credit|sales credit|incentive compensation|deal registration|referral fees?)\b/i.test(note))return 52
+    if(/\b(?:billed|invoices?|pricing|billing (?:cycles?|periods?)|contract (?:terms?|value)|recurring revenue|subscription fees?)\b/i.test(note))return 26
+    return -1
+  }
   const subject=job.title+' '+job.description
   if(!topics.some(([work,detail])=>work.test(subject)&&detail.test(note)))return 0
   const mechanism=/\b(?:when|before|after|until|if|unless|only|per|each|automatically|third.party|lock(?:ed)?|registration|linked|paired|collects?|interchange|decline[sd]?|renewal|due date|reconciles?|matches|fees?|reassign|checklists?)\b/i.test(note)

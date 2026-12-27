@@ -267,3 +267,28 @@ test('a positive reviewer cannot authorize invented causal results with or witho
    }
  }
 })
+
+test('a conditional check cannot assume a particular employer dashboard exists',async()=>{
+ const listing={...job,description:job.description.replace(/dashboards?/gi,'reports')}
+ for(const last of ["I'd check the Central Account Services dashboard first.","I'd check their dashboard first."]){
+   const replies=[choice,line,ok,history,{...future,last},{...future,last},ok]
+   const draft=await originalDraft(profile,listing,plan,null,{generate:async()=>replies.shift()})
+   assert.equal(draft.coverLetter,'')
+   assert.equal(replies.length,1)
+ }
+})
+test('dashboard possession requires evidence of use, including when the employer is named',async()=>{
+ const base=job.description.replace(/dashboards?/gi,'reports')
+ for(const [context,last,accepted] of [
+   ['', "I'd check Sample Markets’ dashboard first.",false],
+   ['Experience creating dashboards for sales teams is preferred.',"I would check your dashboard first.",false],
+   ['Our store managers use a sales dashboard each week.',"I would check your sales dashboard first.",true],
+   ['Our store managers use a sales dashboard each week.',"I would check your operations dashboard first.",false],
+   ['', "I would propose a new dashboard to compare returns.",true],
+   ['', future.last,true]
+ ]){
+  const replies=[choice,line,history,{...future,last},{...future,last}]
+  const draft=await originalDraft(profile,{...job,description:base+' '+context},plan,null,{generate:async({data})=>JSON.parse(data).sentences?ok:replies.shift()})
+  assert.equal(Boolean(draft.coverLetter),accepted,last)
+ }
+})

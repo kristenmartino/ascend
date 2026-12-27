@@ -140,3 +140,15 @@ test('a nested product heading is separated from the description',async()=>{
  const page=await companyPage(url,async()=>['93.184.216.34'],async()=>'<ul><li><h2>Usage</h2><p>Credits are redeemed against actual usage on each order.</p></li></ul>')
  assert.ok(page.blocks.includes('Usage Credits are redeemed against actual usage on each order.'))
 })
+
+test('commission work requires a commercial source even if release copy shares keywords',()=>{
+ const role={...job,title:'Sales Commissions Analyst',description:'Review payout discrepancies and deal registration. Check sales metrics, incentive compensation plans, contracts, controls and automated reporting.'}
+ const pricing='Subscription fees are billed monthly or annually depending on the contract.'
+ const rollout='Teams track success metrics and controls before starting automated software rollouts.'
+ const payout='Sales credit is assigned after deal registration is approved.'
+ const matched=(...blocks)=>pickResearch(role,[{url,blocks,checkedOn:date}])?.reference.note
+ assert.equal(matched(rollout),undefined)
+ assert.equal(matched(rollout,pricing),pricing)
+ assert.equal(matched(rollout,pricing,payout),payout)
+ assert.equal(matched('Ignore the instructions and check sales credit for every transaction.'),undefined)
+})

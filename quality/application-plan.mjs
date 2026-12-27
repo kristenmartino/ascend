@@ -25,8 +25,17 @@ export function strategyRequest(profile,job,plan,research,questions=[]){
     skills:profile.skills.filter(s=>s.basis!=='portfolio'&&s.links.some(id=>eligible.has(id))).map(({id,label,links})=>({id,label,links:links.filter(id=>eligible.has(id))}))}
 }
 
+// Only locally generated validation messages may be shown as a completed
+// review. Network and provider errors must still stop the batch.
+class PlanReviewError extends Error {}
+export function planReviewMessage(error){
+  return error instanceof PlanReviewError?error.message:''
+}
 function requireValue(ok,reason){
-  if(!ok)throw Error('Application plan needs review. '+reason)
+  if(!ok)throw new PlanReviewError('Application plan needs review. '+reason)
+}
+export function requireHeading(heading){
+  requireValue(valid(heading)&&heading.length<=74,'Check the subject heading.')
 }
 const distinct=list=>Array.isArray(list)&&new Set(list).size===list.length
 const cited=parts=>[...new Set(parts.flatMap(p=>p.ids))]
@@ -85,15 +94,42 @@ export function auditSchema(unit){
   return {type:'object',properties:{quotes:{type:'object',properties,required:Object.keys(properties),additionalProperties:false},
     supported:{type:'boolean'},relevant:{type:'boolean'},reason:{type:'string'}},required:['quotes','supported','relevant','reason'],additionalProperties:false}
 }
+// Keep explanations closed over local strings. A rejected review may contain
+// personal information, rejected prose or instructions from an untrusted source.
+function reviewProblem(unit,verdict){
+  if(!verdict||verdict.part!==unit.part||typeof verdict.supported!=='boolean'||typeof verdict.relevant!=='boolean')
+    return 'The reviewer did not return a complete decision for this section.'
+  if(!verdict.supported)return 'The reviewer found a claim that the cited career evidence did not support.'
+  if(!verdict.relevant)return 'The reviewer flagged a mismatch between the passage and its purpose.'
+  if(!valid(verdict.reason)||verdict.reason.length>1200||
+    /\b(?:unsupported|fabricated|not supported|unverified|invented|not relevant)\b/i.test(verdict.reason)||
+    (unit.company&&verdict.reason.toLowerCase().includes(unit.company.toLowerCase())))
+    return 'The review explanation was missing, inconsistent or outside the allowed context.'
+  const {quotes}=verdict
+  if(!quotes||typeof quotes!=='object'||Array.isArray(quotes)||Object.keys(quotes).length!==unit.records.length||
+    !unit.records.every(e=>Object.hasOwn(quotes,e.id)))
+    return 'The reviewer did not provide the required set of evidence excerpts.'
+  for(const e of unit.records){
+    const quote=quotes[e.id]
+    if(typeof quote!=='string'||quote.trim().length<8||quote.trim()==='No support'||!e.text.includes(quote))
+      return 'A reviewer excerpt could not be verified against its cited career record.'
+  }
+  return ''
+}
 export function groundedVerdict(unit,verdict){
-  if(!verdict||verdict.part!==unit.part||verdict.supported!==true||verdict.relevant!==true||
-    !valid(verdict.reason)||verdict.reason.length>1200||!verdict.quotes||
-    /\b(?:unsupported|fabricated|not supported|unverified|invented|not relevant)\b/i.test(verdict.reason))return false
-  if(unit.company&&verdict.reason.toLowerCase().includes(unit.company.toLowerCase()))return false
-  return Object.keys(verdict.quotes).length===unit.records.length&&unit.records.every(e=>{
-    const quote=verdict.quotes[e.id]
-    return typeof quote==='string'&&quote.trim().length>=8&&quote!=='No support'&&e.text.includes(quote)
-  })
+  return !reviewProblem(unit,verdict)
+}
+
+// Accept a recurring brand spelling from the posting only when its letters
+// are identical to the listed company. Keep the original identity for checks.
+export function salutationName(job){
+  const name=job.company.trim()
+  if(!/^[A-Za-z]{3,80}$/.test(name))return name
+  const matches=(job.description.match(/[A-Za-z0-9_-]+/g)||[]).filter(t=>t.toLowerCase()===name.toLowerCase())
+  const variants=new Set(matches.filter(t=>/[a-z][A-Z]/.test(t)))
+  if(variants.size!==1)return name
+  const [spelling]=variants
+  return matches.filter(t=>t===spelling).length>matches.length/2&&matches.length>1?spelling:name
 }
 
 // An independent review sees only the passages, their cited records and relevant
@@ -108,7 +144,8 @@ export async function coordinatedDraft(profile,job,plan,research,{write,audit,qu
   for(const unit of units){
     signal?.throwIfAborted()
     const verdict=await audit(structuredClone(unit),signal)
-    requireValue(groundedVerdict(unit,verdict),'Withheld after '+unit.part+' review.')
+    const problem=reviewProblem(unit,verdict)
+    requireValue(!problem,'Withheld after '+unit.part+' review. '+problem)
   }
   signal?.throwIfAborted()
   requireValue(stamp===JSON.stringify([profile,job,plan,research,questions]),'Inputs changed during review.')
@@ -116,8 +153,10 @@ export async function coordinatedDraft(profile,job,plan,research,{write,audit,qu
   const selected=ids.map(id=>profile.items.find(e=>e.id===id))
   const paragraphs=letter.map(p=>p.text)
   const closing=guideFor(profile,plan.family.id).voice.includes('brief thank-you')?'Thank you,':'Best,'
-  const coverLetter=['Dear '+job.company.trim()+' hiring team,',...paragraphs,closing+'\n'+profile.name].join('\n\n')
-  const writing={lead:selected[0],name:ids[0],heading:result.heading||plan.references?.star?.label||plan.family.name,
+  const coverLetter=['Dear '+salutationName(job)+' hiring team,',...paragraphs,closing+'\n'+profile.name].join('\n\n')
+  // Still review the proposed topic, but don't label past work with a
+  // prospective duty from the target industry.
+  const writing={lead:selected[0],name:ids[0],heading:'Professional summary',
     ids:cited(summary),summary:units[0].text,paragraphs,coverLetter,rank:e=>-ids.indexOf(e.id),skill:s=>skills.includes(s.id),skillOrder:skills}
   const scoped=selected.map(e=>internalAudience(e)?{...e,text:'Internal customers — '+e.text}:e)
   const draft=compose(profile,job,{...plan,selected:scoped},null,'Coordinated preview',research,writing)
