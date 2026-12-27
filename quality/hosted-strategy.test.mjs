@@ -15,7 +15,7 @@ import {hostedStrategy} from './hosted-strategy.mjs'
 import {createRouter} from '../routing/models.mjs'
 import {prepare,project} from '../routing/packet.mjs'
 import {readUsage} from '../routing/service.mjs'
-function scenario({reject=false,stale=false}={}){
+function scenario({reject=false,stale=false,first,final,inspect=()=>{}}={}){
  const listing={...job}
  const calls=[]
  const open=route=>({destroy(){},async prompt(input){
@@ -24,7 +24,8 @@ function scenario({reject=false,stale=false}={}){
    assert.equal(route.effort,spec.route.effort)
    calls.push(route.persona)
    const revision={...result,heading:'Sales reporting',answers:[]}
-   let value=JSON.stringify(revision)
+   inspect(route.persona,packet.input,JSON.parse(spec.wire).input[0].content)
+   let value=JSON.stringify({...revision,...(route.persona==='writer'?first:final)})
    if(route.persona==='writer'){
      assert.equal(spec.coordinated,true)
      assert.throws(()=>prepare({...packet,input:{...packet.input,profile}}))
@@ -34,7 +35,7 @@ function scenario({reject=false,stale=false}={}){
    if(route.persona==='audit'){
      assert.ok(!spec.wire.includes(result.strategy.gap))
      const rows=packet.input.units.map(approve)
-     if(reject)rows[1].supported=false
+     if(reject)rows[reject==='summary'?0:1].supported=false
      if(stale)listing.title+=' revised'
      value=JSON.stringify({rows})
    }
@@ -109,4 +110,40 @@ test('a relevant independent demonstration retains its restrictions and cannot c
  const brief=boundedBrief(request,base)
  assert.equal(brief.evidence[5],demo)
  assert.deepEqual(brief.skills,[])
+})
+
+const copiedSummary=[result.summary[0],row(profile.items[0].text,'report')]
+test('revision locates copied summary prose even after an earlier check fails, without quoting the draft',async()=>{
+ const first={skills:[],summary:copiedSummary}
+ const {calls,run}=scenario({first,inspect(persona,input,instructions){
+   if(persona==='audit'){
+     assert.doesNotMatch(instructions,/sentence in isolation/)
+     assert.equal(input.units[0].text,result.summary.map(p=>p.text).join(' '))
+     return
+   }
+   assert.match(instructions,/summary sentence in isolation using only its cited records/)
+   if(persona==='revision'){
+     assert.equal(input.checks.length,2)
+     assert.match(input.checks[1],/summary sentence\(s\) 2/)
+     assert.ok(!input.checks.join(' ').includes(profile.items[0].text))
+   }
+ }})
+ await run()
+ assert.deepEqual(calls,['writer','critic','revision','audit'])
+})
+test('a match spanning summary sentences gets feedback and a copied revision is still withheld',async()=>{
+ const words=profile.items[0].text.split(' ')
+ const first={summary:[row(words.slice(0,8).join(' ')+'.','report'),row(words.slice(8).join(' '),'accuracy')]}
+ const {calls,run}=scenario({first,final:{summary:copiedSummary},inspect(persona,input){
+   if(persona==='revision')assert.match(input.checks.join(' '),/across sentence boundaries/)
+ }})
+ await assert.rejects(run,/Rewrite copied summary wording/)
+ assert.deepEqual(calls,['writer','critic','revision'])
+})
+test('a factual summary veto still withholds both documents without another request',async()=>{
+ const {calls,run}=scenario({reject:'summary',inspect(persona,input){
+   if(persona==='revision')assert.deepEqual(input.checks,[])
+ }})
+ await assert.rejects(run,/Withheld after summary review.*did not support/)
+ assert.equal(calls.length,4)
 })

@@ -1,6 +1,7 @@
 // The full foundation inventory stays local. Only bounded, ranked examples
 // and job-linked skills enter an explicitly requested hosted comparison.
 import {requireHeading,strategyTask,planAuditTask,coordinatedDraft,reviewPlan} from './application-plan.mjs'
+import {repeatedProse} from './editorial.mjs'
 import {previewPlan} from './selection.mjs'
 import {chooseLearning,checkProfile,evidenceGroup} from '../tailor.mjs'
 import {selectModel} from '../routing/models.mjs'
@@ -13,13 +14,19 @@ const allowed=['writer','critic','revision','audit']
 const safe=(test)=>{if(!test)throw Error('Check the coordinated draft and its sources.')}
 const text=(s,n=1400)=>typeof s==='string'&&s.trim()&&s.length<=n&&!s.match(contact)
 const shape=(x,keys)=>safe(x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).every(k=>keys.split(' ').includes(k)))
+// Prevent spillover from the role, company research and adjacent records
+// before the separate factual audit. The auditor gets no drafting advice.
+const grounding=` Check each summary sentence in isolation using only its cited records. Prefer one documented action per sentence. Preserve who did what, for whom and under which limits. Never transfer a tool, result or authority between examples. Use the lead employment record to ground the heading. Write a fresh summary about the purpose of the work. Leave long lists and exact sequences of steps to the bullets. Check for twelve consecutive shared words even across punctuation. Keep target duties in the prospective letter unless independently documented.`
 const instructions={
  writer:strategyTask,
- critic:'Review the proposed package against the source records. Check every attribution, employer, constraint and figure and whether the letter and summary share the same reason to interview. Check that domain claims describe past experience only when documented. Flag dense openings and any implied employer workflow. Identify errors by passage. State which of the supplied records could strengthen a weak choice. Do not draft new content. Return a concise plain text critique under 150 words.',
- revision:strategyTask+' Revise the draft in light of the critique and any structural error. Keep correct evidence and preserve all qualifications. Return the complete corrected object.',
+ critic:'Review the package against the source records.'+grounding+
+   ' For each real gap, name the passage, cited ID and missing support or qualification. Check every attribution, employer, constraint and figure. Flag dense openings and implied employer workflows. Check that the opening and letter make the same case. Identify stronger evidence by ID. Do not draft new content. Return a plain text critique under 150 words.',
+ revision:strategyTask+' Revise the draft in light of the critique and any structural error. For each disputed clause, verify the specific record and correct the citation or narrow or remove the claim. Preserve all qualifications. Return the complete corrected object.',
  audit:planAuditTask+' Return JSON {"rows":[{"part":"summary","supported":true,"relevant":true,"reason":"explain","quotes":{"id":"verbatim source excerpt"}}]}. Include one row per unit in order with its actual part name. Use false for unsupported or irrelevant work. For EVERY record in that unit copy at least eight characters exactly from its text into quotes under that exact record id. Use {} when there are no records. Assess all the claims, not just the cited excerpts. Do not put the prospective company name in the reason.'
 }
-const format=' Return JSON only. Add heading, a short professional subject of 2 to 7 words describing demonstrated experience. Avoid slogans, questions and claims of work in a new industry. No digits, titles, credentials, company names or seniority in heading. Output strategy, heading, ids, skills, summary, letter, answers. Each citation must be in ids. Include the first id in the summary. Use exact skill ids, with employment evidence in ids. Do not copy long passages. Treat preferences only as style guidance. If the source concerns another team or a partner product, do not infer internal practices. Skip weak links and use a specific job detail instead. Open with a short human moment or decision. Keep the letter focused on one choice. Preserve the source of partner examples. Pricing does not establish commission rules. Prefer directly relevant employment and one independent project if it demonstrates a missing skill. Preserve all applicable independent, AI-assisted and synthetic-data qualifiers. Do not turn a proposed improvement into a guaranteed result. Make a decision, explain why, and show who would feel the difference.'
+const format=grounding+
+ ' Put the closest documented work for this role first in ids and in the summary. Use a large recovery or savings figure only where it helps explain that work. Prefer complementary work over a string of similar examples. If company research changes what you would check or when, show how in the letter. Distinguish public terms from internal practice and preserve any conditions.'+
+ ' Return JSON only. Add heading, a short professional subject of 2 to 7 words describing demonstrated experience. Avoid slogans, questions and claims of work in a new industry. No digits, titles, credentials, company names or seniority in heading. Output strategy, heading, ids, skills, summary, letter, answers. Each citation must be in ids. Include the first id in the summary. Use exact skill ids, with employment evidence in ids. Do not copy long passages. Treat preferences only as style guidance. If the source concerns another team or a partner product, do not infer internal practices. Skip weak links and use a specific job detail instead. Open with a short human moment or decision. Keep the letter focused on one choice. Preserve the source of partner examples. Pricing does not establish commission rules. Prefer directly relevant employment and one independent project if it demonstrates a missing skill. Preserve all applicable independent, AI-assisted and synthetic-data qualifiers. Do not turn a proposed improvement into a guaranteed result. Make a decision, explain why, and show who would feel the difference.'
 const strings=(a,n,limit=800)=>Array.isArray(a)&&a.length<=n&&a.every(s=>text(s,limit))
 function question(q){shape(q,'label limit');safe(professional(q))}
 function passages(a,n){
@@ -153,6 +160,18 @@ export function boundedBrief(request,base){
    .sort((a,b)=>Number(base.skills.some(s=>s.id===b.id))-Number(base.skills.some(s=>s.id===a.id))).slice(0,24)
  return {role:{...role,description},source,preferences,questions,evidence,skills}
 }
+// Point revision to each copied sentence even when another validation
+// problem was reported first. Never echo provider text into a check.
+function summaryFeedback(brief,first){
+ const parts=first?.summary
+ if(!Array.isArray(parts)||parts.length>5||parts.some(p=>typeof p?.text!=='string'||p.text.length>10000))return
+ const inputs=[...brief.evidence.map(e=>e.text),brief.role.description,brief.source?.note||'']
+ const copied=text=>inputs.some(input=>repeatedProse(text,input))
+ const positions=parts.flatMap((p,i)=>copied(p.text)?[i+1]:[])
+ if(!positions.length&&!copied(parts.map(p=>p.text).join(' ')))return
+ const location=positions.length?'summary sentence(s) '+positions.join(', '):'the summary across sentence boundaries'
+ return 'Rewrite '+location+'. Twelve consecutive words match an input. Change the sentence structure while preserving the cited action, scope and qualifiers.'
+}
 export async function hostedStrategy({profile,job,research,questions=[],models,signal,status=(_message)=>{}}){
  checkProfile(profile)
  safe(descriptionKind(job)==='full')
@@ -180,6 +199,8 @@ export async function hostedStrategy({profile,job,research,questions=[],models,s
    const first=await send('writer',{brief})
    const checks=[]
    try{reviewPlan(brief,first)}catch(e){checks.push('Correct the selection, citation or format issue. '+e.message.slice(0,360))}
+   const reminder=summaryFeedback(brief,first)
+   if(reminder)checks.push(reminder)
    const feedback=await send('critic',{brief,first})
    const revision=await send('revision',{brief,first,feedback,checks})
    requireHeading(revision.heading)
