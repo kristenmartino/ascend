@@ -80,7 +80,7 @@ function checkHistory(line,example){
   // Allow active source participles (coordinating → coordinated) without
   // converting planned infinitives or team outcomes into past achievements.
   const recorded=word=>tokens.has(word)||word.endsWith('ed')&&tokens.has(word.slice(0,-2)+'ing')
-  if(actions.some(word=>!recorded(word.toLowerCase()))||/\b(?:resulting in|ensuring|successfully|leading to|guaranteed|single.handedly)\b/i.test(line))invalid()
+  if(actions.some(word=>!recorded(word.toLowerCase()))||/\b(?:as\s+a\s+result|consequently|thereby|result(?:ed|ing) in|ensuring|successfully|le(?:d|ading) to|guaranteed|single.handedly)\b/i.test(line))invalid()
 }
 // Bind a collaborator to the action in that sentence, never a verb from a
 // previous sentence. Each named collaborator needs support in the record.
@@ -244,7 +244,7 @@ export async function originalDraft(profile,job,plan,research,settings={}){
         checkText(line.personal,brief)
         checkHistory(line.personal,example)
         if(/\b(?:I recall|I remember|I once|one day|on one occasion|for instance, I|I learned that|I discovered that|I found out)\b/i.test(line.personal))invalid()
-        if(/\bas (?:a|an|the) (?!result\b)[\w -]{2,60} (?:at|for|with)\b/i.test(line.personal))invalid()
+        if(/\bas (?:a|an|the) [\w -]{2,60} (?:at|for|with)\b/i.test(line.personal))invalid()
         if(!/\bI\b/.test(line.personal)||!line.personal.toLowerCase().includes(example.employer.split(/,| \(/)[0].toLowerCase())||
           repeatedProse(line.personal,summary)||line.personal.length>440)invalid()
         if(/\bI (?:was|am|served as|worked as) (?:an?|the) [\w -]{2,60} (?:at|for|with)\b/i.test(line.personal))invalid()

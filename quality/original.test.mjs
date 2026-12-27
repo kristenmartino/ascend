@@ -252,3 +252,18 @@ test('a repeated backlog example yields only to unambiguous, selected personal o
    assert.equal(packets[1]?.record?.key,expected)
  }
 })
+
+test('a positive reviewer cannot authorize invented causal results with or without research',async()=>{
+ const research={reference:{company:job.company,checkedOn:'2026-01-01',note:'Store managers compare weekly sales against targets.'}}
+ for(const context of [null,research]){
+   for(const claim of ['As a result sales for all stores doubled.','As a result, sales doubled.','Sales doubled as a result.','That led to sales doubling.','']){
+     const detail={personal:claim?'I built reports at Example Retail. '+claim:history.personal}
+     const replies=[choice,line,ok,detail,future,ok]
+     const draft=await originalDraft(profile,job,plan,context,{preferredId:'report',generate:async()=>replies.shift()})
+     if(claim){
+       assert.equal(draft.coverLetter,'')
+       assert.deepEqual(draft.trace.letter,[])
+     }else assert.ok(draft.coverLetter.includes(history.personal))
+   }
+ }
+})
