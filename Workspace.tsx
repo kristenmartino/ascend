@@ -1,3 +1,4 @@
+import StrategyPreview from './quality/StrategyPreview'
 import {FoundationImport} from './FoundationControls'
 import {ProfileContext,ProfileDialog,ProfileLink,useCareerProfile} from './CareerProfile'
 import {useHosted} from './routing/ModelContext'
@@ -223,6 +224,7 @@ export default function Workspace({practice,supervisedStatus,oneReview,reviewRol
         <span><strong>Automated submissions paused</strong> Both of you can still prepare, review and record applications.</span>
         <button className={s.link} disabled={lockedUI} onClick={()=>setModal('settings')}>View settings</button>
       </div>}
+      {!preview&&reviewRole==='applicant'&&readPosting&&<StrategyPreview profile={account.profile} readPosting={readPosting} disabled={lockedUI} visible={view==='Review'}/>}
       {preview && <div className={s.preview}>Local preview · Fictional data only. Changes stay in this browser.</div>}
       {careerAccess&&['Applications','Network','Insights','Archive'].includes(view)?
         <CareerHub key={view} {...{hub,day,open,go,view,focus,toHub,counts,data}} />:
@@ -745,7 +747,7 @@ function Role({practice,supervisedStatus,oneReview,reviewRole,personal,recoverAt
       </div>}
     </>}
     {['Materials','Tailor'].includes(section)&&posting}
-    {allowTailor&&section==='Tailor'&&!pending&&<Tailor job={job} profile={profile} applicationEmail={data.applicationEmail}
+    {allowTailor&&section==='Tailor'&&!pending&&<Tailor readPosting={readPosting} job={job} profile={profile} applicationEmail={data.applicationEmail}
       useDraft={delta=>{patch(delta);move('Materials')}}/>}
     {flow.active&&personal&&(!prior||note.available)&&<div hidden={section!==steps[0]&&section!==steps[1]}>
       <PersonalPreferences {...{flow,original,personal,busy}} questions={section===steps[1]}/>

@@ -23,7 +23,7 @@ test('matches different jobs and allows role overrides and evidence exclusions',
  assert(!output.resume.includes('Example Logistics'))
  assert(output.resume.includes(p.items[0].text))
  assert(!output.resume.includes('undefined'))
- assert(output.coverLetter.includes(job.company))
+ assert.equal(output.coverLetter,'')
 })
 test('excludes identity, notes, contacts, application history and prior materials from prompts',()=>{
  const prompt=JSON.stringify(writingInput({...job,notes:'PRIVATE',resume:'PRIVATE',answers:'PRIVATE',versions:['PRIVATE'],description:job.description+' mail a@example.com, phone 555.123.1234 or https://example.org'},plan))
@@ -46,17 +46,15 @@ test('rejects unknown or repeated IDs and disallows new historical claims',()=>{
    'I would compare the sales reports we had already delivered to stores.'
  ])assert.throws(()=>validateProse({...result,approach},input),approach)
 })
-test('AI prioritizes existing résumé evidence and only writes a proposed action',()=>{
+test('a ranking alone cannot produce a letter',()=>{
  const draft=compose(p,job,plan,{...result,lead:'accuracy',support:'report'},'On-device AI')
  assert(draft.resume.indexOf(p.items[1].text)<draft.resume.indexOf(p.items[0].text))
  assert(draft.resume.includes(plan.family.theme))
  assert(!draft.resume.includes('I would'))
- assert(draft.coverLetter.includes('I used SQL'))
- assert(draft.coverLetter.includes('I also built Power BI'))
- assert(draft.coverLetter.includes(result.approach))
+ assert.equal(draft.coverLetter,'')
  assert(!draft.coverLetter.includes('[accuracy]'))
  assert.throws(()=>compose(p,job,plan,{...result,approach:'I invented a sales result.'},'On-device AI'))
- assert.deepEqual(draft.trace.letter,[['accuracy'],['report'],[]])
+ assert.deepEqual(draft.trace.letter,[])
 })
 test('model adapter validates structured writing and releases the session on failure and success',async()=>{
  let released=0
@@ -78,7 +76,7 @@ test('draft records evidence on its own version, preserves answers and clears ea
  assert.equal(j.versions[0].resume,'Original')
  assert.equal(j.versions[0].approvedBy,'a')
  assert.equal(j.versions[1].approvedBy,undefined)
- assert.deepEqual(j.versions[1].tailoring.letter[0],['report'])
+ assert.deepEqual(j.versions[1].tailoring.letter,[])
  assert(!isSubmitted(j));assert.equal(weekCount(next.jobs),0)
  assert.throws(()=>saveJob(next,j,'b','submit'))
 })

@@ -1,6 +1,7 @@
 // A reference is an ordered list of pointers, never a second source of facts.
 // Keep private reference metadata out of shared drafts and model requests.
 import {rankFoundations} from './foundation-ranking.mjs'
+import {validateLetters} from './quality/letter-guide.mjs'
 import {styleInstructions} from './quality/library.mjs'
 import {resumeLines} from './resume-sections.mjs'
 const norm=s=>String(s??'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()
@@ -27,6 +28,7 @@ export function validateLibrary(p){
     throw Error('Check the career library owner, projects and starred references.')
   if(!Array.isArray(l.styles))throw Error('Choose a valid writing preference list.')
   styleInstructions(l.styles)
+  validateLetters(p)
 }
 export function importProjects(p,file){
   if(file?.subject!==p.name||file.file!=='projects'||file.schema_version!=='1.0.0'||!Array.isArray(file.projects))

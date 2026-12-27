@@ -1,0 +1,55 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {sampleProfile,sampleJobs} from '../sample-data.mjs'
+import {previewPlan} from './selection.mjs'
+import {coordinatedDraft,strategyRequest,reviewPlan} from './application-plan.mjs'
+const extra=(id,text)=>({...sampleProfile.items[0],id,variant:id+'-v1',text})
+const profile={...sampleProfile,items:[...sampleProfile.items,extra('planning','Planned the store calendar.'),extra('returns','Reviewed weekly returns.')]}
+const job={...sampleJobs[0],descriptionKind:'full'}
+const plan=previewPlan(profile,job)
+const questions=[{label:'Describe a reporting project where you used SQL.',limit:160}]
+const request=strategyRequest(profile,job,plan,null,questions)
+const row=(text,...ids)=>({text,ids})
+const result={strategy:{need:'Weekly reporting.',caseForInterview:'Reconcile returns and sales.',gap:'No external rollout evidence.',researchEffect:'Posting only.'},
+ ids:['accuracy','report','launch','mapping','returns','planning'],skills:['sql','bi','delivery'],
+ summary:[row('Investigated sales reporting discrepancies using SQL.','accuracy'),row('Built Power BI reports for managers.','report')],
+ letter:[row('I would start with a returned order at Sample Markets.'),row('At Example Retail I checked for duplicate returns.','accuracy'),row('I would ask a store manager which week should reflect that change.')],
+ answers:[row('I used SQL to compare warehouse records and sales reports.','accuracy')]}
+const approve=({part,records})=>({part,quotes:Object.fromEntries(records.map(r=>[r.id,r.text])),supported:true,relevant:true,reason:'Supported by the record.'})
+const run=async opts=>coordinatedDraft(profile,job,plan,null,{questions,write:()=>result,audit:approve,...opts})
+test('the same evidence supports a distinct summary, letter and professional answer',async()=>{
+ const seen=[]
+ const draft=await run({audit:u=>{seen.push(u);return approve(u)}})
+ assert.deepEqual(seen.map(u=>u.part),['summary','letter','answers0'])
+ assert.ok(seen.every(u=>!u.strategy&&!u.contact&&!u.need))
+ assert.equal(seen[0].source,undefined)
+ assert.equal(draft.answers[0],result.answers[0].text)
+ assert.deepEqual(draft.trace.summary,['accuracy','report'])
+ assert.deepEqual(draft.trace.letter,[[],['accuracy'],[]])
+ assert.ok(draft.resume.indexOf('• Used SQL')<draft.resume.indexOf('• Built Power BI'))
+ assert.ok(!draft.resume.includes(result.strategy.gap))
+ assert.ok(!JSON.stringify(request).includes(profile.name))
+})
+test('refuse unconnected, overlong or ungrounded drafts and keep sensitive questions out',async()=>{
+ for(const bad of [r=>r.ids[0]='other',r=>r.skills[0]='unsupported',r=>r.summary[0].ids=[],r=>r.letter[1].ids=['mapping'],
+  r=>r.answers[0].text='a'.repeat(161),r=>r.answers[0].ids=['other'],r=>r.letter[0].text+=' email@example.org',r=>r.ids[2]='accuracy']){
+  const r=structuredClone(result);bad(r)
+  assert.throws(()=>reviewPlan(request,r))
+ }
+ assert.throws(()=>strategyRequest(profile,job,plan,null,[{label:'What salary do you require?',limit:160}]))
+ await assert.rejects(run({audit:u=>({...approve(u),supported:u.part!=='letter'})}),/Withheld/)
+ await assert.rejects(run({audit:u=>({...approve(u),part:'summary'})}),/Withheld/)
+ await assert.rejects(run({audit:u=>({...approve(u),quotes:{}})}),/Withheld/)
+ await assert.rejects(run({audit:u=>({...approve(u),reason:'Worked at Sample Markets.'})}),/Withheld/)
+ await assert.rejects(run({audit:null}),/separate reviewer/)
+})
+test('auditor must match each quotation to the correct career record',async()=>{
+ const unrelated=u=>({...approve(u),quotes:Object.fromEntries(u.records.map(r=>[r.id,'A fabricated citation.']))})
+ await assert.rejects(run({audit:unrelated}),/Withheld/)
+ await assert.rejects(run({write:()=>({...result,heading:'Chief Executive Officer'})}),/subject heading/)
+ const changed=structuredClone(profile)
+ await assert.rejects(coordinatedDraft(changed,job,plan,null,{questions,write:()=>result,audit:u=>{
+   changed.name='Different applicant'
+   return approve(u)
+ }}),/Inputs changed/)
+})

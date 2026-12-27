@@ -12,7 +12,7 @@ The app offers five optional directions for new prose. The reader can emphasize 
 
 The library returns `suggestedStyleCodes` when an eligible global rule contains a recognizable cue. These suggestions are approximate. Read the original rule privately to resolve exceptions. A rejected approach, a story, an employer requirement or a formatting example cannot select a direction.
 
-Use `styleOptions` for display and `styleInstructions(codes)` to translate explicit selections into a fixed, deduplicated list for writing and review. Unknown codes fail closed. Without a selection the list is empty. Only the fixed instructions can enter the writing request. Neither the raw rules nor the story cues may be sent with it. A style choice never changes which claims are eligible or overrides an exact approved bullet.
+Use `styleOptions` for display and `styleInstructions(codes)` to translate explicit selections into a fixed, deduplicated list for writing and review. Unknown codes fail closed. Without a selection the list is empty. This file importer contributes only fixed instructions. Separately, the user can save [letter instructions](../Setup.md#foundational-cover-letters) directly in the private profile. Neither the raw rules nor the story cues may be sent with it. A style choice never changes which claims are eligible or overrides an exact approved bullet.
 
 ## Matching and limits
 

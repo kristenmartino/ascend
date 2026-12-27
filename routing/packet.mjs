@@ -1,3 +1,4 @@
+import {stage,protocol} from '../quality/hosted-strategy.mjs'
 import {careerRules} from '../career-brief.mjs'
 import {styleOptions} from '../quality/library.mjs'
 import {plan,reviewTask,chatTask} from './models.mjs'
@@ -140,6 +141,10 @@ function auditStage(x){
   return {route:plan({task:'package',persona:'audit',complex:x.passages.length>2}),system:hostedEvidenceTask}
 }
 function packetStage(persona,x){
+  if(x.version===protocol){
+    const {complex,system}=stage(persona,x)
+    return {route:plan({task:'package',persona,complex}),system}
+  }
   if(persona==='audit')return auditStage(x)
   const prompts={writer:workshop.strategist+' '+workshop.writer,critic:workshop.reviewer,revision:workshop.revise,correction:correctionTask}
   check(Object.hasOwn(prompts,persona))
@@ -191,6 +196,9 @@ export function prepare(packet){
   check(reserve<=5_000_000)
   const spec={route,wire,maxTokens,maxInput,reserve}
   // Derived from the same validated input that is serialized into the quote.
-  if(task==='package'&&persona==='writer')spec.expectedAnswers=x.strategy.questions.length
+  if(task==='package'&&persona==='writer'){
+    if(x.version===protocol)spec.coordinated=true
+    spec.expectedAnswers=(spec.coordinated?x.brief:x.strategy).questions.length
+  }
   return spec
 }

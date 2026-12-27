@@ -3,6 +3,7 @@
 import {createRouter,plan} from './models.mjs'
 
 const supported=[
+  plan({task:'package',persona:'writer'}),
   plan({task:'package',persona:'critic'}),
   plan({task:'answer',persona:'writer'}),
   plan({task:'answer',persona:'writer',complex:true}),

@@ -22,7 +22,7 @@ test('customer rollout uses a scaled implementation, preserving manual overrides
  assert.equal(previewPlan(profile,j,profile.roles[0].id).family.id,profile.roles[0].id)
  const r=renderPackage(plan(j.title,j.description,'Describe a software implementation project and what was the outcome?'))
  assert.deepEqual(r.answers[0].ids,['move'])
- assert.match(r.coverLetter,/go-live/)
+ assert.equal(r.coverLetter,'')
 })
 test('dashboard authorship comes before portfolio similarity, without claiming unverified tools',()=>{
  const ctx=plan('Reporting Analyst','Develop reports for staffing decisions.','Describe a dashboard or report you built.')
@@ -32,7 +32,7 @@ test('dashboard authorship comes before portfolio similarity, without claiming u
 })
 test('backlog takes precedence over incidental reporting',()=>{
  const r=renderPackage(plan('Product Owner','Prioritize a product backlog. Review reporting.','Describe a backlog.'))
- assert.match(r.coverLetter,/reproduce/)
+ assert.equal(r.coverLetter,'')
  assert.equal(r.letterIds[0],'owner')
 })
 test('offline writing never bypasses an independent audit, nor sends contacts',async()=>{
@@ -43,7 +43,7 @@ test('offline writing never bypasses an independent audit, nor sends contacts',a
    if(format.properties.answer)return {answer:'I managed migration cutover for 80 clients and coordinated readiness checks.'}
    if(format.properties.feedback)return {feedback:'Check coverage.'}
    if(format.properties.reason)return {factual:'grounded',coverage:'incomplete',reason:'Missing detail',id:'move',quote:'Managed migration cutover'}
-   return {opening:'I would ask a new user to review a record.',closing:'I would test one exception before launch.'}
+   return {body:'I would ask a new user to review a record.'+' '+'I would test one exception before launch.'}
  }
  const result=await localWorkshop(ctx,generator)
  assert.equal(result.draft,null)
@@ -57,7 +57,7 @@ test('local adapter checks quotations and keeps unsupported results private',asy
    if(format.properties.answer)return {answer:'I managed migration cutover for 80 clients and coordinated readiness checks.'}
    if(format.properties.feedback)return {feedback:'Check readiness.'}
    if(format.properties.reason)return {factual:'grounded',coverage:'complete',reason:'Same scope.',id:source.id,quote}
-   return {opening:'I would ask a new user to review a record.',closing:'I would test one exception before launch.'}
+   return {body:'I would ask a new user to review a record.'+' '+'I would test one exception before launch.'}
  })
  const bad=await run('Cutover for 900 clients')
  assert.equal(bad.draft,null)
@@ -75,7 +75,7 @@ test('unresolved reviewer verdicts cannot surface a package, even with exact sou
      if(format.properties.answer)return {answer:'I managed migration cutover for 80 clients and coordinated readiness checks.'}
      if(format.properties.feedback)return {feedback:'Check the project scope.'}
      if(format.properties.reason)return {factual,coverage,reason:'Insufficient evidence.',id:'move',quote:'Managed migration cutover'}
-     return {opening:'I would ask the customer to check a record.',closing:'I would test an exception before launch.'}
+     return {body:'I would ask the customer to check a record.'+' '+'I would test an exception before launch.'}
    })
    assert.equal(result.draft,null)
    assert.match(result.flags.join(' '),/Insufficient evidence/)
@@ -85,8 +85,7 @@ test('unresolved reviewer verdicts cannot surface a package, even with exact sou
 test('rollout writing uses the work setting, never converting scale to a completed outcome',()=>{
  const ctx=plan('Implementation Manager','Help clinics configure appointment reminders.','Describe a migration project and its outcome.')
  const r=renderPackage(ctx)
- assert.match(r.coverLetter,/missed appointment reminder/)
- assert.match(r.coverLetter,/status easier to find/)
+ assert.equal(r.coverLetter,'')
  assert.match(r.answers[0].review,/outcome separately/)
  assert.doesNotMatch(r.answers[0].text,/completed|went live/)
  assert.equal(r.resume.split('80 clients').length-1,1)
@@ -97,11 +96,11 @@ test('rollout writing uses the work setting, never converting scale to a complet
 })
 test('role scenarios need matching context and stay out of approved experience',()=>{
  const owner=renderPackage(plan('Product Owner','Own the safety backlog for configurable workflows.','Describe backlog work.'))
- assert.match(owner.coverLetter,/safety report/)
+ assert.equal(owner.coverLetter,'')
  assert.doesNotMatch(owner.resume,/safety report/)
  const reporting=renderPackage(plan('Reporting Analyst','Develop audience reports. Resolve CRM campaign discrepancies.','Describe a report you built and the business problem.'))
  assert.match(reporting.answers[0].review,/decision/)
- assert.match(reporting.coverLetter,/intentional exclusions/)
+ assert.equal(reporting.coverLetter,'')
  assert.doesNotMatch(reporting.resume,/CRM export/)
 })
 
@@ -112,7 +111,7 @@ test('reporting letters connect an available validation example, respecting the 
  const args={profile:p,job:role}
  const r=renderPackage(prepare({...args,allowedIds:['visual','sqlcheck']}))
  assert.deepEqual(r.letterIds,['visual','sqlcheck'])
- assert.match(r.coverLetter,/I used SQL to validate/)
+ assert.match(r.letterEvidence.join(' '),/I used SQL to validate/)
  const without=renderPackage(prepare({...args,allowedIds:['visual','move']}))
  assert.doesNotMatch(without.coverLetter,/SQL to validate/)
 })
@@ -121,7 +120,7 @@ test('local proposals cannot directly address a fabricated contact',async()=>{
  const ctx=plan('Implementation Manager','Help clinics configure reminders.','Describe a migration project.')
  await assert.rejects(localWorkshop(ctx,async({format})=>format.properties.answer?
    {answer:'I managed migration cutover for 80 clients and coordinated readiness checks.'}:
-   {opening:'I would ask Rowan to show me a reminder.',closing:'I would test one exception.'}),/personal name/)
+   {body:'I would ask Rowan to show me a reminder.'+' '+'I would test one exception.'}),/personal name/)
 })
 
 test('reporting guidance never supplies a past campaign loss as the premise',async()=>{
@@ -132,11 +131,12 @@ test('reporting guidance never supplies a past campaign loss as the premise',asy
    if(format.properties.feedback)return {feedback:'Check the example.'}
    if(format.properties.reason)return {factual:'uncertain',coverage:'incomplete',reason:'Hold.',id:'visual',quote:'Built reports'}
    seen.push(JSON.parse(data).role)
-   return {opening:'I would compare the audience totals.',closing:'I would review any differences.'}
+   return {body:'I would compare the audience totals.'+' '+'I would review any differences.'}
  })
  assert.ok(seen.length>=2)
  for(const role of seen){
-   assert.match(role.topic,/Investigate why a campaign audience count differs/)
+   assert.match(role.description,/Compare campaign audiences/)
+   assert.equal(role.topic,undefined)
    assert.equal(role.exercise,undefined)
  }
 })
@@ -165,7 +165,7 @@ for(const group of ['TW-REPORT','IND-SIFT']){
    const result=await localWorkshop(prepared,async({format})=>{
      if(format.properties.feedback)return {feedback:'Check the example.'}
      if(format.properties.reason)return {factual:'grounded',coverage:'complete',reason:'Exact source.',id:other.id,quote:other.text}
-     return {opening:'I would compare the weekly totals.',closing:'I would review the difference with the team.'}
+     return {body:'I would compare the weekly totals.'+' '+'I would review the difference with the team.'}
    })
    assert.deepEqual(result.flags,[])
    assert.ok(result.draft.resume.includes(sql.text))

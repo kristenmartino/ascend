@@ -75,8 +75,7 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
       assert.deepEqual(actual,expected)
       console.log('Intercepted dispatch',actual)
     }
-    const sol=['openai','gpt-6.2-sol','medium']
-    const astra=['openai','gpt-6.3-astra','max']
+    const astra=['openai','gpt-6.3-astra','high']
     const strict=['google','gemini-4-hydrogen','high']
     const click=async name=>{
       const el=await p.waitForFunction(prefix=>[...document.querySelectorAll('button,summary')].find(e=>
@@ -249,7 +248,7 @@ test('review, edit, save, reopen, and stage an AI revision without applying',{sk
     assert.match(await value('dialog textarea[aria-label="Résumé"]'),/Created weekly sales reports/)
     await p.waitForFunction(()=>document.querySelector('dialog')?.innerText.includes('Application context changed'))
     assert.equal(snapshot.data.jobs[0].resume,role.resume)
-    await routes(sol,sol)
+    await routes(astra,astra)
     assert.equal(snapshot.revision,8)
     preferences=true
     await open()

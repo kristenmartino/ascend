@@ -1,10 +1,15 @@
+import WritingReview from './quality/WritingReview'
+import {originalDraft,browserGenerator} from './quality/original.mjs'
+import {writingRules} from './quality/application-story.mjs'
+import {researchFor} from './quality/automatic-research.mjs'
+import LetterLibrary from './quality/LetterLibrary'
 import {planStrategy} from './quality/strategy.mjs'
 import {FoundationReview} from './FoundationControls'
 import CareerLibrary from './CareerLibrary'
 import {ProfileLink,ProfileContext} from './CareerProfile'
 import {previewPlan} from './quality/selection.mjs'
 import {useContext,useEffect,useMemo,useRef,useState} from 'react'
-import {browserWrite,chooseLearning,compose,languageOptions,subset,writingInput} from './tailor.mjs'
+import {chooseLearning,compose,languageOptions,subset} from './tailor.mjs'
 import {forApplication,nextSession} from './quality/session.mjs'
 import {descriptionKind} from './posting.mjs'
 import QualityPanel from './quality/QualityPanel'
@@ -27,7 +32,7 @@ export function Trace({trace}:any){
   </details>
 }
 
-export default function Tailor({job,profile,useDraft,applicationEmail,sample=false,localGenerate}:any){
+export default function Tailor({job,profile,readPosting,useDraft,applicationEmail,sample=false,localGenerate}:any){
   const [session,bind]=useState(()=>nextSession(null,profile,applicationEmail))
   const next=nextSession(session,profile,applicationEmail)
   if(next!==session)bind(next)
@@ -49,7 +54,7 @@ export default function Tailor({job,profile,useDraft,applicationEmail,sample=fal
   const preview=useRef<HTMLDivElement>(null)
   const [useResume,chooseR]=useState(true)
   const [useLetter,chooseL]=useState(true)
-  const [mode,selectMode]=useState('match')
+  const [mode,selectMode]=useState(localGenerate?'browser':'match')
   const account=useContext(ProfileContext)
   const working=!!progress||!!account?.saving
   useEffect(()=>{
@@ -58,10 +63,11 @@ export default function Tailor({job,profile,useDraft,applicationEmail,sample=fal
     Promise.resolve().then(()=>model?.availability(languageOptions)).then(x=>{
       if(!live)return
       report(x||'unavailable')
-      if(x==='available')selectMode('browser')
+      if(x==='available'||localGenerate)selectMode('browser')
     }).catch(()=>{if(live)report('unavailable')})
     return ()=>{live=false;stop.current?.abort()}
   },[])
+  useEffect(()=>{clear();update('');return ()=>{stop.current?.abort();stop.current=null}},[job.id,job.url,job.company,job.title,job.description,profile])
   useEffect(()=>{if(result)preview.current?.scrollIntoView({block:'start'})},[result])
   function clear(){show(null);fail('');tell('')}
   const {plan,message}=useMemo<any>(()=>{
@@ -76,7 +82,7 @@ export default function Tailor({job,profile,useDraft,applicationEmail,sample=fal
     clear();setCourseChoices({...courseChoices,[x.id]:e.target.checked})
   }}/>
   const count=ids.length
-  const supported=['available','downloadable','downloading'].includes(status)
+  const supported=!!localGenerate||['available','downloadable','downloading'].includes(status)
   const byId=id=>profile.jobs.find(j=>j.id===id)?.name
   async function generate(){
     if(stop.current||!plan)return
@@ -86,20 +92,15 @@ export default function Tailor({job,profile,useDraft,applicationEmail,sample=fal
     clear();update('Matching career evidence…')
     try{
       const picked=subset({...plan,learning},ids)
-      let prose=null,method='Evidence match'
-      if(mode==='browser'){
-        try{
-          update('Preparing on-device AI…')
-          prose=await browserWrite((window as any).LanguageModel,writingInput(job,picked,focus),signal,t=>!signal.aborted&&update(t))
-          method='On-device AI'
-          report('available')
-        }catch(e){
-          if(signal.aborted)return
-          tell('On-device AI could not return a verified structure. Showing an evidence match instead. Check the wording before using it.')
-        }
-      }
+      update('Checking the job and company…')
+      const research=await researchFor(job,sample?null:readPosting,signal)
+      signal.throwIfAborted()
+      const generate=mode==='browser'?(localGenerate||browserGenerator((window as any).LanguageModel)):undefined
+      const draft=await originalDraft(prepared,job,picked,research,{generate,signal,focus,status:t=>!signal.aborted&&update(t)})
       if(!signal.aborted){
-        show(compose(prepared,job,picked,prose,method))
+        chooseL(!!draft.coverLetter)
+        tell(draft.notice||'')
+        show({...draft,research})
       }
     }catch(e){if(!signal.aborted)fail(e.message)}
     finally{if(stop.current===controller){stop.current=null;update('')}}
@@ -113,6 +114,8 @@ export default function Tailor({job,profile,useDraft,applicationEmail,sample=fal
         <><p>Save your career profile once to draft materials across Ascend.</p><ProfileLink disabled={working}/></>}
     </div>
     {profile&&!sample&&<CareerLibrary {...{profile,job,plan}} disabled={working} setProfile={p=>{clear();exclude([]);add([]);setCourseChoices({});return account.save(p)}}/>}
+    {profile&&!sample&&<LetterLibrary {...{job,profile}} family={plan?.family.id||''} disabled={working}
+      save={p=>{clear();return account.save(p)}}/>}
     {account?.saving&&<p role="status">Saving career profile…</p>}
     {account?.error&&profile&&<p role="alert">{account.error} <ProfileLink/></p>}
     {issue&&<p className={s.caution} role="alert">{issue}</p>}
@@ -124,7 +127,7 @@ export default function Tailor({job,profile,useDraft,applicationEmail,sample=fal
           {profile.roles.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}
         </select></label>
         <label>Writing method<select disabled={working} value={mode} onChange={e=>{clear();selectMode(e.target.value)}}>
-          <option value="match">Evidence match</option>
+          <option value="match">Evidence match · résumé only</option>
           <option value="browser" disabled={!supported}>On-device AI{!supported?' · '+status:''}</option>
         </select></label>
       </div>
@@ -166,9 +169,10 @@ export default function Tailor({job,profile,useDraft,applicationEmail,sample=fal
           </label>)}
         </details>
       </details>}
-      <QualityPanel key={JSON.stringify([next.serial,job.id,job.company,job.title,job.description,job.descriptionKind,profile.version,ids,family,focus,courseChoices,choice])}
-        {...{profile:prepared,job,ids,family,focus,sample,status,courseChoices,localGenerate}}/>
-      <p>{mode==='match'?'Matches this job to your approved examples on this device and assembles a draft without generative AI.':status==='available'?'On this device, AI prioritizes résumé examples and skills, selects two examples for your letter and writes a proposed first step for the role. Your past work stays in your own wording.':'This will download the browser’s AI model, which can take several GB. Choose Evidence match to skip the download.'}</p>
+      <QualityPanel key={JSON.stringify([next.serial,job.id,job.url,job.company,job.title,job.description,job.descriptionKind,profile.version,ids,family,focus,courseChoices,choice])}
+        {...{profile:prepared,readPosting,job,ids,family,focus,sample,status,courseChoices,localGenerate}}/>
+      {!sample&&<p>Generating a letter checks public job and company sources automatically. Ascend may use the company name to look up its website on Wikidata. Use Plan the full application for custom instructions or a different source.</p>}
+      <p>{mode==='match'?'Prepare a résumé and check the company source. For a letter use on-device writing or request a full AI review.':status==='available'||localGenerate?'Writes an original letter and matching résumé summary from the selected work. A fresh on-device session checks the claims. Review the text before use.':'This will download the browser model, which can take several GB. Choose Evidence match to skip the download.'}</p>
       <div className={s.generate}>
         <button className={s.primary} disabled={working||count<2} onClick={generate}>{working?'Generating…':descriptionKind(job)==='summary'?'Generate from summary':result?'Generate again':'Generate application'}</button>
         {working&&<button className={s.btn} onClick={()=>{stop.current?.abort();stop.current=null;update('')}}>Stop</button>}
@@ -183,9 +187,9 @@ export default function Tailor({job,profile,useDraft,applicationEmail,sample=fal
             const fresh=previewPlan({...profile,foundationChoice:nextChoice},job,family,focus)
             const selected=[...fresh.selected.filter(i=>!omit.includes(i.id)).map(i=>i.id),...extra]
             const picked=subset({...fresh,learning:chooseLearning(fresh,courseChoices)},selected)
-            const draft=compose(prepared,job,picked)
+            const draft={...compose(prepared,job,picked,null,'Evidence match',result.research),research:result.research}
             selectFoundation({job:job.id,profile,choice:nextChoice})
-            show(draft);fail('');tell('Rebuilt with evidence match. Check the new draft before using it.')
+            chooseL(false);show(draft);fail('');tell('Résumé rebuilt. Generate again to write a letter for the new selection.')
           }catch(e){fail(e.message)}
         }}/>
         {priorities.length>0&&<details className={s.trace}><summary>Check job requirements against this résumé</summary>
@@ -198,6 +202,12 @@ export default function Tailor({job,profile,useDraft,applicationEmail,sample=fal
           <small>Matches are suggestions. Check responsibility, scope and results against each source.</small>
         </details>}
         {notice&&<p className={s.caution} role="status">{notice}</p>}
+        <details><summary>How Ascend writes the two drafts</summary><ol>{writingRules.map(rule=><li key={rule}>{rule}</li>)}</ol></details>
+        <WritingReview summaryIssue={result.summaryIssue} letterIssue={result.letterIssue}/>
+        {result.research?.reference&&<details className={s.trace}><summary>Company source for this letter</summary>
+          <p>{result.research.reference.note}</p>
+          <a href={result.research.reference.url} target="_blank" rel="noreferrer">Read the source</a>
+        </details>}
         {result.trace.checks.map((x,i)=><p key={i} className={s.caution}>{x}</p>)}
         <p>Check facts and the contact line. {current?'Selected sections will replace the text in the editor. Saved versions stay available.':'Your answers stay unchanged.'} Nothing is saved or approved here.</p>
         {([['resume','Résumé',useResume,chooseR],['coverLetter','Cover letter',useLetter,chooseL]] as const).map(([k,label,checked,toggle])=><div key={k}>
@@ -206,8 +216,8 @@ export default function Tailor({job,profile,useDraft,applicationEmail,sample=fal
           <div className={s.draftText} tabIndex={0} aria-label={label+' preview'}>{result[k]}</div>
         </div>)}
         <Trace trace={result.trace}/>
-        {!sample&&<button className={s.primary} disabled={!useResume&&!useLetter} onClick={()=>useDraft({
-          ...(useResume?{resume:result.resume}:{}),...(useLetter?{coverLetter:result.coverLetter}:{}),
+        {!sample&&<button className={s.primary} disabled={!useResume&&!(useLetter&&result.coverLetter)} onClick={()=>useDraft({
+          ...(useResume?{resume:result.resume}:{}),...(useLetter&&result.coverLetter?{coverLetter:result.coverLetter}:{}),
           tailoring:{...result.trace,sections:[useResume?'Résumé':'',useLetter?'Cover letter':''].filter(Boolean)}
         })}>Use selected draft</button>}
       </div>}

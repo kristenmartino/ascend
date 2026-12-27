@@ -1,4 +1,5 @@
 import {dutyEvidence,selectExamples} from './duty-evidence.mjs'
+import {applicationStory} from './quality/application-story.mjs'
 import {validateLibrary,matchReferences,inventory} from './career-context.mjs'
 import {selectModel} from './routing/models.mjs'
 import {descriptionKind,summaryWarning} from './posting.mjs'
@@ -157,23 +158,22 @@ export function planDraft(profile,job,override='',focus='',{review=false,priorit
 }
 
 const datePart=s=>!s?'Present':s.length===7?s.slice(5)+'/'+s.slice(0,4):s
-function example(p,i){
-  const label=p.jobs.find(j=>j.id===i.job).name.replace(/, Inc\.$/,'')
-  const phrase=i.text.replace(/^[^:]{1,48}: /,'')
-  return (i.job==='EMP-INDEPENDENT'?'In my independent work':('At '+label))+', I '+phrase[0].toLowerCase()+phrase.slice(1).replace(/\. (Developed|Built|Led|Managed|Defined|Worked|Investigated|Tracked|Used|Coordinated|Analyzed|Presented|Wrote|Clarified|Reduced|Owned|Documented|Partnered|Supported)\b/g,(_,v)=>'. I '+v.toLowerCase())
-}
-export function compose(p,job,plan,ai=null,method='Evidence match'){
+export function compose(p,job,plan,ai=null,method='Evidence match',research=null,writing=null){
   const {family,checks}=plan
   if(ai)ai=validateProse(ai,writingInput(job,plan))
   const preferred=ai?[ai.lead,ai.support]:[]
   const selected=ai?[...preferred.map(id=>plan.selected.find(i=>i.id===id)),...plan.selected.filter(i=>!preferred.includes(i.id))]:plan.selected
   const skillRank=s=>s.links.includes(preferred[0])?2:s.links.includes(preferred[1])?1:0
-  const skills=ai?[...plan.skills].sort((a,b)=>skillRank(b)-skillRank(a)):plan.skills
-  const group=b=>ordered(skills,base?.skills).filter(s=>(s.basis==='portfolio')===b).map(s=>s.label.replace(/, Power Query/g,'').replace('Salesforce CPQ and Case Management','Salesforce (Case Management & CPQ)'))
-  const highlighted=ai?selected[0]:selected.slice(0,2).find(i=>i.job!=='EMP-INDEPENDENT')||selected[0]
-  const second=ai?selected[1]:selected.find(i=>i.job!==highlighted.job)||selected.find(i=>i!==highlighted)
+  const story=writing||!ai&&research&&applicationStory(job,research?.reference,selected)
+  const skills=story?p.skills.filter(s=>story.skill(s)&&s.links.some(id=>selected.some(i=>i.id===id&&i.job!=='EMP-INDEPENDENT')))
+    .sort((a,b)=>Number(b.links.includes(story.lead.id))-Number(a.links.includes(story.lead.id))).slice(0,7)
+    :ai?[...plan.skills].sort((a,b)=>skillRank(b)-skillRank(a)):plan.skills
+  if(writing?.skillOrder)skills.sort((a,b)=>writing.skillOrder.indexOf(a.id)-writing.skillOrder.indexOf(b.id))
+  const group=b=>ordered(skills,story?[]:base?.skills).filter(s=>(s.basis==='portfolio')===b).map(s=>s.label.replace(/, Power Query/g,'').replace('Salesforce CPQ and Case Management','Salesforce (Case Management & CPQ)'))
+  const highlighted=ai?selected[0]:story?.lead||selected.slice(0,2).find(i=>i.job!=='EMP-INDEPENDENT')||selected[0]
   const validatedOpening=family.opening||(!/[0-9%$]/.test(family.theme||'')&&family.theme)
-  let summary=validatedOpening||highlighted.text.replace(/^[^:]{1,48}: /,'')
+  let summary=story?story.summary:validatedOpening||highlighted.text.replace(/^[^:]{1,48}: /,'')
+
   const coursework=plan.learning?.projects.filter(x=>x.selected)||[]
   const topics=plan.learning?.subjects.filter(x=>x.selected)||[]
   const credentials=plan.learning?.credentials||[]
@@ -184,42 +184,38 @@ export function compose(p,job,plan,ai=null,method='Evidence match'){
       summary=summary.slice(0,-c.summarySuffix.length).trim()
   }
   const base=plan.references?.mode==='start'?plan.references.star:null
-  function ordered(rows,ids){
-    if(!ids)return rows
+  function ordered(rows,ids=[],score){
     const positions=new Map(ids.map((id,i)=>[id,i]))
-    return [...rows].sort((a,b)=>(positions.get(a.id)??ids.length)-(positions.get(b.id)??ids.length))
+    return [...rows].sort((a,b)=>(score?score(b)-score(a):0)||(positions.get(a.id)??ids.length)-(positions.get(b.id)??ids.length))
   }
-  const resume=[p.contact,family.name.toUpperCase(),summary,skills.length?'SKILLS\n'+[group(false).join('  •  '),group(true).length?'Portfolio projects — '+group(true).join('  •  '):''].filter(Boolean).join('\n'):'','EXPERIENCE']
-  const later=base?.skillsLast?resume.splice(3,1):[]
-  for(const j of p.jobs){
-    const rows=ordered(selected.filter(i=>i.job===j.id),base?.ids)
+  const resume=[p.contact,(writing?.heading||family.name).toUpperCase(),summary,skills.length?'SKILLS\n'+[group(false).join('  •  '),group(true).length?'Portfolio projects — '+group(true).join('  •  '):''].filter(Boolean).join('\n'):'',story?'RELEVANT EXPERIENCE':'EXPERIENCE']
+  const later=base?.skillsLast&&!story?resume.splice(3,1):[]
+  // Feature the complete position. Preserve the rest of the timeline.
+  const jobs=story?[...p.jobs].sort((a,b)=>Number(b.id===highlighted.job)-Number(a.id===highlighted.job)):p.jobs
+  let additional=false
+  for(const j of jobs){
+    const rows=ordered(selected.filter(i=>i.job===j.id),base?.ids,story?.rank)
+    if(rows.length&&story&&j.id!==highlighted.job&&!additional){
+      resume.push('ADDITIONAL EXPERIENCE')
+      additional=true
+    }
     if(rows.length)resume.push([j.name,j.title+'  |  '+datePart(j.start)+' – '+datePart(j.end),...rows.map(i=>'• '+i.text)].join('\n'))
   }
   resume.push(...later)
   if(coursework.length)resume.push('SELECTED COURSE PROJECTS\n'+coursework.map(x=>'• '+x.name+' — '+x.text).join('\n'))
   if(topics.length)education.push('Selected coursework — '+topics.map(x=>x.label).join(' • '))
   resume.push('EDUCATION & CREDENTIALS\n'+education.join('\n'))
-  const approach={
-    'RF-BI-DEV':'I’d start by tracing a few critical measures to their source data with the people who rely on the reports. That would give us agreed totals to test as the dashboards change.',
-    'RF-BSA':'I’d start with a transaction that breaks down today, follow it across the systems involved, and work with users and engineers to turn each exception into a test case.',
-    'RF-SR-BA':'I’d start by walking through an actual exception with the people who handle it, then agree on the business rule and the test that would show the change worked.',
-    'RF-TECH-PM':'I’d start with the decisions customers find hardest in the current workflow, then work with engineering to identify the smallest change we could test and how to measure the result.',
-    'RF-ANALYTICS-ENG':'I’d begin by following a key measure from source to report, agreeing on its definition with the users and adding checks where the data can drift.',
-    'RF-SR-DATA-ANALYST':'I’d start with a decision the team needs to make, agree on the metric and comparison group, and check the underlying records before recommending a change.',
-    'RF-REVOPS':'I’d begin by reconciling a sample of transactions across the systems Sales and Finance use, so we can separate reporting differences from changes in performance.'
-  }[family.id]
-  const another=second?example(p,second):''
-  const nextExample=second?.job===highlighted.job?another.replace(/^.+?, I /,'I also '):another
-  const paragraphs=[`I’m applying for the ${job.title.trim()} position at ${job.company.trim()}. `+example(p,highlighted),nextExample,ai?.approach||approach||'I’d welcome a conversation about the first problem you want this hire to solve and how your team will measure progress.'].filter(Boolean)
-  const letter=['Dear '+job.company.trim()+' hiring team,',...paragraphs,'Best,\n'+p.name].join('\n\n')
+  const letter=writing?.coverLetter||''
+  const proofIds=writing?.ids||[highlighted.id]
   const ref=plan.references?.star
   const matched=ref?.ids.filter(id=>selected.some(i=>i.id===id)).length||0
   const trace={...(ref?.key?{foundation:{mode:plan.references.mode,matched,added:selected.length-matched,
     omitted:ref.ids.length-matched,other:plan.references.support.length}}:{}),version:p.version,descriptionKind:descriptionKind(job),postingDate:job.postingInfo?.checkedAt,family:family.name,familyId:family.id,method,
     ...(plan.learning?{credentials:credentials.filter(c=>c.selected).map(c=>c.id),courseProjects:coursework.map(x=>x.variant),subjects:topics.map(x=>x.id)}:{}),
     sources:selected.map(i=>({id:i.id,variant:i.variant})),skills:skills.map(s=>s.id),
-    summary:validatedOpening?[]:[highlighted.id],letter:[[highlighted.id],...(second?[[second.id]]:[]),[]],
-    checks:[...checks,...(ai?['Review the AI-written closing sentence about how you would approach the job.']:[]),
+    summary:!summary||!story&&validatedOpening?[]:proofIds,letter:writing?.paragraphs.map(()=>proofIds)||[],
+    checks:[...checks,...(story?['Résumé focus · '+story.name]:[]),research?.message||'Posting only.',
+      letter?'Check the generated summary, personal interpretation and letter against the cited examples before use.':'Résumé only. No generated letter is available.',
       ...(coursework.length?['Review the proposed course project wording and keep the academic context.']:[])]}
   return {resume:resume.filter(Boolean).join('\n\n'),coverLetter:letter,trace}
 }

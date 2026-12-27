@@ -16,15 +16,19 @@ const match=createHash('sha256').update(JSON.stringify(['recipient.v1',pin,email
 const original=(await readFile('signed-materials.mjs','utf8')).match(/const recipient='([0-9a-f]{64})'/)[1]
 const oversized=process.env.ASCEND_OVERSIZE_FIXTURE==='1'
 const audit=oversized||process.env.ASCEND_AUDIT_FIXTURE==='1'
+const letters=process.env.ASCEND_LETTER_FIXTURE==='1'
 const hybrid=process.env.ASCEND_HYBRID_FIXTURE==='1'
 const example='Built Orbit, an independent AI assistant for sales reporting.'
+const comparison=process.env.ASCEND_COMPARE_FIXTURE==='1'
+const link='https://job-boards.greenhouse.io/sample/jobs/123456'
 const profile=structuredClone(sampleProfile)
+if(comparison)profile.items.push(...['planning','returns'].map(id=>({...profile.items[0],variant:id+'-v1',id,text:'Reviewed weekly '+id+'.'})))
 if(hybrid){
  profile.jobs.push({id:'EMP-INDEPENDENT',name:'Independent projects',title:'Developer',start:'2026'})
  profile.items.push({id:'orbit',variant:'orb1',job:'EMP-INDEPENDENT',text:example,topics:['AI'],limits:['Fictional data only.']})
  profile.library={owner:profile.name,styles:['concise'],stars:[],projects:[{id:'pr2',name:'PrivateOrbit',summary:'AI research experiment',tags:['AI'],ids:[],status:'Unverified'}]}
 }
-const data=saveJob(workspace(),{...blankJob(),...sampleJobs[0],...(hybrid?{resume:profile.contact+'\nEXPERIENCE\n• '+profile.items[0].text+'\nEDUCATION\nDegree'}:{}),postingInfo:{kind:'edited'}},email,'save')
+const data=saveJob(workspace(),{...blankJob(),...sampleJobs[0],...(letters?{coverLetter:'This current draft is a fictional example saved from a different screen.'}:{}),...(hybrid?{resume:profile.contact+'\nEXPERIENCE\n• '+profile.items[0].text+'\nEDUCATION\nDegree'}:{}),postingInfo:{kind:'edited'}},email,'save')
 data.dailyBatch={ids:[data.jobs[0].id],date:today()}
 assert(submissionHold&&workspacePaused(data))
 const browser=await launchBrowser()
@@ -50,6 +54,20 @@ try{
    return req.respond({status:200,contentType,body})
   }
   const json=body=>req.respond({status:200,contentType:'application/json',body:JSON.stringify(body)})
+  if(path==='/api/posting'&&JSON.parse(req.postData()).kind==='employer'){
+    assert.deepEqual(JSON.parse(req.postData()),{kind:'employer',company:'Sample Markets',url:''})
+    const {note}=await import('../quality/letter-browser.mjs')
+    return json(letters?[{url:'https://samplemarkets.invalid/products',blocks:[note],checkedOn:new Date().toISOString().slice(0,10)}]:[])
+  }
+  if(comparison&&path==='/api/posting'){
+    assert.deepEqual(JSON.parse(req.postData()),{url:link})
+    return json({...sampleJobs[0],url:link,description:sampleJobs[0].description.repeat(3),checkedAt:new Date().toISOString()})
+  }
+  if(letters&&path==='/api/posting'){
+    const {url,note}=await import('../quality/letter-browser.mjs')
+    assert.deepEqual(JSON.parse(req.postData()),{kind:'company-page',url})
+    return json({blocks:[note],checkedOn:'2025-05-02'})
+  }
   if(path==='/auth/v1/token')return json({access_token:'mock',expires_at:2100000000,user:{email,id:actor}})
   if(path==='/rest/v1/rpc/shared_review_role')return json('member')
   if(path==='/api/draft'&&req.method()==='POST'){
@@ -73,6 +91,13 @@ try{
     assert.equal(b.automatic,applicant?true:undefined)
     sends.push([b.ticket.id,b.packet.persona,b.consent])
     spending.spent=String(299999999+sends.length)
+    if(comparison){
+     const {persona,input}=b.packet
+     assert.equal(input.version,'coordinated-v1')
+     assert.doesNotMatch(JSON.stringify(input),/alex@example/)
+     const fixture=await import('../quality/comparison-browser.mjs')
+     return json({id:b.ticket.id,charge:1,spending,value:fixture.respond(persona,input)})
+    }
     if(hybrid){
      assert.equal(b.packet.task,'application')
      assert.match(JSON.stringify(b.packet),/Built Orbit/)
@@ -98,7 +123,7 @@ try{
     }
     if(audit&&b.packet.persona==='revision'){
       assert.equal(b.packet.input.feedback,'Check support. '.repeat(1600))
-      assert.ok(b.ticket.reserve>(32000+1024)*20+4096*100)
+      assert.ok(b.ticket.reserve>(32000+1024)*80+4096*400)
     }
     const draft={resume:'[CONTACT]\n• '+sampleProfile.items[0].text,coverLetter:'Dear team,\nI built internal reports.\n[NAME]',answers:[],
       notes:{letterIds:['report'],answerIds:[],gaps:[]}}
@@ -137,11 +162,36 @@ try{
   await click('Enable hosted drafting')
  }
  await p.waitForSelector('[aria-label="Drafting provider"] button[aria-pressed=true]')
+ if(letters){
+  await p.click('button[aria-label="Career profile"]')
+  await click('Foundational cover letters','dialog')
+  await p.waitForSelector('dialog textarea[maxlength="800"]',{visible:true})
+  await click('Close','dialog')
+ }
+ if(comparison){
+  await click('Review')
+  await click('Compare tailored drafts')
+  await p.type('details[open] textarea',link)
+  await click('Generate paid previews')
+  await p.waitForFunction(()=>document.body.innerText.includes('Preview finished')).catch(async e=>{console.error(errors,sends,await p.evaluate(()=>document.body.innerText.slice(0,1700)));throw e})
+  await click('Copy comparison data')
+  const rows=await p.$eval('details[open] textarea[readonly]',e=>JSON.parse(e.value))
+  assert.equal(rows.length,1)
+  assert.ok(rows[0].draft?.coverLetter.includes('Sample Markets')&&rows[0].draft.resume.includes('ALEX TAYLOR'))
+  assert.deepEqual(sends.map(r=>r[1]),['writer','critic','revision','audit'])
+  assert.equal(quotes.length,4)
+  assert.deepEqual(errors,[])
+  console.log('Comparison preview completed four intercepted stages, local contact assembly and zero application writes.')
+ }else{
  await click('Edit Draft','article')
  await click('Tailor','dialog')
  await p.waitForFunction(()=>document.querySelector('[aria-label="Application tailoring"]')?.innerText.includes('approved examples'))
  assert.doesNotMatch(await p.$eval('[aria-label="Application tailoring"]',e=>e.innerText),/Add career profile/)
- if(hybrid){
+ if(letters){
+  const {checkLetters}=await import('../quality/letter-browser.mjs')
+  await checkLetters(p,click,()=>JSON.parse(savedProfile.payload))
+  assert.equal(sends.length,0)
+ }else if(hybrid){
   await click('Career library','dialog')
   await click('Star this résumé','dialog')
   await p.waitForFunction(()=>document.querySelector('dialog').innerText.includes('1 starred'))
@@ -196,7 +246,7 @@ try{
  await click('Review with automatic')
  if(oversized){
   await p.waitForFunction(()=>document.querySelector('dialog[open]')?.innerText.includes('Nothing was sent for this step.'))
-  assert.match(await p.$eval('dialog[open]',e=>e.innerText),/Revising the package stopped.*allows 56000/)
+  assert.match(await p.$eval('dialog[open]',e=>e.innerText),/Revising the package stopped.*allows 40000/)
   assert.deepEqual(sends.map(x=>x[1]),['writer','critic'])
   assert.equal(quotes.length,2)
   assert.equal(await p.$(modal),null)
@@ -281,6 +331,7 @@ try{
   assert.equal(quotes.length,4)
   assert.equal(seen,3)
   console.log('Other member kept manual review. Expired quote required explicit refresh. Revision cancelled.')
+ }
  }
  }
  assert.deepEqual(errors,[])

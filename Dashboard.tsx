@@ -187,12 +187,12 @@ export default function Home() {
     return renewing.current
   }
 
-  async function readPosting(url:string,signal:AbortSignal){
+  async function readPosting(url:string,signal:AbortSignal,kind?:string,company?:string,area?:string){
     const auth=await activeSession()
     const result=await fetch('/api/posting',{
       method:'POST',credentials:'omit',cache:'no-store',signal,
       headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token},
-      body:JSON.stringify({url})
+      body:JSON.stringify(kind==='employer'?{kind,url,company,area}:kind==='company-page'?{url,kind}:{url})
     })
     if(!result.ok)throw Error('Posting unavailable')
     return result.json()

@@ -58,7 +58,7 @@ test('independent server selection, two minute binding, stale activity, member c
   assert.equal(calls.size,0)
   host.now=()=>600
   const [status,r]=await call(request)
-  assert.equal(status,200);assert.equal(r.charge,11000);assert.deepEqual(r.spending,counted)
+  assert.equal(status,200);assert.equal(r.charge,44000);assert.deepEqual(r.spending,counted)
   assert.equal((await call(request))[0],409)
   assert.deepEqual(sent,[spec.wire])
 })
@@ -117,10 +117,10 @@ test('only fixed provider origins, no storage, no redirect and no raw provider h
     assert.deepEqual(r,{ok:true})
   }
   assert.equal(JSON.parse(spec.wire).store,false)
-  assert.equal(readUsage(spec,{...result,model:result.model+'-2026-12-01'}).charge,11000)
+  assert.equal(readUsage(spec,{...result,model:result.model+'-2026-12-01'}).charge,44000)
 })
 
-test('Sol empty commentary is usable only alongside a valid change',async()=>{
+test('Empty commentary is usable only alongside a valid change',async()=>{
   const editor=async draft=>askReview({create:async()=>({destroy(){},prompt:async()=>JSON.stringify({draft,feedback:''})})},
     input,new AbortController().signal,()=>{},'coverLetter')
   assert.equal((await editor('I prepared reports weekly.')).draft,'I prepared reports weekly.')
@@ -133,7 +133,8 @@ test('package stages keep different reviewers and reject mislabeled audit packet
   for(const [persona,body] of [['writer',request],['critic',reviewerPacket(ctx,first)],['revision',{request,first,feedback:'Review this.',checks:[]}],
     ['correction',{role:request.role,questionLabels:[],passages:[]}]]){
     const packet=project({task:'package',persona},JSON.stringify(body,(k,v)=>k==='url'?undefined:v))
-    assert.equal(prepare(packet).route.model,persona==='critic'?'gpt-6.3-astra':'gpt-6.2-sol')
+    assert.equal(prepare(packet).route.model,'gpt-6.3-astra')
+    assert.equal(prepare(packet).route.effort,persona==='critic'?'medium':'high')
     assert.throws(()=>prepare({...packet,persona:'audit'}))
   }
 })
@@ -385,11 +386,11 @@ test('Astra package drafting and critique get extra output inside the quoted cei
   const questions=Array(2).fill({label:'Describe a project where you used SQL to check sales reports.',limit:250})
   const make=(persona,x)=>project({task:'package',persona},JSON.stringify(x,(k,v)=>k==='url'?undefined:v))
   const complex={...writer,strategy:{...writer.strategy,questions}}
-  for(const packet of [make('critic',critic),make('writer',complex)]){
+  for(const packet of [make('critic',critic),make('writer',complex),make('writer',writer)]){
     const check=p=>{
       const spec=prepare(p),body=JSON.parse(spec.wire)
       assert.equal(spec.route.model,'gpt-6.3-astra')
-      assert.equal(body.reasoning.effort,p.persona==='critic'?'medium':'max')
+      assert.equal(body.reasoning.effort,p.persona==='critic'?'medium':'high')
       assert.equal(body.max_output_tokens,spec.maxTokens)
       assert.ok(spec.maxTokens>4096&&spec.maxTokens<=7680)
       assert.equal(spec.maxInput,Buffer.byteLength(spec.wire)+1024)
@@ -424,7 +425,7 @@ test('Astra package drafting and critique get extra output inside the quoted cei
     assert.equal(calls.size,0)
     assert.equal(sent.length,0)
   }
-  for(const p of [make('writer',writer),make('critic',{...critic,questions}),
+  for(const p of [make('critic',{...critic,questions}),
     make('revision',{request:complex,first:{},feedback:'Review',task:'Revise',checks:[]})]){
     assert.equal(prepare(p).maxTokens,4096)
   }
@@ -568,7 +569,7 @@ test('hosted audit has a separate automatic quote, bounded evidence and no calle
 })
 
 test('full revisions fit the HTTP and reservation limits with exact UTF-8 accounting',async()=>{
-  for(const [count,limit,model] of [[0,56000,'gpt-6.2-sol'],[2,40000,'gpt-6.3-astra']]){
+  for(const [count,limit,model] of [[0,40000,'gpt-6.3-astra'],[2,40000,'gpt-6.3-astra']]){
     const questions=Array(count).fill({label:'Describe a project where you used SQL to check sales reports.',limit:250})
     const request=writerPacket(workshop({profile:sampleProfile,job:sampleJobs[0],questions}))
     const first={resume:'[CONTACT]',coverLetter:'I built internal reports.',answers:questions.map(()=> 'I used SQL to trace discrepancies.')}
@@ -582,7 +583,7 @@ test('full revisions fit the HTTP and reservation limits with exact UTF-8 accoun
     assert.equal(Buffer.byteLength(spec.wire),limit)
     assert.equal(spec.maxInput,limit+1024)
     assert.equal(spec.maxTokens,4096)
-    assert.equal(spec.reserve,count?4920320:1550080)
+    assert.equal(spec.reserve,4920320)
     assert.throws(()=>prepare(build(feedback+'x')),{code:'HOSTED_SIZE',limit,bytes:limit+1})
     const {host,call}=fixture()
     host.automaticAccount=async()=>actor

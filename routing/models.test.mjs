@@ -46,15 +46,15 @@ function run(answer=()=>response,options={}){
 
 test('frozen choices, strict boundary, persona isolation and unknown roles',()=>{
   for(const [task,persona,complex,label] of [
-    ['resume','editor',false,'Sol Medium'],['letter','editor',true,'Sol Medium'],
-    ['application','editor',true,'Astra Max'],['application','reviewer',false,'Astra Max'],
-    ['package','writer',false,'Sol Medium'],['package','critic',false,'Astra Medium'],
-    ['package','writer',true,'Astra Max'],['package','critic',true,'Sol Medium'],
-    ['package','revision',true,'Astra Max'],['package','correction',false,'Sol Medium'],
+    ['resume','editor',false,'Astra High'],['letter','editor',true,'Astra High'],
+    ['application','editor',true,'Astra High'],['application','reviewer',false,'Astra Max'],
+    ['package','writer',false,'Astra High'],['package','critic',false,'Astra Medium'],
+    ['package','writer',true,'Astra High'],['package','critic',true,'Sol Medium'],
+    ['package','revision',true,'Astra High'],['package','correction',false,'Astra High'],
     ['package','audit',true,'Sol Medium'],['package','audit',false,'Astra Medium'],['evidence','selector',false,'On-device AI']
   ])assert.equal(plan({task,persona,complex}).label,label)
-  assert.equal(plan(chatTask('edit','Revise both documents')).label,'Astra Max')
-  assert.equal(plan(chatTask('edit','Revise my résumé')).label,'Sol Medium')
+  assert.equal(plan(chatTask('edit','Revise both documents')).label,'Astra High')
+  assert.equal(plan(chatTask('edit','Revise my résumé')).label,'Astra High')
   assert.throws(()=>plan({task:'__proto__',persona:'writer'}))
   assert.throws(()=>plan({task:'answer',persona:'toString'}))
   assert.throws(()=>plan({task:'answer',persona:'writer',limit:-1}))
@@ -113,13 +113,13 @@ test('package writer, independent critic and revision dispatch separately, then 
   },{maxCalls:8})
   const out=await routedPackage(ctx,models,signal)
   assert.equal(out.draft.answers[0],draft.answers[0])
-  assert.deepEqual(sent.map(s=>[s[1],s[3]]),[['gpt-6.2-sol','writer'],['gpt-6.3-astra','critic'],['gpt-6.2-sol','revision'],['gpt-6.3-astra','audit']])
+  assert.deepEqual(sent.map(s=>[s[1],s[3]]),[['gpt-6.3-astra','writer'],['gpt-6.3-astra','critic'],['gpt-6.3-astra','revision'],['gpt-6.3-astra','audit']])
   positive=false
   assert.equal((await routedPackage(ctx,models,signal)).draft,null)
   await assert.rejects(onDevice(ctx,models,signal),/local factual audit/)
   assert.equal(sent.length,8)
   const partial=createRouter({device:{availability:async()=>'available'},connectors:[
-    {model:'gpt-6.2-sol',effort:'medium',open:()=>assert.fail('no partial spending')}]})
+    {model:'gpt-6.3-astra',effort:'high',open:()=>assert.fail('no partial spending')}]})
   await assert.rejects(routedPackage(ctx,partial,signal),/all selected models/)
 })
 
@@ -165,17 +165,17 @@ test('Astra package critic needs its own effort registration',async()=>{
   const writer={task:'package',persona:'writer',complex:true}
   const sent=[]
   const bind=effort=>({model:'gpt-6.3-astra',effort,open:async route=>{assert.equal(route.effort,effort);sent.push(effort)}})
-  const medium=bind('medium'),max=bind('max')
+  const medium=bind('medium'),high=bind('high')
   assert.equal(plan(critic).effort,'medium')
-  assert.equal(plan(writer).effort,'max')
+  assert.equal(plan(writer).effort,'high')
   assert.throws(()=>createRouter({connectors:[medium,medium]}))
-  for(const [only,other] of [[medium,writer],[max,critic]]){
+  for(const [only,other] of [[medium,writer],[high,critic]]){
     const absent=selectModel(createRouter({connectors:[only]}),other)
     assert.equal(absent.route.provider,'browser')
     assert.equal(absent.client,undefined)
   }
-  const both=createRouter({connectors:[max,medium]})
+  const both=createRouter({connectors:[high,medium]})
   await selectModel(both,critic).client.create({})
   await selectModel(both,writer).client.create({})
-  assert.deepEqual(sent,['medium','max'])
+  assert.deepEqual(sent,['medium','high'])
 })

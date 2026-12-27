@@ -10,7 +10,7 @@ import {sampleJobs,sampleProfile} from './sample-data.mjs'
 test('one member ranks a mixed batch and the other prepares it without submitting',{skip:process.env.ASCEND_REVIEW_TEST!=='1'},async()=>{
   const origin='https://ascend-test.invalid'
   const links=[10101,20202,30303].map(id=>'https://job-boards.greenhouse.io/example/jobs/'+id)
-  const errors=[],reads=[],writes=[]
+  const errors=[],reads=[],writes=[],research=[]
   const profiles=new Map()
   let snapshot={data:workspace({jobs:[],automatedSubmissionsPaused:true}),revision:9}
   const browser=await launchBrowser()
@@ -62,6 +62,11 @@ test('one member ranks a mixed batch and the other prepares it without submittin
       }
       if(path==='/api/posting'){
         const body=JSON.parse(req.postData()),index=links.indexOf(body.url)
+        if(body.kind==='employer'){
+          research.push(body)
+          return json(body.company==='Sample Markets'?[{url:'https://samplemarkets.invalid/',checkedOn:new Date().toISOString().slice(0,10),
+            blocks:['Our merchandising committee compares weekly sales and returns before changing the product mix.']}]:[])
+        }
         reads.push({auth,method:req.method(),body})
         if(!sampleJobs[index])return json({},422)
         const role=sampleJobs[index]
@@ -176,9 +181,17 @@ test('one member ranks a mixed batch and the other prepares it without submittin
     assert.equal(snapshot.data.automatedSubmissionsPaused,true)
     assert.equal(snapshot.data.dailyBatch.created,2)
     assert.doesNotMatch(JSON.stringify(snapshot.data),/private-note-marker|local-profile-only|secret-marker/)
-    assert(snapshot.data.jobs.every(j=>j.status==='Preparing'&&j.resume&&j.coverLetter&&
+    assert(snapshot.data.jobs.every(j=>j.status==='Preparing'&&j.resume&&!j.coverLetter&&
       j.versions.length===1&&!j.versions[0].approvedBy&&!j.dispatch&&!j.appliedOn))
-    assert.equal(reads.length,3)
+    assert.equal(reads.length,5)
+    assert.deepEqual(reads.slice(3).map(r=>r.body.url).sort(),links.slice(0,2))
+    assert.deepEqual(research.sort((a,b)=>a.company.localeCompare(b.company)),sampleJobs.map(j=>({kind:'employer',url:'',company:j.company})))
+    const market=snapshot.data.jobs.find(j=>j.company==='Sample Markets')
+    assert.deepEqual(market.tailoring.sections,['Résumé'])
+    assert.match(market.tailoring.checks.join(' '),/samplemarkets.invalid/)
+    assert.match(snapshot.data.jobs.find(j=>j.company==='Sample Transit').tailoring.checks.join(' '),/Posting only/)
+    assert.equal(market.coverLetter,'')
+    assert.doesNotMatch(JSON.stringify(snapshot.data),/merchandising committee|compares weekly sales and returns/i)
 
     // A page we cannot fetch can still join the pool without replacing the
     // candidate's existing work. Manual input never triggers a form check.
@@ -198,7 +211,7 @@ test('one member ranks a mixed batch and the other prepares it without submittin
     await p.waitForFunction(()=>document.querySelector('dialog[open]')?.innerText.includes('1 added to the queue'))
     assert.equal(snapshot.data.jobs[0].postingInfo.kind,'pasted')
     assert.equal(snapshot.data.jobs[0].status,'Saved')
-    assert.equal(reads.length,3)
+    assert.equal(reads.length,5)
     assert.deepEqual(snapshot.data.dailyBatch,before)
     await click('Done')
 

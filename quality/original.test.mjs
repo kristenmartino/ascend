@@ -1,0 +1,210 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {originalDraft,sourceBrief,browserGenerator,availableWriter,prospective} from './original.mjs'
+import {sampleProfile,sampleJobs} from '../sample-data.mjs'
+import {previewPlan} from './selection.mjs'
+import {prepareDay} from '../daily.mjs'
+import {fictional} from '../history/fictional.mjs'
+import {workspace} from '../workflow.mjs'
+const job={...sampleJobs[0],descriptionKind:'full',id:'test',status:'Saved',notes:'privateNote',answers:'oldAnswers'}
+const profile={...sampleProfile,items:sampleProfile.items.map(i=>({...i,contribution:'personal'}))}
+const plan=previewPlan(profile,job)
+const source={message:'Posting only.'}
+const choice={key:'report',duty:'0'}
+const wording={first:'Could a return processed in the following week change which stores appear to miss their targets at Sample Markets?',
+ next:'I built sales reports for managers at Example Retail. Reporting by week made me think about the time between a purchase and a return.',
+ last:'I would compare both dates on a recent example and ask the manager which period should reflect the change.'}
+const line={summary:'Built reports that helped store managers compare sales against their weekly targets.'}
+const history={personal:wording.next},future={first:wording.first,last:wording.last}
+const ok={reason:'The report and target are documented. The comparison is proposed.',supported:true,relevant:true}
+test('free wording uses separate browser sessions and independent sources without private history',async()=>{
+ const replies=[choice,line,ok,history,future,ok],inputs=[]
+ let closed=0
+ const model={availability:async()=>'available',create:async()=>({prompt:async(text,{responseConstraint})=>{
+    assert.ok(responseConstraint)
+    assert.doesNotMatch(text,/privateNote|oldAnswers|ALEX TAYLOR|example\.org|@/)
+    inputs.push(JSON.parse(text))
+    return JSON.stringify(replies.shift())
+  },destroy(){closed++}})}
+ const result=await originalDraft(profile,job,plan,source,{generate:await availableWriter(model)})
+ assert.equal(closed,6)
+ assert.deepEqual(Object.keys(inputs[1]),['record'])
+ assert.doesNotMatch(JSON.stringify(inputs.slice(1,3)),/Sample Markets/)
+ assert.ok(!inputs[3].assignment&&!inputs[5].correction&&!inputs[3].context)
+ assert.equal(inputs[2].verifiedHistory.key,choice.key)
+ assert.ok(inputs[4].role===job.title&&!inputs[4].personal&&!inputs[4].skills)
+ assert.doesNotMatch(JSON.stringify(inputs[4]),/Example Retail/)
+ assert.ok(!inputs[2].preferences&&!inputs[2].correction)
+ assert.ok(result.resume.includes(line.summary))
+ assert.ok(result.coverLetter.includes(wording.next))
+ assert.equal(result.trace.letter.length,3)
+ assert.ok(plan.selected.every(x=>result.resume.includes('• '+x.text)))
+})
+test('missing, copied, unsupported, private and rejected writing never supply a letter or summary',async()=>{
+ for(const values of [[],[{key:'removed',duty:'0'}],[choice,null,{personal:profile.items[0].text}],
+   [choice,null,history,{...future,first:'I saved $200 for Sample Markets.'}],[choice,null,{personal:'Contact me at name@example.org'}],
+   [choice,null,history,future,{...ok,supported:false},null,future,{...ok,relevant:false}]]){
+   const draft=await originalDraft(profile,job,plan,source,{generate:async()=>values.shift()})
+   assert.equal(draft.coverLetter,'')
+   assert.ok(draft.notice&&!draft.resume.includes(line.summary))
+   assert.deepEqual(draft.trace.letter,[])
+ }
+ assert.equal(await availableWriter({availability:async()=>'downloadable'}),undefined)
+ assert.ok(!sourceBrief(profile,job,{...plan,selected:plan.selected.filter(i=>i.id!=='report')},source,{preferredId:'report'}).examples.length)
+})
+test('a stopped writer closes its session without showing or saving a fallback',async()=>{
+ const controller=new AbortController()
+ let closed=false
+ const generate=browserGenerator({create:async()=>({prompt:async()=>{controller.abort();throw Error()},destroy(){closed=true}})})
+ await assert.rejects(originalDraft(profile,job,plan,source,{generate,signal:controller.signal}),{name:'AbortError'})
+ assert.ok(closed)
+})
+test('batch and quick drafts share the writer, guard history and keep a failed letter separate',async()=>{
+ const existing={...job,id:'existing',company:'Other',coverLetter:'Hand-edited letter',answers:''}
+ const input=fictional(workspace({jobs:[{...job,answers:''},existing]}))
+ for(const values of [[choice,line,ok,history,future,ok],[]]){
+   const success=values.length>0
+   const next=await prepareDay(input,[job.id,existing.id],profile,'actor',{generate:async()=>values.shift()})
+   assert.equal(next.jobs[0].coverLetter.includes(wording.first),success)
+   assert.equal(next.jobs[1].coverLetter,existing.coverLetter)
+   assert.equal(next.jobs[0].versions[0].approvedAt,undefined)
+   assert.equal(next.jobs[0].tailoring.sections.includes('Cover letter'),success)
+ }
+})
+
+test('a bad résumé line cannot contaminate or block the letter',async()=>{
+ const replies=[choice,{summary:'Owned the launch at Sample Markets.'},history,future,ok]
+ const draft=await originalDraft(profile,job,plan,source,{generate:async()=>replies.shift()})
+ assert.ok(draft.coverLetter.includes(wording.first))
+ assert.ok(!draft.resume.includes('Owned the launch'))
+ assert.deepEqual(draft.trace.letter[0],[choice.key])
+})
+test('a disputed sentence is bound to the actual draft and stays out of saved history',async()=>{
+ const flag={disputed:'2',gap:'No evidence of a complete product launch.'}
+ const refusal={supported:false,relevant:true,reason:'The record omits responsibility for the entire launch.'}
+ const replies=[choice,line,ok,history,future,refusal,flag,history,future,refusal,flag],packets=[]
+ const draft=await originalDraft(profile,job,plan,source,{generate:async args=>{
+  packets.push(JSON.parse(args.data))
+  return replies.shift()
+ }})
+ assert.equal(packets[8].correction.sentence,'I built sales reports for managers at Example Retail.')
+ assert.equal(draft.coverLetter,'')
+ assert.match(draft.notice,/sentence 2/)
+ assert.ok(draft.resume.includes(line.summary))
+ assert.ok(!JSON.stringify(draft.trace).includes(refusal.reason))
+})
+test('missing and contradictory verdicts cannot clear a letter',async()=>{
+ for(const disputed of ['1','900','',undefined,'__proto__']){
+  const reply={...ok,disputed}
+  const values=[choice,line,ok,history,future,reply,future,reply]
+  const result=await originalDraft(profile,job,plan,source,{generate:async()=>values.shift()})
+  assert.equal(result.coverLetter,'')
+  assert.ok(result.resume.includes(line.summary))
+ }
+})
+
+test('duty language cannot leak into personal writing and an unsupported action blocks even a positive reviewer',async()=>{
+ const invented={personal:'I implemented the store platform at Example Retail.'}
+ const proposals=[choice,line,ok,invented,invented,ok]
+ const seen=[]
+ const result=await originalDraft(profile,job,plan,source,{generate:async args=>{
+  seen.push(JSON.parse(args.data))
+  return proposals.shift()
+ }})
+ assert.ok(seen.filter(p=>p.record).every(p=>!JSON.stringify(p).includes('Sample Markets')))
+ assert.equal(result.coverLetter,'')
+ assert.ok(!result.resume.includes('implemented the store platform'))
+ assert.equal(proposals.length,1)
+})
+test('a past assertion after a proposal cannot be smuggled into the note',async()=>{
+ const bad={...future,last:'I would check both dates. I wrote the entire system.'}
+ const values=[choice,line,ok,history,bad,bad,ok]
+ const result=await originalDraft(profile,job,plan,source,{generate:async()=>values.shift()})
+ assert.equal(result.coverLetter,'')
+ assert.ok(result.resume.includes(line.summary))
+ assert.equal(values.length,1)
+})
+test('reviewer objections stay in the preview and a fabricated amount never enters the correction',async()=>{
+ const refusal={supported:false,relevant:true,reason:'The amount is unverified.'}
+ const flag={disputed:'2',gap:'The candidate claims to have saved $900 without proof.'}
+ const replies=[choice,line,ok,history,future,refusal,flag,future,refusal,flag],packets=[]
+ const draft=await originalDraft(profile,job,plan,source,{generate:async args=>{
+  packets.push(JSON.parse(args.data))
+  return replies.shift()
+ }})
+ assert.equal(draft.coverLetter,'')
+ assert.equal(draft.letterIssue,undefined)
+ assert.doesNotMatch(JSON.stringify([packets,draft]),/900/)
+})
+test('the separate writer can use a source participle without claiming a planned outcome',async()=>{
+ const updated={...plan,selected:plan.selected.map(x=>x.id==='report'?{...x,text:'Supported store managers by coordinating reporting to resolve delays.'}:x)}
+ for(const [verb,allowed] of [['coordinated',true],['resolved',false]]){
+  const v={personal:'At Example Retail, I '+verb+' reporting for store managers.'}
+  const replies=[choice,null,v,...(allowed?[future,ok]:[v])]
+  const result=await originalDraft(profile,job,updated,source,{generate:async()=>replies.shift()})
+  assert.equal(!!result.coverLetter,allowed)
+ }
+})
+test('a conditional may describe a future check but cannot hide past claims or invented colleagues',()=>{
+ assert.ok(prospective('If I were testing a change at Sample Markets, I would check the cutoff.','Sample Markets'))
+ assert.ok(!prospective('If I were asked, I would describe how I led the launch.',''))
+ assert.ok(!prospective('I would ask Taylor Morgan to review it.',''))
+})
+test('an invented title never passes and a starred opening keeps the actual experience together',async()=>{
+ const wrong={personal:'As a software tester at Example Retail, I built reports.'}
+ const replies=[choice,line,ok,wrong,history,future,ok]
+ const result=await originalDraft(profile,job,plan,source,{style:['Open with one supported moment from my work.'],generate:async()=>replies.shift()})
+ assert.ok(result.coverLetter.split('\n\n')[1]===history.personal)
+ assert.ok(!result.coverLetter.includes('software tester'))
+})
+
+test('the full constrained response reaches independent review with only publishable paragraphs',async()=>{
+ for(const supported of [true,false]){
+  const full={subject:'private planning object',reader:'private planning audience',...future}
+  const replies=[choice,line,ok,history,full,{...ok,supported}]
+  const inputs=[]
+  const draft=await originalDraft(profile,job,plan,source,{generate:async ({data,format})=>{
+    if(inputs.length===4)assert.deepEqual(format.required,Object.keys(full))
+    inputs.push(JSON.parse(data))
+    return replies.shift()
+  }})
+  assert.ok(inputs[5].sentences)
+  assert.ok(Object.values(inputs[5].sentences).includes(wording.first))
+  assert.doesNotMatch(JSON.stringify([inputs[5],draft]),/private planning/)
+  assert.equal(!!draft.coverLetter,supported)
+ }
+})
+
+test('a paragraph repeated in the close is withheld before factual review',async()=>{
+ const duplicate='At Sample Markets I would check which week the return should affect for the manager.'
+ const repeat={...future,first:duplicate,last:duplicate+' I would check the dates.'}
+ const replies=[choice,line,ok,history,repeat,repeat,ok]
+ const draft=await originalDraft(profile,job,plan,source,{generate:async()=>replies.shift()})
+ assert.equal(draft.coverLetter,'')
+ assert.deepEqual(replies,[ok])
+})
+
+test('a copied opening allows one fresh paraphrase with only the same record and full review',async()=>{
+ const reference={company:job.company,checkedOn:'2026-01-01',note:'Store managers compare weekly sales against targets.'}
+ const copy={summary:profile.items.find(i=>i.id==='report').text}
+ for(const retry of [line,copy]){
+  const inputs=[],replies=[choice,copy,retry,...(retry===line?[ok]:[]),history,future,ok]
+  const draft=await originalDraft(profile,job,plan,{reference},{preferredId:'report',generate:async args=>{
+   inputs.push(args)
+   return replies.shift()
+  }})
+  assert.equal(inputs[1].data,inputs[2].data)
+  assert.deepEqual(Object.keys(JSON.parse(inputs[2].data)),['record'])
+  assert.equal(inputs.filter(r=>r.format.properties.summary).length,2)
+  assert.equal(draft.resume.includes(line.summary),retry===line)
+  if(retry===line)assert.equal(JSON.parse(inputs[3].data).sentences['1'],line.summary)
+ }
+})
+
+import {supportedCollaborations} from './original.mjs'
+test('a second action can involve a different collaborator, without transferring shared credit',()=>{
+ const record={text:'Designed test cases; worked with the vendor to resolve data issues.'}
+ assert.ok(supportedCollaborations('I designed tests. Before launch, I worked with the vendor on mapping.',record))
+ assert.ok(!supportedCollaborations('I worked on mapping. I designed tests with the vendor.',record))
+ assert.ok(!supportedCollaborations('I worked with the vendor. I worked with Finance.',record))
+})

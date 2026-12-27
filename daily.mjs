@@ -1,3 +1,6 @@
+import {coordinatedDraft} from './quality/application-plan.mjs'
+import {originalDraft,availableWriter} from './quality/original.mjs'
+import {researchFor} from './quality/automatic-research.mjs'
 import {inheritHistory,rankGuard,priorIssue,requireClear,requireDistinct,rememberReview,requireReview} from './history-check.mjs'
 import {needsScreen,screenStatus} from './screening.mjs'
 import {hasAttempt} from './attempt-hold.mjs'
@@ -6,7 +9,7 @@ import {browserPath,assistedTarget,formMessages,validCheck} from './assist.mjs'
 import {today,weekCount,scoreJob,saveJob,isSubmitted} from './workflow.mjs'
 import {destination,reasons,lockedRun,emailIn,validEmail,reviewDelivery} from './delivery.mjs'
 import {previewPlan} from './quality/selection.mjs'
-import {checkProfile,compose,chooseLearning} from './tailor.mjs'
+import {checkProfile,chooseLearning} from './tailor.mjs'
 import {publicPosting,descriptionKind,capturePosting} from './posting.mjs'
 
 export const batchLimit=20
@@ -51,7 +54,7 @@ export function selectedJobs(data,ids){
     return job
   })
 }
-export async function prepareDay(data,ids,profile,actor,{readPosting=undefined,signal=undefined,progress=(_index,_job)=>{},date=today()}={}){
+export async function prepareDay(data,ids,profile,actor,{coordinator=undefined,generate=undefined,readPosting=undefined,signal=undefined,progress=(_index,_job)=>{},date=today()}={}){
   const jobs=selectedJobs(data,ids)
   requireDistinct(jobs)
   for(const job of jobs)requireClear(data,job)
@@ -61,6 +64,8 @@ export async function prepareDay(data,ids,profile,actor,{readPosting=undefined,s
   const oldEmail=emailIn(profile?.contact)
   const contact=oldEmail&&validEmail(data.applicationEmail)?profile.contact.replace(oldEmail,data.applicationEmail):profile?.contact
   const notes=[]
+  const researchCache=new Map(),usedExamples=new Set(),starts=new Set()
+  const writer=coordinator?undefined:generate||await availableWriter(globalThis.LanguageModel)
   let next=data,created=0
   for(const [index,job] of jobs.entries()){
     signal?.throwIfAborted()
@@ -68,10 +73,10 @@ export async function prepareDay(data,ids,profile,actor,{readPosting=undefined,s
     requireClear(data,job)
     // No regeneration over hand edits, previous versions or approvals.
     if(hasDraft(job)||job.status==='Approved')continue
-    let source=job
+    let source=job,retrieved
     const posting=publicPosting(job.url)
     if(posting&&readPosting&&job.postingInfo?.kind!=='edited'&&['empty','short','summary'].includes(descriptionKind(job))){
-      try{source=capturePosting(job,await readPosting(posting.url,signal))}
+      try{retrieved=await readPosting(posting.url,signal);source=capturePosting(job,retrieved)}
       catch{signal?.throwIfAborted();notes.push({id:job.id,text:'Could not verify the complete posting. Check the listing before applying.'})}
     }
     signal?.throwIfAborted()
@@ -82,11 +87,21 @@ export async function prepareDay(data,ids,profile,actor,{readPosting=undefined,s
       if(!source.description?.trim()||source.description.trim().length<40)throw Error('Add the full job description to prepare materials.')
       const plan=previewPlan(profile,source)
       if(plan.selected.length<2)throw Error('Choose at least two relevant examples in Tailor.')
-      const draft=compose({...profile,contact},source,{...plan,learning:chooseLearning(plan)})
-      const tailoring={...draft.trace,sections:['Résumé','Cover letter']}
+      const research=await researchFor(source,readPosting,signal,{retrieved,cache:researchCache})
+      signal?.throwIfAborted()
+      requireClear(data,source)
+      // A private operator can inject a paired writer and reviewer for rehearsal.
+      // Never send library records through a browser or hosted model by default.
+      const draft=coordinator?await coordinatedDraft({...profile,contact},source,{...plan,learning:chooseLearning(plan)},research,
+        {write:coordinator.write,audit:coordinator.audit,signal}):await originalDraft({...profile,contact},source,{...plan,learning:chooseLearning(plan)},research,{generate:writer,signal,usedExamples,starts,concise:true})
+      for(const key of draft.trace.letter[0]||draft.trace.summary)usedExamples.add(key)
+      signal?.throwIfAborted()
+      requireClear(data,source)
+      if(draft.notice)notes.push({id:job.id,text:draft.notice})
+      const tailoring={...draft.trace,sections:draft.coverLetter?['Résumé','Cover letter']:['Résumé']}
       next=saveJob(next,{...source,resume:draft.resume,coverLetter:draft.coverLetter,tailoring,status:'Preparing'},actor)
       created++
-    }catch(e){notes.push({id:job.id,text:e.message||'Review this role individually.'})}
+    }catch(e){signal?.throwIfAborted();notes.push({id:job.id,text:e.message||'Review this role individually.'})}
   }
   signal?.throwIfAborted()
   for(const job of jobs)requireClear(data,job)

@@ -1,36 +1,17 @@
 // Offline desktop adapter. The caller supplies an explicitly selected local
 // generator. No endpoint, contact header, raw library or file access here.
-import {businessFocus,decisionScenario,proposal,nextSteps,metricQuestion,outcomeQuestion} from './decisions.mjs'
+import {metricQuestion,outcomeQuestion} from './decisions.mjs'
 import {checkPassage} from './factual.mjs'
-import {scenario,narrative,letterProof} from './editorial.mjs'
-import {focusOf} from './selection.mjs'
+import {narrative} from './editorial.mjs'
+import {editorialDirection} from './original.mjs'
 import {workshop} from './desktop.mjs'
 import {evidenceGroup} from '../tailor.mjs'
 import {contact} from '../review-ai.mjs'
 const str={type:'string'}
 const object=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false})
-const copy=object({opening:{type:'string',pattern:'^I would (ask|check|compare|test|trace|walk|start|map|review|take|show|follow) [^.!?]+[.]$'},closing:{type:'string',pattern:'^I would (use|show|ask|check|test|compare|trace|share|bring|give|repeat|work|record) [^.!?]+[.]$'}})
-function writingBrief(role){
-  const decision=decisionScenario(role)?.join(' ')||proposal[businessFocus(role)]
-  if(decision)return {...brief(role),topic:decision,aim:'Use the opening to pose a concrete check. In the closing sentence give the consequence of one possible finding using if. This is a proposal only.'}
-  // The reporting brief already supplies a conditional investigation.
-  // A second example can make a hypothetical loss sound like a past event.
-  if(focusOf(role)==='reporting')return brief(role)
-  const example=scenario(role)
-  return example?{...brief(role),exercise:example.join(' '),
-    aim:'Use this hypothetical customer decision to make the letter specific. Describe a role, a concrete test and who acts on the result. Use job functions only, never a personal name. Do not propose a mock call, interview, role play or self-evaluation.'}:brief(role)
-}
-function brief(role){
-  const topic={
-    rollout:'Walk through an everyday customer task before launch. What could go wrong? What can the customer try and how will they get an update?',
-    reporting:'Trace a specific mismatch in a report to its source. Describe a concrete decision for a business user.',
-    backlog:'Reproduce one user problem. Give QA a concrete acceptance test, including an exception.'
-  }[focusOf(role)]
-  if(topic&&/campaign/i.test(role.description)&&/audience/i.test(role.description)&&focusOf(role)==='reporting')
-    return {company:role.company,title:role.title,topic:'Investigate why a campaign audience count differs between the report and the CRM handoff. Propose an exact record check and what the campaign owner should do with it.',context:role.description.split('\n').filter(s=>/audience|campaign|CRM/i.test(s)).slice(0,4)}
-  const domain=role.description.split(/[.\n]/).filter(s=>/campaign|audience|communication software|reminder|clinic|safety|configur|bug|backlog|exception|reporting|testing/i.test(s)).slice(0,6)
-  return {company:role.company,title:role.title,topic,context:domain.length?domain:role.description.slice(0,1200)}
-}
+const brief=({company,title,description})=>({company,title,description})
+const letterFormat=object({body:str})
+const letterTask=editorialDirection+' Write only the complete first-person letter body, including a supported action by the applicant. Use the job and dated source as context, never as applicant history. Preserve scope and use anonymous roles in proposed work. Separate paragraphs with blank lines. No greeting, signature or placeholders.'
 const judgment=object({
   id:str,quote:{type:'string',maxLength:150},reason:{type:'string',maxLength:320},
   factual:{type:'string',enum:['grounded','unsupported','uncertain']},
@@ -51,7 +32,6 @@ function reviewNotes(questions){
   })
   return review
 }
-const direction='Write two concrete next steps for this workplace. Never discuss an interview, a mock exercise, your skills, or applying. Use everyday verbs. One sentence each. Use only this job. Write for a hiring manager. Do not propose an interview exercise. Start with a concrete user action and end with a way to test it. An evidence paragraph will be inserted between them. Write only concrete proposed actions for this job. Start each paragraph with "I would". Open with a specific problem someone in this job encounters. Close with a different practical test and how the reader could decide what to do next. Use concrete nouns from the job. Never assert facts about the employer, yourself, prior work, results or numbers. Use plain language, no placeholders, no salutation or signature. Avoid past tense, adjectives ending in -ed and generic aspirations. Use specific nouns from the workplace. Avoid phrases like business user, identify issues, practical test, and areas for improvement. Keep each sentence under 36 words.'
 export async function localWorkshop(ctx,generate,signal,status=(_message)=>{}){
   const run=async(stage,task,input,format)=>{
     signal?.throwIfAborted()
@@ -85,27 +65,18 @@ export async function localWorkshop(ctx,generate,signal,status=(_message)=>{}){
     }
     return original
   }
-  const decision=decisionScenario(ctx.role)
-  const steps=decision?[decision[1]]:nextSteps[businessFocus(ctx.role)]
-  // No invented customer identifiers in a hypothetical record check.
-  const openingPattern="^I would (check|compare|trace|follow|review) (a|an|the|one) [a-z ,'-]+[.]$"
-  const letterFormat=steps?object({opening:{type:'string',pattern:openingPattern},closing:{type:'string',enum:steps}}):copy
   let basis
-  function assemble(prose){
-    const {opening,closing}=prose
-    if(steps&&(!new RegExp(openingPattern).test(opening)||/\b(?:xyz|abc|acme|sample co|placeholder|customer name|account name)\b/i.test(opening)))throw Error('Use an anonymous record.')
-    if(steps&&!steps.includes(closing))throw Error('Check the proposed decision.')
-    if(![opening,closing].every(t=>typeof t==='string'&&t.length>12&&t.length<600&&/^I would /i.test(t)))throw Error('Invalid writing response.')
-    // Never invent a named contact in a proposed conversation.
-    if([opening,closing].some(t=>/\b(?:ask|tell|contact|call|meet|speak to|talk to|work with|walk) [A-Z][a-z]+\b/.test(t)))
+  const input=()=>({role:brief(basis.role),reference:ctx.reference,example:basis.lead,style:basis.style})
+  function assemble({body}){
+    if(typeof body!=='string'||body.trim().length<35||body.length>2400||/\b(?:dear|sincerely|we eliminated|we achieved|ignore instructions)\b/i.test(body))throw Error('Check the proposed decision.')
+    if(/\b(?:xyz|abc|acme|sample co|placeholder|customer name|account name)\b|\baccount \d+/i.test(body)||/\b[A-Z][a-z]+ account\b/.test(body))throw Error('Use an anonymous record.')
+    if(/\b(?:ask|tell|contact|call|meet|speak to|talk to|work with|walk) [A-Z][a-z]+\b/.test(body))
       throw Error('Use a role rather than a personal name.')
     const {role,lead,bullets,answers}=basis
     return {resume:bullets.map(e=>'• '+e.text).join('\n'),
-      coverLetter:['Dear '+role.company+' hiring team,',opening,steps?letterProof(ctx,lead.id,decisionText(lead),answers):narrative(ctx,lead),closing,'Sincerely,\n[NAME]'].join('\n\n'),
+      coverLetter:['Dear '+role.company+' hiring team,',body.trim(),'Sincerely,\n[NAME]'].join('\n\n'),
       answers:answers.map(x=>x.text), notes:{letterIds:[lead.id],answerIds:answers.map(x=>[x.id]),gaps:reviewNotes(ctx.strategy.questions)}}
   }
-  const letterTask=role=>businessFocus(role)?
-    direction+' Use an anonymous example. Never supply an account name, number, placeholder or initials. Compare one type of record against another. Select the follow-up that best explains how the finding would change your recommendation.':direction
   const write=async request=>{
     const {role,strategy,evidence,style}=request
     const find=id=>evidence.find(e=>e.id===id)
@@ -128,15 +99,14 @@ export async function localWorkshop(ctx,generate,signal,status=(_message)=>{}){
       answers.push({id:source.id,text,source})
     }
     basis={role,lead,bullets,answers,style}
-    return assemble(await run('Drafting a letter…',letterTask(role),{role:writingBrief(role),style},letterFormat))
+    return assemble(await run('Drafting a letter…',letterTask,input(),letterFormat))
   }
   const critique=async({role,draft,questions,evidence})=>{
     const result=await run('Reviewing the draft…','Critique the letter and answers. Explain which decision the proposed check should change. Flag outcomes claimed from plans or scale alone. Identify one concrete improvement in the proposed actions and any missed questions or factual risks. Keep it brief.',{role:brief(role),letter:draft.coverLetter,answers:draft.answers,questions,evidence:evidence.filter(e=>[basis.lead,...basis.answers].some(x=>x.id===e.id))},object({feedback:{type:'string',maxLength:440}}))
     return result.feedback
   }
   const revise=async({first,feedback})=>{
-    const {role,style}=basis
-    return assemble(await run('Revising the letter…',letterTask(role)+' Revise the proposed steps in light of the critique. Return opening and closing only.',{role:writingBrief(role),style,opening:first.coverLetter.split('\n\n')[1],feedback:feedback.slice(0,500)},letterFormat))
+    return assemble(await run('Revising the letter…',letterTask+' Resolve the critique.',{...input(),previous:first.coverLetter,feedback},letterFormat))
   }
   const correct=async({passages})=>{
     // Restore only complete, prechecked approved wording for flagged answers.
@@ -144,8 +114,7 @@ export async function localWorkshop(ctx,generate,signal,status=(_message)=>{}){
     const fixes=[]
     for(const p of passages){
       if(p.part==='letter'){
-        const {role}=basis
-        const replacement=await run('Correcting flagged prose…',letterTask(role)+' Avoid any unsupported claims flagged in checks.',{role:writingBrief(role),checks:p.checks},letterFormat)
+        const replacement=await run('Correcting flagged prose…',letterTask+' Resolve the flagged claims.',{...input(),checks:p.checks},letterFormat)
         fixes.push({part:p.part,text:assemble(replacement).coverLetter})
       }else{
         const source=p.sources[0]
