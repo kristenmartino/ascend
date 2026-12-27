@@ -102,7 +102,15 @@ export function supportedCollaborations(text,example){
 // Require a description of actual use, not a skill or a future assignment.
 function assumedDashboard(proposal,description){
   const tool=/\b(?:the|their|your|our|its|[\w-]+(?:['’]s|s['’]))\s+((?:[\w-]+\s+){0,5}dashboards?)\b/gi
-  for(const [,name] of proposal.matchAll(tool)){
+  for(const match of proposal.matchAll(tool)){
+    const [phrase,name]=match
+    // Exempt only the direct object of an explicit creation proposal.
+    // Keep checking every other tool reference and the full letter.
+    const before=proposal.slice(0,match.index)
+    const after=proposal.slice(match.index+phrase.length)
+    if(/^the\s/i.test(phrase)&&/\bI(?: (?:would|could)|['’]d) (?:build|design|create)\s+$/i.test(before)&&
+      !/\b(?:existing|current|old|previous|present|your|their|our|its|the|same|original|from|using|on|with|and|or)\b/i.test(name)&&
+      /^(?:\s+(?:to|for)\b|\s*[.?!]|$)/i.test(after))continue
     if(/\b(?:a|an|create|build|design|propose) (?:new |proposed )?dashboard/i.test(name))continue
     const label=name.toLowerCase().replace(/^(?:existing|current) /,'').replace(/s$/,'')
     const supported=description.toLowerCase().split(/[.!?\n]/).some(line=>{
