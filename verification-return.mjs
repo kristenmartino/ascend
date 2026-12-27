@@ -1,20 +1,23 @@
+import {focusAction,validWindow} from './attended-state.mjs'
 import {browserAction,browserResult} from './browser-state.mjs'
 // Observe the original Ascend record. A tab change can request a read, never
 // assert that an employer prompt was seen, answered or cleared.
 export function watchAttempt({read,show,view=document,clock=globalThis}){
   const controller=new AbortController()
   let started=false,pending=false,away=view.hidden,returned=false,timer
-  let tracking='',polls=5,returnAvailable=true
+  let tracking='',polls=5,returnAvailable=true,promptId,attended=false,remaining=180
   function schedule(){
     if(away||pending||controller.signal.aborted||tracking!=='waiting')return
-    if(returned&&returnAvailable){
+    if(returned&&(returnAvailable||attended&&remaining>0)){
       returned=false
+      if(attended)remaining--
       returnAvailable=false
       void refresh()
-    }else if(polls>0){
+    }else if(attended?remaining>0:polls>0){
       timer=clock.setTimeout(()=>{
         if(view.hidden||controller.signal.aborted||pending)return
-        polls--
+        if(attended)remaining--
+        else polls--
         void refresh()
       },5000)
     }
@@ -22,12 +25,15 @@ export function watchAttempt({read,show,view=document,clock=globalThis}){
   /** @param {boolean|string} [action] */
   async function refresh(action=false){
     const browser=browserAction(action),inspect=action===true
-    if(!browser&&typeof action!=='boolean')return
+    const focus=focusAction(action)
+    if(focus&&(tracking!=='waiting'||action!=='focus:'+promptId))return
+    if(!browser&&!focus&&typeof action!=='boolean')return
     if(controller.signal.aborted||pending||view.hidden||(inspect||browser)&&tracking!=='unverified')return
     clock.clearTimeout(timer)
     pending=true
+    if(focus)promptId=undefined
     started=true
-    show({loading:browser?'browser':inspect?'form':'journal'})
+    show({loading:focus?'focus':browser?'browser':inspect?'form':'journal'})
     try{
       const state=await read(action,controller.signal)
       if(controller.signal.aborted)return
@@ -36,13 +42,18 @@ export function watchAttempt({read,show,view=document,clock=globalThis}){
         inspect&&(state.tracking!=='unverified'||!['matched','changed','verification','login','human','email','unavailable'].includes(state.inspection))||
         !inspect&&Object.hasOwn(state,'inspection')||
         browser&&(state.tracking!=='unverified'||!browserResult(action,state.browser))||
-        !browser&&Object.hasOwn(state,'browser'))throw Error()
+        !browser&&Object.hasOwn(state,'browser')||
+        Object.hasOwn(state,'attended')&&(state.tracking!=='waiting'||!validWindow(state.attended)))throw Error()
+      attended=!!state.attended
+      promptId=state.attended?.promptId
       tracking=state.tracking
-      show({tracking,inspection:inspect?state.inspection:'',...(browser?{browser:state.browser}:{})})
+      show({tracking,inspection:inspect?state.inspection:'',...(browser?{browser:state.browser}:{}),...(attended?{attended:state.attended}:{})})
       return tracking
     }catch{
       if(controller.signal.aborted)return
       tracking=''
+      attended=false
+      promptId=undefined
       show({error:true})
     }finally{
       pending=false

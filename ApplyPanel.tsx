@@ -22,7 +22,7 @@ import {useEffect,useMemo,useRef,useState} from 'react'
 import {destination,packet,emailIn,validEmail,lockedRun,reasons} from './delivery.mjs'
 import s from './Workspace.module.css'
 
-export default function ApplyPanel({supervisedStatus,oneReview,reviewRole,beginReview,recoverAttempt,readPosting,job,profile,data,busy,dirty,applyNow,checkForm,move,done,save,actor}:any){
+export default function ApplyPanel({practice,supervisedStatus,oneReview,reviewRole,beginReview,recoverAttempt,readPosting,job,profile,data,busy,dirty,applyNow,checkForm,move,done,save,actor}:any){
   const run=job.dispatch
   const paused=submissionsPaused(data)
   const locked=lockedRun(job)
@@ -101,7 +101,7 @@ export default function ApplyPanel({supervisedStatus,oneReview,reviewRole,beginR
       direct?.provider==='greenhouse'&&job.versions.at(-1)?.approvedBy===actor&&job.status==='Approved'&&
       run?.id&&run.by===actor&&!run.initiatedBy&&run.version===2&&run.screenDigest===formKey&&
       job.versions.at(-1)?.reviewedForm?.digest===formKey&&job.versions.at(-1)?.number===run.version&&
-      <SupervisedPanel key={job.id+':'+run.id+':'+run.state} check={supervisedStatus} job={job} busy={busy}/>}
+      <SupervisedPanel practice={practice} key={job.id+':'+run.id+':'+run.state} check={supervisedStatus} job={job} busy={busy}/>}
     {run&&!boundary&&!locked&&!personal&&!(screen&&recoverable(job))&&run.state==='manual'&&<p className={s.caution} role="status">{reasons[run.reason||run.state]}</p>}
     {prior&&<div className={s.caution} role="status">
       <strong>Application outcome unresolved</strong>

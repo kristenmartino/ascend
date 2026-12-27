@@ -162,3 +162,47 @@ test('a host reply cannot replace a journal receipt or imply the application is 
     w.stop()
   }
 })
+
+test('the original prompt can only request focus, visibility only reads the journal',async()=>{
+  const promptId=crypto.randomUUID()
+  const step=stage=>({...state('waiting'),attended:{stage,...(stage==='prompt'?{promptId}:{})}})
+  const w=fixture([step('monitoring'),step('prompt'),step('focused'),step('waiting'),state('confirmed')])
+  await w.refresh()
+  await w.refresh('focus:'+promptId)
+  assert.equal(w.calls.length,1)
+  await w.tick()
+  assert.equal(w.updates.at(-1).attended.promptId,promptId)
+  await w.refresh('focus:'+crypto.randomUUID())
+  assert.equal(w.calls.length,2)
+  await w.refresh('focus:'+promptId)
+  await w.refresh('focus:'+promptId)
+  assert.equal(w.updates.at(-1).attended.stage,'focused')
+  w.move(true);await w.tick()
+  assert.equal(w.calls.length,3)
+  w.move(false);await flush()
+  assert.equal(w.updates.at(-1).attended.stage,'waiting')
+  await w.tick()
+  assert.equal(w.updates.at(-1).tracking,'confirmed')
+  assert.equal(w.timers.size,0)
+  assert.deepEqual(w.calls.map(x=>x.inspect),[false,false,'focus:'+promptId,false,false])
+})
+test('no attention surface on a stale attempt, malformed label or extraneous data',async()=>{
+  for(const v of [{...state('unverified'),attended:{stage:'prompt',promptId:crypto.randomUUID()}},
+    {...state('waiting'),attended:{stage:'confirmed'}},
+    {...state('waiting'),attended:{stage:'monitoring',code:'fiction'}}]){
+    const w=fixture([v])
+    await w.refresh()
+    assert.equal(w.updates.at(-1).error,true)
+    assert.equal(w.timers.size,0)
+  }
+})
+test('bounded tracking continues across repeated returns without restarting the window',async()=>{
+  const reply={...state('waiting'),attended:{stage:'monitoring'}}
+  const w=fixture(Array(181).fill(reply))
+  await w.refresh()
+  for(let i=0;i<2;i++){w.move(true);w.move(false);await flush()}
+  for(let i=0;i<181;i++)await w.tick()
+  assert.equal(w.calls.length,181)
+  assert.equal(w.timers.size,0)
+  assert.ok(w.calls.every(c=>c.inspect===false))
+})
