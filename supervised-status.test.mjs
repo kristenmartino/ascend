@@ -344,3 +344,105 @@ test('the original page may clear a prompt during focus without losing a healthy
   assert.deepEqual(await window.read({binding,promptId}),{stage:'monitoring'})
   assert.deepEqual(await window.read({binding}),{stage:'monitoring'})
 })
+
+const topFrame='c'.repeat(64),secondFrame='d'.repeat(64)
+const topView={state:'ready',atTop:true,atBottom:false,width:960,height:600,image:'/9j/AAAA',frame:topFrame}
+async function readingFixture(reason='uncertain'){
+  const f=await browserFixture(reason)
+  f.host.sessionBinding=()=>'a'.repeat(64)
+  const views=[]
+  f.host.view=async input=>{
+    views.push(structuredClone(input))
+    if(input.mode==='close')return {state:'closed'}
+    if(input.mode==='scroll'&&input.direction==='down')return {...topView,atTop:false,atBottom:true,frame:secondFrame}
+    return {...topView}
+  }
+  return {...f,views}
+}
+
+test('sealed question view uses only the public role and a separate session-scoped opaque binding',async()=>{
+  const f=await readingFixture(),row=structuredClone(f.row)
+  const original=await f.read()
+  assert.equal(original.tracking,'unverified')
+  assert.deepEqual(f.views,[])
+  for(const [mode,extra] of [['open',{}],['read',{}],['scroll',{frame:topFrame,direction:'down'}],
+    ['scroll',{frame:secondFrame,direction:'up'}],['close',{}]]){
+    const result=await f.command('view-'+mode,extra)
+    assert.equal(result.status,200)
+    assert.equal(result.tracking,'unverified')
+    assert.equal(result.view.state,mode==='close'?'closed':'ready')
+    assert.deepEqual(f.views.at(-1),{mode,binding:f.views[0].binding,job:meta,...extra})
+    assert.match(f.views[0].binding,/^[0-9a-f]{64}$/)
+  }
+  assert.deepEqual(f.row,row)
+  assert.deepEqual(f.requests,[])
+  await f.command('browser-read')
+  assert.notEqual(f.views[0].binding,f.requests[0].binding)
+  f.host.sessionBinding=()=>'b'.repeat(64)
+  await f.command('view-read')
+  assert.notEqual(f.views[0].binding,f.views.at(-1).binding)
+  assert.equal(f.calls.every(x=>x==='start'||x==='head'),true)
+})
+
+test('no access for helper, expired session, changed or resolved attempt or edited approval',async()=>{
+  for(const reason of ['waiting','confirmed','manual']){
+    const f=await readingFixture(reason)
+    assert.equal((await f.command('view-open')).status,423)
+    assert.equal(f.views.length,0)
+  }
+  for(const change of [f=>f.host.sessionBinding=()=>null,f=>f.host.disconnected=()=>true,
+    f=>f.store.owner=()=>null,f=>f.store.candidate=()=>false,f=>f.store.held=false,
+    f=>f.host.board='different',f=>f.job.dispatch.initiatedBy=actor,f=>f.job.versions.at(-1).resume+=' edit',
+    f=>f.job.versions.at(-1).reviewedForm.answers[4]='edit',f=>f.job.dispatch.answerCount=5,
+    f=>f.head.run_id=randomUUID(),f=>f.row.revision++,f=>f.row.data.automatedSubmissionsPaused=false]){
+    const f=await readingFixture()
+    change(f)
+    for(const action of ['view-open','view-read','view-close'])assert.ok([403,423].includes((await f.command(action)).status))
+    assert.deepEqual(f.views,[])
+  }
+})
+
+test('no arbitrary navigation, input, stale scroll, validation override or host fields',async()=>{
+  const f=await readingFixture()
+  for(const bad of [{frame:topFrame},{direction:'down'},{frame:'wrong',direction:'up'},
+    {frame:topFrame,direction:'next'},{frame:topFrame,direction:'up',x:1}]){
+    assert.equal((await f.command('view-scroll',bad)).status,423)
+  }
+  for(const extra of [{job:meta},{url},{selector:'a'},{x:1,y:1},{binding:topFrame},{digest},{answers},{attemptId:randomUUID()}])
+    assert.equal((await f.command('view-open',extra)).status,423)
+  for(const action of ['view-fill','view-click','view-send','view-resume','view-confirm'])assert.equal((await f.command(action)).status,423)
+  assert.deepEqual(f.views,[])
+  f.host.view=async()=>topView
+  assert.equal((await f.command('view-scroll',{direction:'down',frame:topFrame})).status,423)
+  assert.equal((await f.command('view-close')).status,423)
+  for(const reply of [{...topView,html:'hidden'},{...topView,answers},{...topView,width:1},{...topView,image:'http://invalid'},
+    {...topView,image:'/9j/'+'A'.repeat(300000)},{state:'confirmed'},{state:'verification',image:topView.image}]){
+    f.host.view=async()=>reply
+    assert.equal((await f.command('view-read')).status,423)
+  }
+  for(const state of ['changed','verification','unavailable','inactive']){
+    f.host.view=async()=>({state})
+    const r=await f.command('view-read')
+    assert.deepEqual(r.view,{state})
+    assert.equal(r.tracking,'unverified')
+  }
+})
+
+test('access, session, revision, journal or connection loss while opening discards the frame and closes only the original',async()=>{
+  for(const change of [f=>f.store.candidate=()=>false,f=>f.host.sessionBinding=()=>'e'.repeat(64),
+    f=>f.host.disconnected=()=>true,f=>f.row.revision++,f=>f.head.event_id=randomUUID(),
+    f=>f.job.dispatch.state='running',f=>f.job.versions.at(-1).reviewedForm.answers[3]='edit',
+    ()=>{throw Error('host failure')}]){
+    const f=await readingFixture(),run=f.host.view
+    f.host.view=async request=>{
+      const view=await run(request)
+      if(request.mode==='open')change(f)
+      return view
+    }
+    const result=await f.command('view-open')
+    assert.ok([403,423].includes(result.status))
+    assert.equal(result.view,undefined)
+    assert.deepEqual(f.views.map(x=>x.mode),['open','close'])
+    assert.deepEqual(f.views[1],{...f.views[0],mode:'close'})
+  }
+})

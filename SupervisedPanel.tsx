@@ -1,3 +1,4 @@
+import ReadingView from './ReadingView'
 import PrivatePractice from './PrivatePractice'
 import BlankSession from './BlankSession'
 import {prepareWindow} from './blank-window.mjs'
@@ -94,6 +95,8 @@ export default function SupervisedPanel({practice,check,job,busy}:any){
     {pending&&state.attended?.stage==='focused'&&<p>Continue in the original window. Completing verification does not confirm receipt.</p>}
     <button type="button" className={s.btn} disabled={busy||!!state.loading} onClick={()=>watch.current?.refresh()}>Check Ascend status</button>
     {canInspect&&<>
+      {state.tracking==='unverified'&&!state.loading&&!busy&&<ReadingView
+        request={(command:object,signal:AbortSignal)=>latest.current(id,version,attemptId,command,signal)}/>}
       {practice&&<PrivatePractice request={practice} busy={!!busy||!!state.loading}/>}
       <BlankSession state={state} busy={busy} request={(action:string)=>watch.current?.refresh(action)}/>
       <p>The browser can check the blank employer form without sending your answers or documents.

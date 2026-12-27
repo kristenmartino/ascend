@@ -1,4 +1,5 @@
 import {focusAction} from './attended-state.mjs'
+import {viewCommand} from './reading-state.mjs'
 import {browserAction} from './browser-state.mjs'
 import {media,readCompletion} from './completion-view.mjs'
 import type {Step} from './CompletionView'
@@ -268,7 +269,7 @@ export default function Home() {
     if(!current())throw Error(pauseMessage)
     return result
   }
-  async function supervisedStatus(id:string,version:number,attemptId:string,inspect:boolean|string,signal:AbortSignal){
+  async function supervisedStatus(id:string,version:number,attemptId:string,inspect:boolean|string|{action:string,frame?:string,direction?:string},signal:AbortSignal){
     const original=snapshot?.data.jobs.find(job=>job.id===id)
     if(signal.aborted||!original?.dispatch?.id||original.dispatch.id!==attemptId||
       original.dispatch.version!==version||original.dispatch.by!==snapshot?.actor)throw Error(pauseMessage)
@@ -279,11 +280,13 @@ export default function Home() {
       snapshot.data.automatedSubmissionsPaused===true&&!writing.current
     if(!current())throw Error(pauseMessage)
     const promptId=typeof inspect==='string'&&focusAction(inspect)?inspect.slice(6):null
-    const action=promptId?'attended-focus':inspect===true?'inspect':browserAction(inspect)?inspect:null
+    const reading=typeof inspect==='object'?inspect:null
+    if(reading&&!viewCommand(reading))throw Error(pauseMessage)
+    const action=reading?null:promptId?'attended-focus':inspect===true?'inspect':browserAction(inspect)?inspect:null
     const res=await fetch('/api/supervised-status',{method:'POST',cache:'no-store',redirect:'error',credentials:'omit',
       headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token},
-      body:JSON.stringify({id,version,attemptId,revision:snapshot.revision,...(action?{action}:{}),...(promptId?{promptId}:{})}),
-      signal:AbortSignal.any([signal,AbortSignal.timeout(browserAction(action)?118000:inspect?58000:20000)])})
+      body:JSON.stringify({id,version,attemptId,revision:snapshot.revision,...(reading||{}),...(action?{action}:{}),...(promptId?{promptId}:{})}),
+      signal:AbortSignal.any([signal,AbortSignal.timeout(reading||browserAction(action)?118000:inspect?58000:20000)])})
     if(!res.ok||!current())throw Error(pauseMessage)
     const result=await res.json()
     if(!current())throw Error(pauseMessage)
