@@ -20,6 +20,10 @@ export function researchFit(job,note){
     return -1
   }
   const subject=job.title+' '+job.description
+  if(/\b(?:placements?|staffing|recruiting|relief shifts?)\b/i.test(subject)&&
+    /\b(?:after|when|before|if|once|until)\b/i.test(note)&&/\bshifts?\b/i.test(note)&&/\b(?:hired|hire|work(?:ing)? together|start date|placement)\b/i.test(note))return 45
+  if(/\b(?:rebill(?:s|ing)?|subscription billing|payment processors?)\b/i.test(subject)&&
+    /\b(?:refund|refunded|charged|billed)\b/i.test(note)&&/\b(?:if|when|before|after)\b/i.test(note))return 42
   if(!topics.some(([work,detail])=>work.test(subject)&&detail.test(note)))return 0
   const mechanism=/\b(?:when|before|after|until|if|unless|only|per|each|automatically|third.party|lock(?:ed)?|registration|linked|paired|collects?|interchange|decline[sd]?|renewal|due date|reconciles?|matches|fees?|reassign|checklists?)\b/i.test(note)
   const conditional=/\b(?:when|if|before|unless|automatically|registration|linked|paired|third.party)\b/i.test(note)
@@ -36,7 +40,7 @@ const areas=[
   ['payments',/\b(?:merchant|virtual cards?|payment processing)\b/i,/cards?\/?$|\/payments\//],
   ['clinical',/\b(?:clinical research|ehr|epidemiology)\b/i,/\/(?:data|research|clinical-trials|outcomes-research)\/?$/],
   ['logistics',/\b(?:freight|warehouse|logistics)\b/i,/\/(?:supply-chain|logistics|shipping)\/?$/],
-  ['billing',/\b(?:invoicing|accounts receivable|billing operations)\b/i,/\/(?:pricing|billing|invoicing)\/?$/]
+  ['billing',/\b(?:invoicing|accounts receivable|billing operations|subscription rebills?|rebill(?:s|ing)?|payment processors?)\b/i,/\/(?:pricing|billing|invoicing|refunds?-policy)\/?$/]
 ]
 export const researchArea=job=>areas.find(([,re])=>re.test(job.title+' '+job.description))?.[0]
 export const validArea=area=>areas.some(([name])=>name===area)
