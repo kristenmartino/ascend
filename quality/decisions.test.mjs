@@ -59,12 +59,13 @@ test('local decisions stay hypothetical and the independent coverage veto still 
    if(format.properties.answer)return {answer:JSON.parse(data).source.firstPerson}
    if(format.properties.feedback)return {feedback:'Explain the action.'}
    if(format.properties.reason)return {factual:'grounded',coverage:'uncertain',reason:'Double-check the business impact.',id:result.id,quote:'Coordinated billing fixes'}
-   briefs.push(JSON.parse(data).role.topic)
-   return {opening:'I would check a payment against the invoice.',closing:format.properties.closing.enum[0]}
+   assert.equal(format.properties.body.enum,undefined)
+   briefs.push(JSON.parse(data).role.description)
+   return {body:'I would check a payment against the invoice.'+' '+'I would ask the billing team to pause a retry if a payment is pending.'}
  })
  assert.equal(r.draft,null)
  assert.ok(r.flags.some(x=>x.includes('Double-check')))
- assert.ok(briefs.length>=2&&briefs.every(t=>t.includes('pause a retry')))
+ assert.ok(briefs.length>=2&&briefs.every(t=>t.includes('Support payments')&&!t.includes('pause a retry')))
 })
 
 test('a shared view cannot prove that another team changed its decisions',()=>{
@@ -83,19 +84,19 @@ test('recommendations stay in the letter and outcome answers keep their source q
    assert.ok(!format.properties.answer)
    if(format.properties.feedback)return {feedback:'Keep a specific next step.'}
    if(format.properties.reason)return {factual:'grounded',coverage:'complete',reason:'Exact outcome.',id:result.id,quote:'Coordinated billing fixes'}
-   return {opening:'I would check the invoice amount against the payment.',closing:format.properties.closing.enum[0]}
+   return {body:'I would check the invoice amount against the payment.'+' '+'I would ask the billing team to pause a retry if a payment is pending.'}
  }
  const r=await localWorkshop(ctx,generate)
  assert.deepEqual(r.flags,[])
  assert.match(r.draft.coverLetter,/pause a retry/)
  assert.deepEqual(r.draft.answers,['I coordinated billing fixes across teams. The program reduced invoice errors by at least 12%.'])
- await assert.rejects(localWorkshop(ctx,async()=>({opening:'I would check the invoice.',closing:'I would tell the team we eliminated errors.'})),/proposed decision/)
+ await assert.rejects(localWorkshop(ctx,async()=>({body:'I would check the invoice.'+' '+'I would tell the team we eliminated errors.'})),/proposed decision/)
 })
 
 test('an invented customer identifier cannot survive a proposed check',async()=>{
  const ctx=select(price,'Describe a trade-off on billing prices. Which options did you weigh?')
  for(const label of ['customer XYZ','the Smith account','account 428','customer abc']){
-   const generate=async({format})=>({opening:'I would check the quote for '+label+'.',closing:format.properties.closing.enum[0]})
+   const generate=async({format})=>({body:'I would check the quote for '+label+'.'+' '+'I would ask the billing team to pause a retry if a payment is pending.'})
    await assert.rejects(localWorkshop(ctx,generate),/anonymous record/)
  }
 })
@@ -119,7 +120,7 @@ test('a short outcome field preserves the actor, threshold and final audit or wi
    assert.ok(!format.properties.answer)
    if(format.properties.feedback)return {feedback:'Keep the threshold.'}
    if(format.properties.reason)return {factual:'grounded',coverage,reason:'Review scope.',id:result.id,quote:'Coordinated billing fixes'}
-   return {opening:'I would check the invoice against the payment.',closing:format.properties.closing.enum[0]}
+   return {body:'I would check the invoice against the payment.'+' '+'I would ask the billing team to pause a retry if a payment is pending.'}
  })
  for(const limit of [90,compact.length]){
    const r=await run(limit)
@@ -138,7 +139,7 @@ test('the scope of a restriction is never removed to fit an outcome field',async
  const r=await localWorkshop(ctx,async({format})=>{
    if(format.properties.feedback)return {feedback:'Keep the scope.'}
    if(format.properties.reason)return {factual:'grounded',coverage:'complete',reason:'Review scope.',id:scoped.id,quote:'Coordinated billing fixes'}
-   return {opening:'I would check the invoice against the payment.',closing:format.properties.closing.enum[0]}
+   return {body:'I would check the invoice against the payment.'+' '+'I would ask the billing team to pause a retry if a payment is pending.'}
  })
  assert.equal(r.draft,null)
 })
@@ -156,7 +157,7 @@ test('service continuity can outrank pricing while ownership and outcomes stay b
  const ctx=prepare({profile:source,job:role,questions,allowedIds:options.selected.map(i=>i.id)})
  const draft=renderPackage(ctx)
  assert.equal(ctx.strategy.questions[0].ids[0],exception.id)
- assert.match(draft.coverLetter,/payment history/)
+ assert.equal(draft.coverLetter,'')
  assert.doesNotMatch(draft.coverLetter,/about a report/)
  assert.match(writerPacket(ctx).evidence.find(e=>e.id===exception.id).firstPerson,/\. I managed exceptions/)
  assert.ok(!select(role,questions[0].label,['choice','noise']).evidence.some(e=>e.id===exception.id))
@@ -174,7 +175,7 @@ test('personal metric definitions support a checked answer, not implementation o
  assert.equal(answer,'I defined retention and churn metrics for sales reporting. I performed SQL analysis of account data.')
  assert.equal(writerPacket(make({...item,contribution:undefined})).evidence.find(e=>e.id===item.id).firstPerson,undefined)
  assert.equal(ctx.strategy.questions[0].ids[0],item.id)
- assert.match(renderPackage(ctx).coverLetter,/conversion/)
+ assert.equal(renderPackage(ctx).coverLetter,'')
  for(const line of ['I increased retention by 23%.','I built dashboards for 30 teams.'])
    assert.ok(checkPassage(ctx,line,[item.id]).issues.length,line)
  const result=await localWorkshop(ctx,async({format,data})=>{
@@ -184,7 +185,7 @@ test('personal metric definitions support a checked answer, not implementation o
      const p=JSON.parse(data)
      return {id:p.sources[0].id,quote:p.sources[0].text,factual:'grounded',coverage:p.passage===answer?'incomplete':'complete',reason:'Check coverage.'}
    }
-   return {opening:'I would compare the sales records with the report.',closing:format.properties.closing.enum[0]}
+   return {body:'I would compare the sales records with the report.'+' '+'I would ask the billing team to pause a retry if a payment is pending.'}
  })
  assert.equal(result.draft,null)
  assert.ok(result.flags.some(x=>x.includes('Check coverage')))
@@ -228,10 +229,10 @@ test('package letter leaves method in the answer and keeps necessary qualificati
  }
  const p=make('')
  assert.match(p.answers[0].text,/I wrote SQL to map accounts/)
- assert.match(p.coverLetter,/gave Sales a shared view/)
- assert.doesNotMatch(p.coverLetter,/I wrote SQL to map accounts/)
- assert.match(make(' in a pilot').coverLetter,/map accounts in a pilot/)
- assert.match(make('',12).coverLetter,/map accounts/)
+ assert.match(p.letterEvidence.join(" "),/gave Sales a shared view/)
+ assert.doesNotMatch(p.letterEvidence.join(" "),/I wrote SQL to map accounts/)
+ assert.match(make(' in a pilot').letterEvidence.join(' '),/map accounts in a pilot/)
+ assert.match(make('',12).letterEvidence.join(' '),/map accounts/)
 })
 
 test('critique sees role attribution and the division between drafting and local assembly',async()=>{

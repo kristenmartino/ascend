@@ -1,0 +1,48 @@
+// Topic signals only, never prose or candidate qualifications. A specific
+// product mechanism can matter even when duties use different vocabulary.
+const topics=[
+  [/resources? director(?:y|ies)|resource sharing|referral networks?/i,/resource shares?|service category|share resources|recommended programs?|preferred language/i],
+  [/warehous\w*|inventory|logistics/i,/barcode scanners?|inventory records?|warehouse operations/i],
+  [/inspections?|permits?|violations?|compliance reviews?/i,/inspections?|permits?|violations?|re-?inspections?/i],
+  [/sales|bookings|pipeline|opportunities|territor(?:y|ies)/i,/deal registration|sales cycle|referral fees?|recurring revenue|sales pipeline|reseller agreements?/i],
+  [/payments?|cards?|transactions?|merchants?/i,/merchant|interchange|cards?|transactions?|spending limits?/i],
+  [/healthcare|clinical|patient|study protocol|epidemiology/i,/EHR|clinical notes?|patient records?|medical records?|lab results?|cohorts?/i],
+  [/accounts?|receivable|billing|invoices?/i,/billing periods?|outstanding balances?|invoice|unpaid balances?|credits?|billing cycles?/i],
+  [/inventory|fulfillment|orders?|supply chain/i,/receipts?|shipments?|purchase orders?|backorders?|warehouse|fulfillment/i]
+].map(pair=>pair.map(re=>new RegExp('\\b(?:'+re.source+')\\b','i')))
+export function researchFit(job,note){
+  if(/(?:\b[A-Z][a-z]+ ){6,}/.test(note)||/\b(?:is the leading|industry.leading|read the full|find out more|learn how|explore our|customer stories|download (?:the|our)|testimonial|trusted by|will be linked|game.changer|fastest.growing|best.in.class|world.class|award.winning|success for all our|cutting.edge|industry.leader|click here|read more|sign up|book a|privacy policy|all rights reserved|learn more|request a|schedule a demo)\b/i.test(note))return -1
+  const subject=job.title+' '+job.description
+  if(!topics.some(([work,detail])=>work.test(subject)&&detail.test(note)))return 0
+  const mechanism=/\b(?:when|before|after|until|if|unless|only|per|each|automatically|third.party|lock(?:ed)?|registration|linked|paired|collects?|interchange|decline[sd]?|renewal|due date|reconciles?|matches|fees?|reassign|checklists?)\b/i.test(note)
+  const conditional=/\b(?:when|if|before|unless|automatically|registration|linked|paired|third.party)\b/i.test(note)
+  const consequence=/\b(?:exceeds?|decline[sd]?|block(?:ed)?|refunds?|linking|filter|reconcile|expires?|notified)\b/i.test(note)
+  return 12+Number(consequence)*19+Number(mechanism)*15+Number(conditional)*9
+}
+
+// Only this closed set of topic names may leave the browser for page
+// ordering. No job text, profile, location or URL slug is transmitted.
+const areas=[
+  ['inspections',/\binspections?\b/i,/\/(?:inspections?|permits?|itm|prevention)\/?$/],
+  ['travel',/\btravel insurance\b/i,/\/travel(?:-insurance)?\/?$/],
+  ['sales',/\b(?:sales operations|sales reporting|revenue operations|sales pipeline)\b/i,/\/(?:partners|sales)\//],
+  ['payments',/\b(?:merchant|virtual cards?|payment processing)\b/i,/cards?\/?$|\/payments\//],
+  ['clinical',/\b(?:clinical research|ehr|epidemiology)\b/i,/\/(?:data|research|clinical-trials|outcomes-research)\/?$/],
+  ['logistics',/\b(?:freight|warehouse|logistics)\b/i,/\/(?:supply-chain|logistics|shipping)\/?$/],
+  ['billing',/\b(?:invoicing|accounts receivable|billing operations)\b/i,/\/(?:pricing|billing|invoicing)\/?$/]
+]
+export const researchArea=job=>areas.find(([,re])=>re.test(job.title+' '+job.description))?.[0]
+export const validArea=area=>areas.some(([name])=>name===area)
+export const areaPath=(area,path)=>!!areas.find(([name])=>name===area)?.[2].test(path)
+
+// A published feature mentioned by name in a posting is stronger evidence
+// than broad mission copy. Reward an observable action on that feature.
+export function pageFit(job,url,note){
+  const path=new URL(url).pathname.split('/').filter(Boolean)
+  const feature=path.at(-1)?.replaceAll('-',' ')||''
+  const named=feature.length>5&&!/^(?:company|partners|product|features|platform|solutions|about|industries|careers|pricing)/.test(feature)&&
+    (job.title+' '+job.description).toLowerCase().includes(feature)
+  if(!named)return 0
+  const action=/\b(?:can|when|before|after|by|automatically|directly|using|based on|each|filter|send|receive|compare)\b/i.test(note)
+  return 15+Number(action)*12
+}

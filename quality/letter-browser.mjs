@@ -1,0 +1,88 @@
+import {PDFDocument} from 'pdf-lib'
+import {zipSync,strToU8} from 'fflate'
+import assert from 'node:assert/strict'
+export const note='Each store now compares weekly sales and returns before changing the product mix.'
+export const url='https://example.invalid/product'
+export async function checkLetters(p,click,getProfile){
+  const field=(name,value)=>p.evaluate((label,text)=>{
+    const el=[...document.querySelectorAll('dialog label')].find(e=>e.textContent.trim().startsWith(label))?.querySelector('input,textarea')
+    if(!el)throw Error('Missing '+label)
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value').set.call(el,text)
+    el.dispatchEvent(new Event('input',{bubbles:true}))
+  },name,value)
+  const saved=async n=>{
+    await p.waitForFunction(()=>document.querySelector('dialog').innerText.includes('Letter saved.')&&!document.querySelector('dialog').innerText.includes('Saving career profile'))
+    assert.equal(getProfile().library.letters.examples.length,n)
+  }
+  await click('Foundational cover letters')
+  await field('Standing cover letter instructions','Use short sentences about the customer.')
+  await click('Save instructions')
+  await p.waitForFunction(()=>document.querySelector('dialog').innerText.includes('Instructions saved.'))
+  await click('Paste a letter')
+  await field('Letter title','PrivateTitle')
+  const body='When I worked on PrivateStory, I contributed to a change I cannot share here.'
+  await field('Letter text',body)
+  await click('Save letter')
+  await saved(1)
+  await click('Unstar')
+  await p.waitForFunction(()=>document.querySelector('dialog').innerText.includes('Foundational cover letters · 0 starred'))
+  await p.evaluate(()=>[...document.querySelectorAll('dialog button')].find(e=>e.textContent==='Star').click())
+  await p.waitForFunction(()=>document.querySelector('dialog').innerText.includes('Foundational cover letters · 1 starred'))
+  const pdf=await PDFDocument.create()
+  pdf.addPage().drawText(body,{x:10,y:500,size:10})
+  const docx=zipSync({'word/document.xml':strToU8('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>'+body+'</w:t></w:r></w:p></w:document>')})
+  for(const [name,bytes] of [['fixture.docx',docx],['fixture.pdf',await pdf.save()],['fixture.txt',strToU8(body)]]){
+    await p.$eval('dialog input[accept*=".txt"]',(el,name,bytes)=>{
+      const d=new DataTransfer()
+      d.items.add(new File([new Uint8Array(bytes)],name))
+      el.files=d.files
+      el.dispatchEvent(new Event('change',{bubbles:true}))
+    },name,Array.from(bytes))
+    await p.waitForFunction(()=>document.querySelector('dialog textarea[maxlength="12000"]')||document.querySelector('dialog').innerText.includes('Could not read this letter'))
+    assert.equal(await p.$eval('dialog textarea[maxlength="12000"]',el=>el.value),body,name)
+    await click('Cancel','dialog details[open]')
+  }
+  await click('Star this cover letter')
+  await p.waitForFunction(()=>document.querySelector('dialog').innerText.includes('Foundational cover letters · 2 starred'))
+  assert.equal(getProfile().library.letters.examples.length,2)
+  await click('Unstar','dialog details[open]')
+  await p.waitForFunction(()=>document.querySelector('dialog').innerText.includes('Foundational cover letters · 1 starred'))
+  await click('Generate application')
+  await p.waitForSelector('[aria-label="Cover letter preview"]')
+  assert.equal(await p.$eval('[aria-label="Cover letter preview"]',el=>el.innerText),'')
+  await click('Company source for this letter')
+  assert.ok(await p.evaluate(t=>document.querySelector('dialog').innerText.includes(t),note))
+  await click('Plan the full application')
+  await click('Research Sample Markets')
+  const toggle=()=>p.evaluate(()=>[...document.querySelectorAll('dialog label')].find(e=>e.textContent.includes('Find a company detail automatically')).querySelector('input').click())
+  assert.ok(await p.evaluate(()=>document.querySelector('dialog').innerText.includes('Research Sample Markets · Automatic')))
+  await field('Why this company','The store managers are the audience I want to write for.')
+  await click('Preview package')
+  await p.waitForSelector('[aria-label="Package preview"]')
+  const text=await p.$eval('[aria-label="Package preview"]',el=>el.textContent)
+  assert.ok(text.includes(note))
+  assert.match(text,/samplemarkets.invalid/)
+  assert.match(text,/Résumé and evidence preview/)
+  assert.match(text,/Use short sentences about the customer/)
+  assert.match(text,/Open with one supported moment/)
+  assert.doesNotMatch(text,/PrivateStory|PrivateTitle/)
+  await click('Review with automatic')
+  const modal='dialog[aria-labelledby="draft-consent"][open]'
+  await p.waitForSelector(modal)
+  const wire=await p.$eval(modal+' pre',e=>e.textContent)
+  assert.ok(wire.includes(note))
+  assert.match(wire,/Use short sentences about the customer/)
+  assert.match(wire,/The store managers are the audience/)
+  assert.doesNotMatch(wire,/PrivateStory|PrivateTitle|example\.invalid|samplemarkets\.invalid/)
+  await click('Cancel',modal)
+  await p.waitForSelector(modal,{hidden:true})
+  await toggle()
+  await p.waitForSelector('[aria-label="Package preview"]',{hidden:true})
+  await field('Public employer source',url)
+  await click('Find details for this job')
+  await click('Use this detail')
+  await click('Preview package')
+  await p.waitForSelector('[aria-label="Package preview"]')
+  assert.ok(await p.$eval('[aria-label="Package preview"]',(el,url)=>el.textContent.includes(url),url))
+  console.log('Profile save, star toggle, DOCX, PDF, TXT, automatic quick and full research, manual override and private request projection passed.')
+}

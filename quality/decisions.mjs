@@ -54,45 +54,12 @@ export function decisionBonus(question,text){
   return 0
 }
 
-// A suggested decision to explore, never a client incident or a past claim.
+// This flag controls claim separation in the answer editor only.
 export function decisionScenario(role){
   const area=businessFocus(role),text=role.description
-  if(area==='continuity')return [
-    'I would check the account balance against the payment history before a customer risks losing service.',
-    'I would ask the billing team to pause the cutoff if a payment is still clearing. If the payment fails, I would show the customer how to resolve it before the deadline.'
-  ]
-  if(area==='metrics'&&/\bmarketing\b/i.test(text)&&/\bconversion\b/i.test(text)&&/\b(?:investment|spend|budget)\b/i.test(text))return [
-    'I would trace a sale from the first marketing contact to the event that counts as a conversion before recommending a change in spending.',
-    'I would check for missing records before treating a drop in conversion as a drop in demand. If the records match, I would show which customer groups account for the change so the team can decide where to invest.'
-  ]
+  return area==='continuity'||area==='metrics'&&/\bmarketing\b/i.test(text)&&/\bconversion\b/i.test(text)&&/\b(?:investment|spend|budget)\b/i.test(text)
 }
 
-// The proposals are instructions to the writer, separate from evidence.
-export const proposal={
-  pricing:'Compare a proposed price change on a quote and an invoice. Explain when to use existing rules and when to ask engineering for a change.',
-  payments:'Check a payment against a bill before another collection attempt. Explain what finding would make you pause a retry and who should review it.',
-  metrics:'Trace a revenue discrepancy to one record. Explain how to tell a reporting error from a real change and when the team should act on the figures.'
-}
-
-// The model chooses a possible course of action, never a historical outcome.
-// These alternatives belong only in a prospective letter.
-export const nextSteps={
-  pricing:[
-    'I would keep the current rules if the quote and invoice both show the agreed price. If they diverge, I would bring that example to engineering before committing to a launch date.',
-    'I would ask sales and finance to check the same example. If the customer would pay more than the quote shows, I would hold the change until we can explain the difference.'
-  ],
-  payments:[
-    'I would pause a retry if the payment appears in the transaction record. I would ask the billing team to reconcile the balance first so the customer does not pay twice.',
-    'I would ask the billing team to review any payment that appears twice before contacting the customer for another payment.'
-  ],
-  metrics:[
-    'I would flag the report for correction if the source and the total disagree. If they match, I would show the team which accounts explain the change in revenue.',
-    'I would ask the team to hold off on using the report if any records are missing. If the data checks out, I would show which accounts contributed most to the shift.'
-  ]
-}
-
-// If someone asks for the actual metric definitions or the shared view,
-// keep the sponsor, audience and technical contribution together.
 export const metricQuestion=label=>/\b(?:metrics?|consistent view|shared view)\b/i.test(label)&&
   /\b(?:SQL|retention|churn|bookings|revenue)\b/i.test(label)
 export const outcomeQuestion=label=>/\b(?:trade[ -]?offs?|weigh|decid\w*|decisions?|results?|outcomes?|impact|what changed|what happened|business problem|prioriti\w+|balanc\w+)\b/i.test(label)

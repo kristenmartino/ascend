@@ -1,36 +1,10 @@
-import {checkPassage} from './factual.mjs'
 import {decisionScenario} from './decisions.mjs'
+import {checkPassage} from './factual.mjs'
 import {focusOf} from './selection.mjs'
-
-// These are prospective exercises, never evidence of past performance.
-// Require both a suitable role and signals from the supplied posting.
-export function scenario(role){
-  const decision=decisionScenario(role)
-  if(decision)return decision
-  const text=role.description,kind=focusOf(role)
-  if(kind==='rollout'&&/\b(?:clinic|practice)s?\b/i.test(text)&&/\b(?:communications?|reminders?|messaging)\b/i.test(text)){
-    return [
-      'Before go-live, I would ask someone at the front desk to walk me through a missed appointment reminder. Where would they look first, and how would they know whether to call the client?',
-      'I would use the same example to test the configuration and the training. If the reminder goes out but the team cannot tell, the next step is to make the status easier to find. If it never goes out, I would trace the setup and agree on a time to report back to the practice.'
-    ]
-  }
-  if(kind==='backlog'&&/\b(?:safety|compliance|incident)\b/i.test(text)&&/\b(?:configur\w+|permissions?|access|roles?)\b/i.test(text)){
-    return [
-      'If a supervisor cannot find a safety report, I would start by asking who filed it and who should be able to see it. A missing report and a permissions issue can look identical to the person waiting for an answer.',
-      'I would bring two cases to refinement. The supervisor who needs to act should see the report, and someone outside the review group should not. That gives Engineering and QA a way to reproduce the problem and check that the fix preserves access boundaries.'
-    ]
-  }
-  if(kind==='reporting'&&/\baudiences?\b/i.test(text)&&/\bcampaigns?\b/i.test(text)&&/\bCRM\b/i.test(text)){
-    return [
-      'When a campaign report and a CRM export disagree on audience size, the most useful thing I can show the campaign owner is which records account for the difference.',
-      'I would compare the lists by customer, separate intentional exclusions from unexplained losses and check the remaining records against the campaign rules. If eligible customers disappear during transfer, I would flag the affected segment before the next send.'
-    ]
-  }
-}
 
 // Flag repeated prose for editing without penalizing source-faithful
 // wording, shared job terminology or the reviewed résumé bullets.
-function repeatedProse(letter,answer){
+export function repeatedProse(letter,answer){
   const words=s=>s.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu)||[]
   const a=words(answer),b=words(letter)
   if(a.length<12||b.length<12)return false

@@ -84,6 +84,12 @@ function astraPackage(spec,raw){
   const nonempty=s=>typeof s==='string'&&s.trim().length>0
   const ids=a=>Array.isArray(a)&&a.every(nonempty)
   const n=spec.expectedAnswers
+  if(spec.coordinated){
+    const passages=a=>Array.isArray(a)&&a.every(p=>nonempty(p?.text)&&ids(p.ids))
+    return nonempty(obj.heading)&&ids(obj.ids)&&ids(obj.skills)&&obj.strategy&&
+      passages(obj.summary)&&obj.summary.length>=2&&passages(obj.letter)&&obj.letter.length>=3&&
+      passages(obj.answers)&&obj.answers.length===n?{...meter,value}:{...meter,discard:'package-shape'}
+  }
   if(!nonempty(obj.resume)||!nonempty(obj.coverLetter)||!Array.isArray(obj.answers)||
     obj.answers.length!==n||!obj.answers.every(nonempty)||!ids(obj.notes?.letterIds)||
     !Array.isArray(obj.notes.answerIds)||obj.notes.answerIds.length!==n||!obj.notes.answerIds.every(ids)||

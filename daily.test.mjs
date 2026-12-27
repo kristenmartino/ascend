@@ -50,7 +50,7 @@ test('ranked picks omit expired, submitted, duplicate and unresolved roles',()=>
 test('one preparation makes evidence-based drafts and never sends or stores the profile',async()=>{
   assert.equal(prepared.dailyBatch.created,3)
   assert.equal(prepared.dailyBatch.date,today())
-  assert.ok(prepared.jobs.every(j=>j.status==='Preparing'&&j.resume.includes('ALEX TAYLOR')&&j.coverLetter.includes(j.company)&&
+  assert.ok(prepared.jobs.every(j=>j.status==='Preparing'&&j.resume.includes('ALEX TAYLOR')&&!j.coverLetter&&j.tailoring.sections.join()==='Résumé'&&
      j.versions.length===1&&!j.versions[0].approvedAt&&!j.dispatch))
   assert.equal(prepared.profile,undefined)
   assert(!raw.jobs[0].resume)
@@ -67,7 +67,7 @@ test('full posting retrieval matches the employer and flags fallback summaries',
     return {...raw.jobs[0],url,checkedAt:'2026-12-15'}
   }})
   assert.deepEqual(next.jobs.map(j=>j.descriptionKind),['full','summary','summary'])
-  assert.equal(next.dailyBatch.notes.length,2)
+  assert.equal(next.dailyBatch.notes.filter(n=>n.text.includes('complete posting')).length,2)
   assert(!reviewRow(next,next.jobs[1],email,screened).input)
   const controller=new AbortController()
   controller.abort()

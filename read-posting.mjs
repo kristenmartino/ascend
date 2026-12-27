@@ -1,3 +1,4 @@
+import {publishedSite,listingSite} from './quality/employer-site.mjs'
 import {parse,parseFragment} from 'parse5'
 import {publicPosting} from './posting.mjs'
 
@@ -118,6 +119,8 @@ function readPage(src,raw){
   if(['terac','experis'].includes(src.provider)&&post.identifier?.value&&String(post.identifier.value)!==src.id)throw Error('different id')
   const base=post.baseSalary,amount=base?.value
   return {title:fromHtml(post.title),company:post.hiringOrganization?.name||({experis:'Experis',apex:'Apex Systems'}[src.provider]),
+    links:[...many(post.hiringOrganization?.sameAs),post.hiringOrganization?.url,
+      ...all(parseFragment(String(post.description||''))).filter(n=>n.tagName==='a').map(n=>attr(n,'href'))],
     location:structuredLocation(post),reqId:post.identifier?.value,
     pay:salary(base?.currency,amount?.unitText,amount?.minValue??amount?.value,amount?.maxValue??amount?.value),
     description:[post.description,post.responsibilities,post.qualifications].map(fromHtml).filter(Boolean).join('\n\n'),validThrough:post.validThrough}
@@ -145,6 +148,9 @@ export function parsePosting(src,raw,now=new Date()){
         location:[location,!location.toLowerCase().includes(mode)&&mode].filter(Boolean).join(' · '),
         pay:salary(range?.currency,range?.interval,range?.min,range?.max)}
     }
+    const markup=String(j.content||j.description||'')
+    const anchors=all(parseFragment(/&lt;a\s/i.test(markup)?plain(parseFragment(markup)):markup))
+    data.links=anchors.filter(x=>x.tagName==='a').map(x=>attr(x,'href'))
   }else data=readPage(src,raw)
   if(typeof data.title!=='string'||!data.title.trim()||!data.company||typeof data.company!=='string'||data.title.length>400||data.company.length>260)throw Error('missing role')
   const text=data.description.trim()
@@ -153,14 +159,28 @@ export function parsePosting(src,raw,now=new Date()){
   if(expires&&(!Number.isFinite(Date.parse(expires))||Date.parse(expires)<now.getTime()))throw Error('expired')
   const location=label(data.location)
   const reqId=Number.isSafeInteger(data.reqId)?String(data.reqId):label(data.reqId)
-  return {url:src.url,title:data.title.trim(),company:data.company.trim(),description:text,checkedAt:now.toISOString(),validThrough:expires||null,
+  const site=publishedSite(data.company,[...(data.links||[]),src.url,...(text.match(/https?:\/\/[^\s<>"]+/gi)||[])])
+  return {...(site?{employerSite:site}:{}),url:src.url,title:data.title.trim(),company:data.company.trim(),description:text,checkedAt:now.toISOString(),validThrough:expires||null,
     ...(location&&{location}),...(data.pay&&{pay:data.pay}),...(reqId&&{reqId})}
 }
-export async function loadPosting(link,request=fetch){
+export async function loadPosting(link,request=fetch,{research=false}={}){
   const src=publicPosting(link)
   if(!src)throw Error('unsupported')
   const options={cache:'no-store',redirect:'manual',credentials:'omit',signal:AbortSignal.timeout(10500),
     headers:{Accept:'application/json, text/html;q=0.9'}}
+  const result=parsePosting(src,await postingText(src,request,options))
+  // Some boards publish employer links only in the listing header or footer.
+  if(research&&['greenhouse','lever'].includes(src.provider)&&!result.employerSite){
+    try{
+      const html=await postingText({...src,target:src.url},request,{...options,signal:AbortSignal.timeout(3000)})
+      const links=all(parse(html)).filter(n=>n.tagName==='a')
+      const site=publishedSite(result.company,links.map(a=>attr(a,'href')))||listingSite(result.company,result.description)
+      if(site)result.employerSite=site
+    }catch{} // Optional metadata must not discard a usable posting.
+  }
+  return result
+}
+async function postingText(src,request,options){
   let res=await request(src.target,options)
   if([301,302,307,308].includes(res.status)&&src.provider==='apex'){
     const next=publicPosting(res.headers.get('location'))
@@ -180,7 +200,7 @@ export async function loadPosting(link,request=fetch){
       raw+=decoder.decode(value,{stream:true})
     }
   }finally{await reader.cancel().catch(()=>{})}
-  return parsePosting(src,raw+decoder.decode())
+  return raw+decoder.decode()
 }
 
 // The members table exposes only the signed-in member's own row. Never use

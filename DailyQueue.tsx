@@ -266,7 +266,7 @@ export default function DailyQueue({linkIds,threads,setThreads,data,actor,profil
         </label>)}</div>
       </details>
       {Number(size)>limit&&<p className={q.warn}>Choose up to {limit} available roles.</p>}
-      <p>New drafts use your saved career profile and are shared with your workspace. Existing materials stay intact. Nothing goes to employers.</p>
+      <p>New letters automatically check public job and company sources. Ascend may look up the company name in Wikidata. Drafts are shared with your workspace. Existing materials stay intact. No application is sent.</p>
       {progress&&<div className={q.line}><span role="status">{progress}</span>{cancel.current&&<button className={s.link} onClick={()=>cancel.current?.abort()}>Cancel preparation</button>}</div>}
     </div>}
     {!pool.length&&!rows.length&&<p className={q.message}>Add a role or import a shortlist to prepare applications.</p>}

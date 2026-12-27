@@ -25,7 +25,7 @@ try{
       return req.respond({status:200,contentType:html?'text/html; charset=utf-8':path.endsWith('.css')?'text/css':'application/javascript',
         body:await readFile(html?'.next/server/pages/sample.html':'.next'+path.slice(6))})
     })
-    await page.evaluateOnNewDocument(()=>{
+    await page.evaluateOnNewDocument(routed=>{
       window.trialPrompts=[]
       Object.defineProperty(window,'LanguageModel',{configurable:true,value:{
         availability:async()=>window.innerWidth===860?'unavailable':'available',
@@ -33,10 +33,13 @@ try{
           const input=JSON.parse(json)
           window.trialPrompts.push(json)
           if(input.passages?.[0]?.checks)return JSON.stringify([{part:'letter',text:'I checked sales reports.\n[NAME]'}])
-          if(input.passages)return JSON.stringify(input.passages.map(({part,records})=>({
-            reviewId:input.reviewId,part,supported:true,complete:true,reason:'Checked the evidence.',
-            references:Object.fromEntries(records.flatMap(r=>Object.keys(r.evidence).map(k=>[k,true])))
-          })))
+          if(input.passages){
+            const rows=input.passages.map(({part,records})=>({
+              reviewId:input.reviewId,part,supported:true,complete:true,reason:'Checked the evidence.',
+              references:Object.fromEntries(records.flatMap(r=>Object.keys(r.evidence).map(k=>[k,true])))
+            }))
+            return JSON.stringify(routed?{rows}:rows)
+          }
           if(input.draft)return 'Keep internal reporting scope.'
           if(input.first){
             if(window.innerWidth<500)input.first.coverLetter='I increased sales by 40%.'
@@ -47,7 +50,7 @@ try{
             answers:['I used SQL to investigate discrepancies.'],notes:{letterIds:[item.id],answerIds:[[item.id]],gaps:[]}})
         }})
       }})
-    })
+    },routing)
     await page.goto(origin+'/sample',{waitUntil:'networkidle0'})
     const click=text=>page.evaluate(text=>{
       const e=[...document.querySelectorAll('summary,button')].find(e=>e.textContent===text)
@@ -66,14 +69,15 @@ try{
     await page.waitForSelector(preview)
     const text=await page.$eval(preview,e=>e.textContent)
     assert.match(text,/used SQL to trace/)
-    assert.match(text,/Dear Sample Markets hiring team/)
-    assert.match(text,/no direct match|accuracy/i)
-    await click('Lead with this example')
-    await page.waitForFunction(()=>document.querySelector('section[aria-label="Package preview"] small:last-child')&&
-      [...document.querySelectorAll('small')].some(e=>e.textContent.startsWith('Sources · accuracy')))
-    await click('Cover letter')
+    assert.match(text,/Résumé and evidence preview/)
+    assert.doesNotMatch(text,/Dear Sample Markets hiring team/)
+    await page.evaluate(()=>[...document.querySelectorAll('button')].find(b=>
+      b.textContent==='Lead with this example'&&b.parentElement.innerText.includes('· accuracy ·')).click())
+    await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>
+      b.textContent==='Lead example'&&b.parentElement.innerText.includes('· accuracy ·')))
+    await click('Résumé')
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true)
-    assert.match(text,/haven’t received a writing or factual review/)
+    assert.match(text,/Request an AI review for an original letter/)
     if(width===860){
       assert.doesNotMatch(text,/Draft, critique and revise on device|On-device revision/)
       assert.deepEqual(await page.evaluate(()=>window.trialPrompts),[])
@@ -82,10 +86,10 @@ try{
       await page.waitForFunction(title=>document.body.innerText.includes(title),{},routing?'Routed revision':'On-device revision')
       if(routing){
         const trace=await page.evaluate(()=>window.routingTrace)
-        const sol=['openai','gpt-6.2-sol','medium']
+        const writer=['openai','gpt-6.3-astra','high']
         const critic=['openai','gpt-6.3-astra','medium']
-        assert.deepEqual(trace,width<500?[sol,critic,sol,sol]:[sol,critic,sol])
-        console.log(width,'writer, critic, revision, optional correction',trace,'then local audit')
+        assert.deepEqual(trace,width<500?[writer,critic,writer,writer,critic]:[writer,critic,writer,critic])
+        console.log(width,'writer, critic, revision, optional correction',trace,'including separate audit')
       }
       assert.match(await page.$eval(preview,e=>e.textContent),/I used SQL to investigate discrepancies/)
       const requests=await page.evaluate(()=>window.trialPrompts)

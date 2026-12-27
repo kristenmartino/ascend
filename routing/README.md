@@ -4,14 +4,15 @@ Refs #55, #105 and #21. The controller selects the task from the active editor, 
 
 | Work | Preferred model | Decision |
 | --- | --- | --- |
-| Routine answers, line edits and document prose | GPT-6.2 Sol Medium | Low-cost choice from the answer study and later document comparison |
+| Routine answers | GPT-6.2 Sol Medium | Low-cost choice from the answer study and later document comparison |
 | Professional answer up to 165 characters | Gemini 4 Hydrogen High | Matched the short pilot constraint. This proposed threshold takes precedence over complexity. Normal length checks still apply. |
-| Multipart answers, coordinated edits or application review | GPT-6.3 Astra Max | Strongest ready-answer count in the matched short list. Multipart detection uses question count and linked asks. |
-| Whole package with zero or one question | Sol writer, Astra Medium critic, Sol revision and focused correction, Astra Medium final check | Bounded independent critique in a fresh session. Max exhausted the shared reasoning and text allowance in testing. |
-| Whole package with multiple questions | Astra writer, Sol critic, Astra revision and focused correction, Sol final check | Provisional policy for a single combined package. Individual answer limits still block unsuitable drafts. |
+| Multipart answers or application review | GPT-6.3 Astra Max | Strongest ready-answer count in the matched short list. Multipart detection uses question count and linked asks. |
+| Résumé, cover letter, tailoring and application edits | GPT-6.3 Astra High | Primary document writer. Screen all edits against career evidence. |
+| Whole package with zero or one question | Astra High writer, Astra Medium critic, Astra High revision and focused correction, Astra Medium final check | Bounded independent critique in a fresh session. Max exhausted the shared reasoning and text allowance in testing. |
+| Whole package with multiple questions | Astra High writer, Sol critic, Astra High revision and focused correction, Sol final check | Provisional policy for a single combined package. Individual answer limits still block unsuitable drafts. |
 | Research, evidence selection, personal explanations, choices and raw saved answer fields | Browser only | Existing personal exclusions and local checks remain in force. Direct posting and salary lookups avoid generation. |
 
-The saved answer pilot compared 15 configurations initially and six in the matched follow-up. Astra Max received six Good drafts and Sol Medium five across seven drafting requests apiece. The results did not establish a winning critic. Package critique and final review use separate sessions. Astra Max stays registered separately for its other tasks. Changing effort invalidates the old quote. The 15-role document comparison informed Sol selection. These are policy choices based on small fictional studies. They do not predict quality for a new job.
+The saved answer pilot compared 15 configurations initially and six in the matched follow-up. Astra Max received six Good drafts and Sol Medium five across seven drafting requests apiece. The results did not establish a winning critic. Package critique and final review use separate sessions. Astra Max stays registered separately for its other tasks. Changing effort invalidates the old quote. The 15-role document comparison informed the previous Sol selection. High is a requested trial. At the configured rates its input and output tokens cost four times as much as Sol tokens. A Codex writing trial cannot establish hosted performance or spending. These are policy choices based on small fictional studies. They do not predict quality for a new job.
 
 ## Hosted pilot
 
@@ -27,7 +28,7 @@ Count in ten-millionths of one USD. The maximum reservation includes one input t
 
 ### Revision request size
 
-The revision includes the original request, first draft, critique and local checks. Sol permits 56,000 serialized UTF-8 bytes for this step and Astra permits 40,000. All other stages keep the 32,000-byte limit. The full request is quoted without truncation. The maximum reservation stays within $0.50 per request. If a stage exceeds its limit, the preview identifies that stage and its byte count before requesting a quote. Earlier completed stages still count.
+The revision includes the original request, first draft, critique and local checks. Astra High permits 40,000 serialized UTF-8 bytes for this step. The alternate Sol transport retains its 56,000-byte limit. All other stages keep the 32,000-byte limit. The full request is quoted without truncation. The maximum reservation stays within $0.50 per request. If a stage exceeds its limit, the preview identifies that stage and its byte count before requesting a quote. Earlier completed stages still count.
 
 ### Operator procedure
 

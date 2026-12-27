@@ -1,3 +1,4 @@
+import LetterLibrary from './quality/LetterLibrary'
 import {createContext,useContext,useEffect,useRef,useState} from 'react'
 import {FoundationImport} from './FoundationControls'
 import {readProfileFile} from './career-profile.mjs'
@@ -73,6 +74,7 @@ export function ProfileDialog({Dialog,preview,actor}){
       <FoundationImport profile={profile} disabled={busy} onSave={p=>save(p,true)}/>
       {profile.library?.stars?.map((x,i)=><p key={i}>{x.label} · v{x.revision||1} · {x.ids.length} example matches</p>)}
     </details>}
+    {profile&&ready&&!error&&candidate===undefined&&<LetterLibrary profile={profile} job={{}} family="" disabled={busy} save={p=>save(p,true)}/>}
     {loading?<p role="status">Loading career profile…</p>:error?
       <button className={s.btn} onClick={()=>{select(undefined);refresh()}}>Reload saved profile</button>:
       ready&&<>

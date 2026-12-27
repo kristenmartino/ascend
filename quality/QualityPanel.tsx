@@ -1,4 +1,9 @@
-import {coverageNote} from './editorial.mjs'
+import WritingReview from './WritingReview'
+import {originalDraft,browserGenerator} from './original.mjs'
+import {writingRules} from './application-story.mjs'
+import {researchFor} from './automatic-research.mjs'
+import Research from './Research'
+import {coverageNote,repeatedProse} from './editorial.mjs'
 import {localWorkshop} from './local-writer.mjs'
 import {useEffect,useRef,useState} from 'react'
 import {prepare,renderPackage} from './package.mjs'
@@ -9,10 +14,12 @@ import {styleOptions} from './library.mjs'
 import {instructions} from './desktop.mjs'
 import s from './Quality.module.css'
 
-export default function QualityPanel({profile,job,ids,family,focus,sample,status,courseChoices,localGenerate}:any){
+export default function QualityPanel({profile,job,readPosting,ids,family,focus,sample,status,courseChoices,localGenerate}:any){
   const [questions,change]=useState<any[]>([])
   const [library,load]=useState<any>({})
   const [styleCodes,selectStyle]=useState<string[]>(profile.library?.styles||[])
+  const [reason,explain]=useState('')
+  const [autoResearch,choose]=useState(!!readPosting&&!sample)
   const [research,note]=useState({url:'',checkedOn:'',note:''})
   const [error,fail]=useState('')
   const [preview,show]=useState<any>()
@@ -72,29 +79,53 @@ export default function QualityPanel({profile,job,ids,family,focus,sample,status
     }catch{if(request===revision.current)fail('Choose a readable Career Library JSON file under 2 MB.')}
     finally{if(request===revision.current)wait(false)}
   }
-  function generate(preferredId?:string){
+  async function generate(preferredId?:string){
     invalidate()
+    const controller=new AbortController()
+    active.current=controller
     try{
-      const source=Object.values(research).some(Boolean)?{...research,company:job.company.trim()}:null
-      const ctx=prepare({styleCodes,preferredId,profile,job,family,focus,courseChoices,allowedIds:ids,questions,research:source,...library})
-      let draft=null,notice=''
+      const useAuto=autoResearch&&readPosting&&!sample
+      if(useAuto)progress('Checking the job and company…')
+      const found=useAuto?await researchFor(job,readPosting,controller.signal):null
+      if(controller.signal.aborted)return
+      const source=useAuto?found?.reference:Object.values(research).some(Boolean)?{...research,company:job.company.trim()}:null
+      const ctx=prepare({styleCodes,preferredId,reason,profile,job,family,focus,courseChoices,allowedIds:ids,questions,research:source,...library})
+      let draft=null,notice='',writingIssues={}
       try{draft=renderPackage(ctx)}catch(e){notice=e.message}
-      show({ctx,draft,notice})
-    }catch(e){fail(e.message)}
+      if(draft){
+        const generate=offline?localGenerate:status==='available'?browserGenerator((window as any).LanguageModel):undefined
+        if(generate){
+          const research=source?{reference:ctx.reference,message:found?.message||'Manually supplied source.'}:found
+          const result=await originalDraft(ctx.profile,ctx.role,ctx.plan,research,{generate,signal:controller.signal,
+            preferredId,focus,style:ctx.style.length?ctx.style:undefined,status:progress})
+          if(controller.signal.aborted)return
+          draft={...draft,resume:result.resume,coverLetter:result.coverLetter,letterIds:result.trace.letter[0]||[]}
+          writingIssues={summaryIssue:result.summaryIssue,letterIssue:result.letterIssue}
+          if(!result.coverLetter)notice=result.notice
+        }
+      }
+      show({ctx,draft,notice,writingIssues,researchMessage:found?.message})
+    }catch(e){if(!controller.signal.aborted)fail(e.message)}
+    finally{if(active.current===controller)cancel()}
   }
   const ctx=preview?.ctx,draft=preview?.draft
   const update=(i:number,patch:any)=>{invalidate();change(questions.map((q,j)=>i===j?{...q,...patch}:q))}
   return <details className={s.panel}>
     <summary>Plan the full application</summary>
     <p>Compare the job’s priorities with your selected examples. This preview stays in this tab. It never updates your materials or answers.</p>
-    {!sample&&<details><summary>Career Library and employer research</summary>
-      <p>Optional, matching snapshots only. Story topics help rank evidence. Raw preferences stay private. Only the writing options you select and the dated employer note guide the device writer.</p>
+    {!sample&&<>
+      <Research {...{job,readPosting,research}} automatic={autoResearch} chooseAuto={enabled=>{invalidate();choose(enabled)}} update={source=>{invalidate();note(source)}}/>
+      <label>Why this company or role? · Optional
+        <textarea rows={3} maxLength={400} placeholder="What caught your attention? Is there a customer, product or problem you care about?" value={reason}
+          onChange={e=>{invalidate();explain(e.target.value)}}/>
+      </label>
+      <small>For this application only. AI review uses this reason, your saved letter instructions and the selected employer detail. Hosted review shares them with the selected providers.</small>
+      <details><summary>Career Library files</summary>
+      <p>Optional, matching snapshots only. Story topics help rank evidence. Raw preferences stay private. Select writing options below.</p>
       {['stories','preferences','libraryProfile'].map((key,i)=><label key={key}>{['Interview stories','Résumé preferences','Earlier profile matching the story file (optional)'][i]}
         <input type="file" accept=".json" disabled={busy} onChange={e=>read(key,e.target.files?.[0])}/></label>)}
-      {Object.keys(research).map((key,i)=><label key={key}>{['Public employer source','Date checked','Relevant employer detail'][i]}
-        <input type={['url','date','text'][i]} value={research[key]} maxLength={i===2?500:1000}
-          onChange={e=>{invalidate();note({...research,[key]:e.target.value})}}/></label>)}
-    </details>}
+      </details>
+    </>}
     <details><summary>Writing preferences · {styleCodes.length} selected</summary>
       <p>Choose how the writer and reviewer should approach this application. Preview the package to see suggestions from a matching preference file.</p>
       {styleOptions.map(({code,label,instruction})=><label key={code} className={s.option}>
@@ -111,10 +142,16 @@ export default function QualityPanel({profile,job,ids,family,focus,sample,status
     </div>)}
     <div className={s.actions}>
       <button type="button" disabled={busy||questions.length>=12} onClick={()=>{invalidate();change([...questions,{label:'',limit:0}])}}>Add a question</button>
-      <button type="button" disabled={busy} onClick={()=>generate()}>Preview package</button>
+      <button type="button" disabled={busy||!!stage} onClick={()=>generate()}>Preview package</button>
+      {stage&&!preview&&<button type="button" onClick={cancel}>Cancel · {stage}</button>}
     </div>
     {error&&<p role="alert">{error}</p>}
     {ctx&&<section aria-label="Package preview">
+        <details><summary>How Ascend writes the two drafts</summary><ol>{writingRules.map(rule=><li key={rule}>{rule}</li>)}</ol></details>
+      <h4>Cover letter guidance for AI review</h4>
+      {ctx.reference?<p>{ctx.reference.note}<small>{preview.researchMessage||ctx.reference.url+' · Checked '+ctx.reference.checkedOn}</small></p>:
+        <p>{preview.researchMessage||'Posting only. Add a dated company source for research beyond the job description.'}</p>}
+      {ctx.style.map((line,i)=><small key={i}>{line}</small>)}
       <h4>What the job calls for</h4>
       {ctx.hints.notice&&<p>{ctx.hints.notice}</p>}
       {ctx.strategy.priorities.map(({text,ids},i)=><div className={s.priority} key={i}>
@@ -127,12 +164,13 @@ export default function QualityPanel({profile,job,ids,family,focus,sample,status
               onClick={()=>generate(id)}>{(ctx.strategy.preferredId||draft?.letterIds[0])===id?'Lead example':'Lead with this example'}</button>
           </div>})}
       </div>)}
+      <WritingReview {...preview.writingIssues}/>
       {preview.notice&&<p role="alert">{preview.notice}</p>}
       {draft&&<>
         <h4>Drafts for review</h4>
-        <p>These drafts use the selected evidence. They haven’t received a writing or factual review.</p>
+        <p>{draft.coverLetter?'Original on-device draft. Review the summary and proposed wording.':'Résumé and evidence preview. Request an AI review for an original letter.'}</p>
         <details><summary>Résumé</summary><pre>{draft.resume}</pre></details>
-        <details><summary>Cover letter</summary><pre>{draft.coverLetter}</pre><small>Sources · {draft.letterIds.join(', ')}</small></details>
+        {draft.coverLetter&&<details><summary>Cover letter</summary><pre>{draft.coverLetter}</pre><small>Sources · {draft.letterIds.join(', ')}</small></details>}
         {draft.answers.map((a,i)=><div className={s.priority} key={i}><b>{a.label}</b>
           <pre>{a.text||'No answer drafted'}</pre><small>{a.text.length} / {a.limit} · {a.ids.join(', ')} {a.review}</small></div>)}
       </>}
@@ -157,6 +195,7 @@ export default function QualityPanel({profile,job,ids,family,focus,sample,status
             {alternative.editorialChange.omittedAttribution&&' The answer keeps your contribution and leaves the separate implementation credit in the source notes.'}</p>}
           <p>Source IDs are suggestions. Check attribution, numbers, limits and any proposed actions.</p>
           {alternative.limitations.length>0&&<p>Check these statements of limited experience · {alternative.limitations.join(', ')}</p>}
+          {repeatedProse(alternative.draft.coverLetter,alternative.draft.resume)&&<p role="alert">The letter still repeats a résumé passage. Check whether a decision or personal connection would add more.</p>}
           <pre>{alternative.draft.resume}</pre><pre>{alternative.draft.coverLetter}</pre>
           {alternative.draft.answers.map((text,i)=><div key={i}><b>{questions[i].label}</b><pre>{text}</pre>
             <small>{coverageNote(questions[i].label,text,alternative.draft.coverLetter)}</small>

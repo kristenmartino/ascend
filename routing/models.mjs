@@ -1,6 +1,7 @@
 // The registry is a capability owned by the host, never read from a job,
 // a saved preference, prompt text, URL, or provider response.
 const plans = {
+  primary: ['openai','gpt-6.3-astra','high','Astra High'],
   sol: ['openai','gpt-6.2-sol','medium','Sol Medium'],
   astra: ['openai','gpt-6.3-astra','max','Astra Max'],
   critic: ['openai','gpt-6.3-astra','medium','Astra Medium'],
@@ -9,14 +10,14 @@ const plans = {
 }
 const registry = new WeakMap()
 const stages = {
-  resume: {editor:'sol', repair:'sol'},
-  letter: {editor:'sol', repair:'sol'},
+  resume: {editor:'primary', repair:'primary'},
+  letter: {editor:'primary', repair:'primary'},
   answer: {writer:'sol', editor:'sol'},
-  application: {editor:'sol', reviewer:'astra', research:'device'},
-  package: {writer:'sol', critic:'critic', revision:'sol', correction:'sol', audit:'critic'},
+  application: {editor:'primary', reviewer:'astra', research:'device'},
+  package: {writer:'primary', critic:'critic', revision:'primary', correction:'primary', audit:'critic'},
   explanation: {guide:'device'},
   evidence: {selector:'device'},
-  tailoring: {writer:'sol'}
+  tailoring: {writer:'primary'}
 }
 
 export function plan({task,persona,limit=undefined,complex=false}){
@@ -27,8 +28,6 @@ export function plan({task,persona,limit=undefined,complex=false}){
     if(limit!=null&&limit<=165)key='hydrogen'
     else if(complex)key='astra'
   }
-  if(complex&&task==='application'&&persona==='editor')key='astra'
-  if(complex&&task==='package'&&['writer','revision','correction'].includes(persona))key='astra'
   // A fresh, different reviewer for a complex package. This is a policy
   // choice, not a claim about independent critic benchmark scores.
   if(complex&&task==='package'&&['critic','audit'].includes(persona))key='sol'

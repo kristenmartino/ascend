@@ -24,8 +24,8 @@ test('fictional profile supports baseline composition across twelve roles in thr
   for (const family of families) assert.equal(cases.filter(x => x.family === family).length,4)
   const runs = cases.map(({id,job,questions}) => {
     const doc = compose(profile,job,planDraft(profile,job))
-    assert.ok(doc.coverLetter.includes(job.company))
-    return {id,arm:'A',...doc,answers:questions.map(() => 'Fictional test answer.')}
+    assert.equal(doc.coverLetter,'')
+    return {id,arm:'A',...doc,coverLetter:'Fictional test letter for '+job.company,answers:questions.map(() => 'Fictional test answer.')}
   })
   const result = blind(cases,runs,seed)
   const report = score(result,result.review.map(record => ballot(record,[])))

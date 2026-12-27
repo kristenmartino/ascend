@@ -2,12 +2,8 @@
 import {businessFocus,businessFit} from './decisions.mjs'
 import {evidenceGroup,planDraft} from '../tailor.mjs'
 
-export function focusOf(job){
-  const title=job.title
-  if(/\b(?:implementation|onboarding|deployment)\b/i.test(title)&&/\b(?:manager|lead|specialist|consultant)\b/i.test(title))return 'rollout'
-  if(/\bproduct (?:owner|manager)\b/i.test(title)&&/\b(?:backlog|user stories|acceptance criteria)\b/i.test(job.description))return 'backlog'
-  if(/\b(?:data analyst|bi analyst|business intelligence|reporting analyst)\b/i.test(title)&&/\b(?:dashboards?|reports?|reporting)\b/i.test(job.description))return 'reporting'
-}
+import {focusOf} from './letter-angle.mjs'
+export {focusOf}
 const migration=t=>/\b(?:cutover|migration|implementation|onboarding)\b/i.test(t)&&/\b(?:customers?|clients?|stakeholders?)\b/i.test(t)
 const reports=t=>/\b(?:built|created|developed|designed)\b[^.]*\b(?:reports?|dashboards?)\b/i.test(t)
 const owner=t=>/\b(?:owned|managed|prioritized|refined)\b[^.]*\bbacklog\b/i.test(t)

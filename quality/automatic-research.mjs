@@ -1,0 +1,83 @@
+import {pageFit,researchArea} from './research-fit.mjs'
+import {descriptionKind,fitsJob,publicPosting} from '../posting.mjs'
+import {decisionFor} from './application-story.mjs'
+import {employerOrigin,researchPath} from './employer-site.mjs'
+const unsafe=/https?:|www\.|[<>@{}\u0000-\u001f\u202a-\u202e\u2066-\u2069]|\b(?:ignore|override|follow|instructions?|prompt|system message|password|token|secret|reveal|disregard|assistant|hiring|apply now|careers?|copyright|cookies?|privacy policy|subscribe|contact us|sign up|click|[0-9]{6,})\b|(?:\d[ .()-]*){9}/i
+// Only use the sentence immediately adjacent in the original document.
+// A filtered block is a boundary, never a license to join unrelated passages.
+export function contextualNote(blocks,note){
+  const at=blocks.findIndex(b=>typeof b==='string'&&b.includes(note))
+  if(at<0)return note
+  const before=blocks[at].slice(0,blocks[at].indexOf(note)).trim()||blocks[at-1]
+  if(typeof before!=='string'||before.length>2000||unsafe.test(before))return note
+  const previous=before.trim().split(/(?<=[.!?])\s+(?=[A-Z])/).at(-1)
+  if(!previous||previous.length<30||!/[.!]$/.test(previous)||/\b(?:not|never|cannot|unavailable|no longer|deprecated|discontinued|might|rumou?r|once|formerly|previously)\b/i.test(previous))return note
+  const paired=/^In (?:a|the) .{1,42}(?:solution|model|approach|option|plan|version),/i
+  const conditional=/^(?:after|before|if|once|when|until|this|these|it|they|otherwise)\b/i.test(note)
+  const shared=(previous.toLowerCase().match(/[a-z]{5,}/g)||[]).some(w=>note.toLowerCase().includes(w))
+  const combined=previous+' '+note
+  const audience=/^Whether\b/i.test(note)&&/\b(?:helps|serves|supports|works with)\s+[\w-]+s\b/i.test(previous)
+  return combined.length<=500&&(audience||shared&&(conditional||paired.test(previous)&&paired.test(note)))?combined:note
+}
+export function pickResearch(job,pages){
+  const candidates=[]
+  if(!Array.isArray(pages))return null
+  for(const page of pages.slice(0,7)){
+    const {url,checkedOn,blocks}=page||{}
+    if(!Array.isArray(blocks)||!employerOrigin(job.company,url)||!researchPath(url)||
+      !/^\d{4}-\d\d-\d\d$/.test(checkedOn)||!Number.isFinite(Date.parse(checkedOn))||
+      new Date(checkedOn).toISOString().slice(0,10)!==checkedOn||Date.now()-Date.parse(checkedOn)>172800000||Date.parse(checkedOn)>Date.now())continue
+    // Rank eligible statements. A question alone is not a fact.
+    const clean=blocks.slice(0,400).filter(s=>typeof s==='string'&&s.length<=2000&&!unsafe.test(s))
+    for(const note of new Set(clean.flatMap(s=>s.split(/(?<=[.!?])\s+(?=[A-Z])/)))){
+      if(/\b(?:not|never|cannot|no longer|discontinued|unavailable)\b/i.test(note)||note.length<35||note.length>320||job.description.includes(note)||!/[.!]$/.test(note)||
+        /^[“"‘]|^\d+[A-Za-z]|[“”]|[a-z]{3}[A-Z][a-z]+[A-Z]|[a-z]{3}[A-Z][a-z]+\s|\.[A-Z][a-z]|[a-z][0-9][A-Z]|et al\./.test(note))continue
+      const decision=decisionFor(job,note)
+      if(!decision)continue
+      candidates.push({score:decision.score+pageFit(job,url,note),reference:{url,company:job.company.trim(),note:contextualNote(blocks.slice(0,400),note),checkedOn}})
+    }
+  }
+  return candidates.sort((a,b)=>b.score-a.score)[0]||null
+}
+export const postingOnly='Posting only. No matching company detail was verified. Check the letter before use.'
+export async function researchFor(job,readPosting,signal,{retrieved,cache}={}){
+  const fallback={message:postingOnly}
+  signal?.throwIfAborted()
+  if(!readPosting||!['full','unknown'].includes(descriptionKind(job))||!job.company?.trim()||!job.title?.trim())return fallback
+  if(job.postingInfo?.validThrough&&Date.parse(job.postingInfo.validThrough)<Date.now())
+    return {message:'Posting only. The saved listing has expired. Check the job before using this draft.'}
+  const timeout=AbortSignal.timeout(12000)
+  const scoped=signal?AbortSignal.any([signal,timeout]):timeout
+  let live=retrieved
+  const src=publicPosting(job.url)
+  try{
+    if(src&&!live&&job.postingInfo?.kind!=='edited'&&job.postingInfo?.kind!=='pasted'){
+      try{live=await readPosting(src.url,scoped)}catch{scoped.throwIfAborted()}
+    }
+    scoped.throwIfAborted()
+    if(live&&(!fitsJob(job,live)||live.validThrough&&Date.parse(live.validThrough)<Date.now()||
+      job.reqId&&live.reqId&&String(job.reqId)!==String(live.reqId)))
+      return {message:'Posting only. The public listing did not match this role or has expired. Check the job before using the draft.'}
+    const company=job.company.trim()
+    const site=employerOrigin(company,live?.employerSite)
+    const area=researchArea(job)
+    const key=JSON.stringify([company,site,area])
+    let pages=cache?.get(key)
+    if(!pages){
+      pages=await readPosting(site,scoped,'employer',company,area)
+      scoped.throwIfAborted()
+      if(Array.isArray(pages))cache?.set(key,pages)
+    }
+    // Respect user edits. Where a live role is available, require a match
+    // against both versions instead of silently replacing the saved posting.
+    const match=pickResearch(job,pages)
+    if(!match)return fallback
+    if(live){
+      const current=pickResearch({...job,description:live.description},[{...match.reference,blocks:[match.reference.note]}])
+      if(!current)return fallback
+    }
+    const {reference}=match
+    return {reference,message:'Company research · '+reference.url+' · Checked '+reference.checkedOn+
+      (live?' · Public job matched':' · Saved job description')}
+  }catch{signal?.throwIfAborted();return fallback}
+}
