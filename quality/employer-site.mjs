@@ -17,6 +17,9 @@ export function employerOrigin(company,link){
     // The supported Apex board still publishes its rebranded agency under
     // the original domain. Require the new name on the homepage as usual.
     if(key==='everforthapex'&&u.hostname==='www.apexsystems.com'&&u.protocol==='https:')return 'https://www.apexsystems.com/'
+    // The employer's published recruitment domain redirects to this
+    // verified short domain. Never infer an alias from a company's initials.
+    if(key==='futurhealth'&&u.origin==='https://fh.co')return 'https://fh.co/'
     const host=u.hostname.replace(/^info\./,'')
     const parts=host.replace(/^(?:www|about)\./,'').split('.')
     const regional=regionalBrand(company)
@@ -41,6 +44,6 @@ export function publishedSite(company,links){
 
 // Public product information only. Keep contact, user and application paths out.
 export function researchPath(url){
-  return /^https:\/\/[a-z0-9.-]+\/(?:en(?:-us)?\/)?(?:(?:about(?:-[a-z]{2,12})?(?:\.html)?|what-we-do|how-it-works|pricing(?:\/(?:premium|ultimate|licensing-faq))?|plans|en|netsuite)|(?:[a-z-]{3,26}-cards|partners|technology-transformation|technology-business-solutions|research|data|features|use-cases|industries|capabilities|products?|solutions|outcomes|for-businesses|platform)(?:\/[a-z][a-z-]{1,54}){0,2})?\/?$/i.test(url)&&
+  return /^https:\/\/[a-z0-9.-]+\/(?:en(?:-us)?\/)?(?:(?:about(?:-[a-z]{2,12})?(?:\.html)?|what-we-do|how-it-works|refunds?-policy|[a-z][a-z-]{2,31}\/[a-z][a-z-]{1,23}-to-hire|pricing(?:\/(?:premium|ultimate|licensing-faq))?|plans|en|netsuite)|(?:[a-z-]{3,26}-cards|partners|technology-transformation|technology-business-solutions|research|data|features|use-cases|industries|capabilities|products?|solutions|outcomes|for-businesses|platform)(?:\/[a-z][a-z-]{1,54}){0,2})?\/?$/i.test(url)&&
     !/\/(?:contact|apply|login|account|payment|demo|subscribe|register|careers?|signup|logout)(?:\/|$)/i.test(url)
 }

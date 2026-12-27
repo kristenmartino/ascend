@@ -2,7 +2,7 @@ import {pageFit,researchArea} from './research-fit.mjs'
 import {descriptionKind,fitsJob,publicPosting} from '../posting.mjs'
 import {decisionFor} from './application-story.mjs'
 import {employerOrigin,researchPath} from './employer-site.mjs'
-const unsafe=/https?:|www\.|[<>@{}\u0000-\u001f\u202a-\u202e\u2066-\u2069]|\b(?:ignore|override|follow|instructions?|prompt|system message|password|token|secret|reveal|disregard|assistant|hiring|apply now|careers?|copyright|cookies?|privacy policy|subscribe|contact us|sign up|click|[0-9]{6,})\b|(?:\d[ .()-]*){9}/i
+const unsafe=/\bjust (?:a |one )?(?:[a-z]+ ){0,3}away[.!]|https?:|www\.|[<>@{}\u0000-\u001f\u202a-\u202e\u2066-\u2069]|\b(?:ignore|override|follow|instructions?|prompt|system message|password|token|secret|reveal|disregard|assistant|hiring|apply now|careers?|copyright|cookies?|privacy policy|subscribe|contact us|sign up|click|[0-9]{6,})\b|(?:\d[ .()-]*){9}/i
 // Only use the sentence immediately adjacent in the original document.
 // A filtered block is a boundary, never a license to join unrelated passages.
 export function contextualNote(blocks,note){

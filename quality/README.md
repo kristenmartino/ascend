@@ -103,3 +103,7 @@ Run the intercepted fixture on a fictional hosted build with `ASCEND_AUTO_FIXTUR
 For coordinated previews, the displayed résumé uses a neutral summary heading. The proposed topic still goes through the independent audit. Selection keeps the first five foundation choices and brings in applicable employment for professional questions and role-specific responsibilities within the same 12-record limit. Broad course matches alone do not add project bullets. An independent demonstration cannot supply an employment skill. Only consistently repeated capitalization of the same employer name in the posting can change greeting case.
 
 The preview distinguishes a reviewer objection from missing or inconsistent review data and unverifiable excerpts. It shows only locally defined messages, withholds the complete package on failure, and makes no repair request. A provider error stops the batch even if its text resembles a local validation message.
+
+### Publisher checks for service pages
+
+Discovery can follow public placement and refund-policy links found on a matched homepage. A service description appended to the company title requires a matching listing host and a second reference to the brand in the page body. Short domains require an independently verified publisher mapping. Never guess initials or accept an arbitrary third-party redirect. A policy may describe a conditional outcome. Preserve those conditions and keep the applicant’s past work separate. Use the posting alone when the match fails.

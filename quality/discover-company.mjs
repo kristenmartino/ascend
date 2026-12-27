@@ -62,8 +62,12 @@ export async function discoverCompany(company,site='',request=fetch,read=company
     tried.add(url)
     try{page=await read(url)}catch(error){
       const local=/^\/en(?:-us)?\/?$/i.test(error?.homepage||'')
-      const next=local?new URL(error.homepage,url).href:employerOrigin(company,error?.homepage)
-      if(!next||tried.has(next)||(!local&&(new URL(error.homepage).href!==next||!error.homepage.startsWith('https://'))))continue
+      // Only allow this exact published move to the independently verified
+      // canonical site. The intermediate marketing host is never fetched.
+      const canonical=origin===employerOrigin(company,site)&&brand(company)==='futurhealth'&&url==='https://futurhealth.com/'&&
+        error?.homepage==='https://landing.fh.co/'?'https://fh.co/':''
+      const next=canonical||(local?new URL(error.homepage,url).href:employerOrigin(company,error?.homepage))
+      if(!next||tried.has(next)||(!canonical&&!local&&(new URL(error.homepage).href!==next||!error.homepage.startsWith('https://'))))continue
       // A single same-brand move. The reader resolves and checks every
       // address again, even for a www redirect.
       tried.add(next)
@@ -74,7 +78,12 @@ export async function discoverCompany(company,site='',request=fetch,read=company
       brand(s)===brand(company)||brand(s.replace(/\s+\(formerly [^()]{2,65}\)$/i,''))===brand(company)||brand(s.replace(/\s+(?:pharmacy|healthcare|business|software|technology|financial|payment|data|digital)(?:\s+(?:solutions|services|systems))?$/i,''))===brand(company))
     const host=new URL(url).hostname.replace(/^www\./,'')
     const parent=regionalBrand(company)
-    const named=page.names?.some(s=>identity(s)||s.toLowerCase().startsWith(host+' ')||
+    // A publisher can append a short service description to its name.
+    // Require the listing origin and a second, explicit use in the body.
+    const described=employerOrigin(company,site)===origin&&host===new URL(origin).hostname.replace(/^www\./,'')&&
+      page.names?.some(n=>brand(n.replace(/ (?:[a-z-]+ ){1,3}(?:management|scheduling|staffing)$/i,''))===brand(company))&&
+      page.blocks.some(t=>(' '+t.toLowerCase()+' ').includes(' use '+company.toLowerCase()+' to '))
+    const named=described||page.names?.some(s=>identity(s)||s.toLowerCase().startsWith(host+' ')||
       (parent&&host.split('.')[0]===parent+'global'&&brand(s.split(' ')[0])===parent))
     const declaration=page.blocks.some(s=>{
       const start=s.match(/^(.{3,70}?) (?:is|provides|offers|helps|enables|delivers)\b/i)
@@ -84,6 +93,8 @@ export async function discoverCompany(company,site='',request=fetch,read=company
     const results=[{url,blocks:page.blocks,checkedOn:page.checkedOn}]
     const score=link=>{
       const path=new URL(link).pathname
+      if(/-to-hire\/?$/.test(path)&&area==='sales')return 9
+      if(/^\/refunds?-policy\/?$/.test(path)&&area==='billing')return 9
       // A specific workflow is more useful than a general platform tour.
       if(/^\/(?:pricing|netsuite)\/?$/.test(path))return 8
       if(/^\/partners\/.*overview\/?$/.test(path))return 7
