@@ -292,3 +292,44 @@ test('dashboard possession requires evidence of use, including when the employer
   assert.equal(Boolean(draft.coverLetter),accepted,last)
  }
 })
+
+test('a proposed dashboard can reach independent review but an existing one needs evidence',async()=>{
+ const listing={...job,description:job.description.replace(/dashboards?/gi,'reports')+' Experience creating dashboards is preferred.'}
+ for(const [last,eligible] of [
+   ['I would build a sales dashboard to compare both dates.',true],
+   ['I would build the sales dashboard to compare both dates.',true],
+   ["I'd design the weekly sales dashboard for store managers.",true],
+   ['I could create the dashboard to compare both dates.',true],
+   ['I would check the sales dashboard to compare both dates.',false],
+   ['I would rebuild the sales dashboard to compare both dates.',false],
+   ['I would build the existing sales dashboard to compare both dates.',false],
+   ['I would build the sales dashboard you already use.',false],
+   ['I would build your sales dashboard to compare both dates.',false],
+   ['I would build the sales dashboard and check your operations dashboard.',false],
+   ['I would build the sales dashboard. I would check the operations dashboard.',false],
+   ['I would check the dashboard and then build a report.',false],
+   ['I would build a report using the sales dashboard.',false],
+   ['I would build the report using the sales dashboard.',false],
+   ['I would build the report around the sales dashboard.',false],
+   ['I would create the dashboard for managers. I would compare your dashboard with it.',false]
+ ]){
+   let reviewed=0
+   const replies=[choice,line,history,{...future,last},{...future,last}]
+   const draft=await originalDraft(profile,listing,plan,null,{generate:async({data})=>{
+     const packet=JSON.parse(data)
+     if(!packet.sentences)return replies.shift()
+     if(JSON.stringify(packet.sentences).includes(last.slice(0,-1)))reviewed++
+     return ok
+   }})
+   assert.equal(Boolean(draft.coverLetter),eligible,last)
+   assert.equal(reviewed,eligible?1:0,last)
+ }
+})
+test('a proposed dashboard remains subject to a factual veto',async()=>{
+ const listing={...job,description:job.description.replace(/dashboards?/gi,'reports')}
+ const proposed={...future,last:'I would build the sales dashboard to compare both dates.'}
+ const replies=[choice,line,ok,history,proposed,{...ok,supported:false},null,proposed,{...ok,supported:false},null]
+ const draft=await originalDraft(profile,listing,plan,null,{generate:async()=>replies.shift()})
+ assert.equal(draft.coverLetter,'')
+ assert.deepEqual(draft.trace.letter,[])
+})
