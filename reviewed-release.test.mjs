@@ -5,6 +5,11 @@ import {registerHooks} from 'node:module'
 // Test both the build setting and the independent runtime setting. These
 // environment changes only affect this isolated Node test process.
 test('reviewed builds require an explicit workspace opt-in, one send and current proof',async()=>{
+  delete process.env.ASCEND_REVIEWED_DELIVERY
+  process.env.VERCEL_ENV='production'
+  assert.equal((await import('./next.config.mjs?production')).default.env.ASCEND_REVIEWED_DELIVERY,'single')
+  delete process.env.VERCEL_ENV
+  assert.equal((await import('./next.config.mjs?unknown')).default.env.ASCEND_REVIEWED_DELIVERY,'held')
   process.env.ASCEND_REVIEWED_DELIVERY='single'
   process.env.VERCEL_ENV='preview'
   assert.equal((await import('./next.config.mjs?preview')).default.env.ASCEND_REVIEWED_DELIVERY,'held')
