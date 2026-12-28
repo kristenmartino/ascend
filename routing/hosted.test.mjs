@@ -602,3 +602,22 @@ test('full revisions fit the HTTP and reservation limits with exact UTF-8 accoun
     assert.throws(()=>prepare(writer),{code:'HOSTED_SIZE',limit:32000})
   }
 })
+
+test('complex Sol package critique and factual review allow time for generation and settlement',async t=>{
+  const {clientWait,providerWait}=await import('./packet.mjs')
+  const waits=[]
+  t.mock.method(AbortSignal,'timeout',ms=>{waits.push(ms);return new AbortController().signal})
+  for(const persona of ['critic','audit']){
+    const route=plan({task:'package',persona,complex:true})
+    const ticket={model:route.model}
+    assert.equal(route.model,'gpt-6.2-sol')
+    assert.equal(providerWait(route.model,route),90000)
+    assert.equal(clientWait({action:'dispatch',ticket,packet:route}),125000)
+    assert.equal(clientWait({action:'quote',ticket,packet:route}),57000)
+    await generate(route,'{}','mock',async()=>Response.json({ok:true}))
+  }
+  assert.deepEqual(waits,[90000,90000])
+  const answer=plan({task:'answer',persona:'writer'})
+  assert.equal(providerWait(answer.model,answer),35000)
+  assert.equal(clientWait({action:'dispatch',ticket:{model:answer.model},packet:answer}),57000)
+})

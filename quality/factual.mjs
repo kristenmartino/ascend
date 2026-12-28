@@ -39,6 +39,21 @@ function historicAction(line){
   // Distinguish the verb "saved" from the object "the saved record".
   return action.test(line.replace(/\b(?:the|a|each|final|video|web|kiosk|by) cut(?=[.,]| (?:and|after|on|to)\b)/ig,'').replace(/\b(?:could|would|might) be sold\b/gi,'').replace(/\bsaved (?=(?:booking|file|record|order|query|state|draft|entry)s?\b)/gi,''))
 }
+// Calendar days in an explicitly hypothetical month-crossing question are
+// inputs to a proposed check. Match the complete question, with no dates,
+// actors, results or quantities outside the two conditional date fields.
+const daysInMonth={january:31,february:29,march:31,april:30,may:31,june:30,
+  july:31,august:31,september:30,october:31,november:30,december:31}
+function hypotheticalDates(line){
+  if(!proposedOnly(line))return false
+  const parts=line.toLowerCase().replace(/[.?]$/,'').split(' if ')
+  if(parts.length!==2||!/^i would ask (?:the people who maintain (?:each|the) (?:tracker|report|spreadsheet)|the team|the report owners) which month they would count (?:a|an|the) (?:visit|sale|order|payment|transaction|record|invoice) in$/.test(parts[0]))return false
+  const fields=parts[1].split(' and ')
+  return fields.length===2&&fields.every(field=>{
+    const match=/^the (?:service|documentation|order|invoice|posting|payment|transaction|entry|completion|delivery) date is ([a-z]+) ([1-9]|[12][0-9]|3[01])$/.exec(field)
+    return match&&Object.hasOwn(daysInMonth,match[1])&&Number(match[2])<=daysInMonth[match[1]]
+  })
+}
 function past(line){
   const bare=firstPerson(line)
   return (bare&&bare!==line)||pastStatement.test(line)||line.match(ownership)||historicAction(line)||/\d|\b(?:certified|licensed|in production|production users|paid clients|customers|employed|years? of experience)\b/i.test(line)
@@ -237,6 +252,7 @@ export function checkPassage(ctx,text,ids){
       issues.push(index+1)
       continue
     }
+    if(!mentioned.length&&/\d/.test(line)&&hypotheticalDates(line))continue
     if(!past(line)&&!line.match(rank)&&!/\b(?:never|did not|didn't|haven't|was not|wasn't|were not|weren't)\b/i.test(line)&&!/\b(?:my|our|myself|personally|previously)\b/i.test(line)){
       const claim=tokens(line)
       if(authorityClaim(claim)&&!sources.some(e=>!expandedAuthority(tokens(e.text),claim,(e.limits||[]).map(tokens))))issues.push(index+1)
