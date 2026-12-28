@@ -64,7 +64,7 @@ export default function StrategyPreview({profile,readPosting,disabled,visible}:a
  return <div hidden={!visible}><details className={s.panel}>
    <summary>Compare tailored drafts</summary>
    <p>Paste up to five public job links. Ascend checks each posting and looks for a company source. If none matches, it uses the posting alone.</p>
-   <p>Astra High writes and revises both documents. With critique and factual review, a job normally uses four paid requests. A flagged letter can receive one targeted correction and a fresh full review, for up to six paid requests per job. OpenAI receives job text, a research note when available, writing preferences, relevant skills and up to twelve career examples with scope limits. Ascend adds contact details and your career timeline locally. The résumé targets two pages and keeps each position with its dates.</p>
+   <p>Astra High writes and revises both documents. With critique and factual review, a job normally uses four paid requests. A copied résumé summary or a flagged letter can receive one targeted correction per job, followed by a fresh review of both documents. Each job uses at most six paid requests. OpenAI receives job text, a research note when available, writing preferences, relevant skills and up to twelve career examples with scope limits. Ascend adds contact details and your career timeline locally. The résumé targets two pages and keeps each position with its dates.</p>
    <label>Public job links<textarea rows={5} value={input} onChange={e=>edit(e.target.value)} disabled={busy}/></label>
    {!profile&&<p>Connect a career profile to prepare drafts.</p>}
    {!automatic&&<p>Enable hosted drafting to use this preview.</p>}

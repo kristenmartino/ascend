@@ -45,10 +45,6 @@ export function planReviewMessage(error){
 function requireValue(ok,reason,letterIssue){
   if(!ok)throw Object.assign(new PlanReviewError('Application plan needs review. '+reason),{letterIssue})
 }
-function originalProse(name,parts,text,inputs){
-  if(inputs.some(input=>repeatedProse(text,input)))
-    requireValue(false,'Rewrite copied '+name+' wording.',name==='letter'?copiedParagraphs(parts,inputs):undefined)
-}
 export function requireHeading(heading){
   requireValue(valid(heading)&&heading.length<=74,'Check the subject heading.')
 }
@@ -73,6 +69,7 @@ export function reviewPlan(request,result){
       !/\b(?:certified|director|president|senior|manager|chief|lead|expert)\b/i.test(result.heading),'Check the subject heading.')
   }
   const units=[]
+  let summaryCopy
   for(const [name,parts] of Object.entries({summary,letter,answers})){
     const text=parts.map(p=>p.text).join(' ')
     requireValue(text.length<=(name==='summary'?650:name==='letter'?2300:120000),'Check '+name+' length.')
@@ -85,7 +82,13 @@ export function reviewPlan(request,result){
     }
     if(!parts.length)continue
     const records=cited(parts).map(id=>pool.get(id))
-    originalProse(name,parts,text,[...records.map(r=>r.text),...units.map(u=>u.text),request.role.description,request.source?.note||''])
+    const inputs=[...records.map(r=>r.text),...units.map(u=>u.text),request.role.description,request.source?.note||'']
+    if(inputs.some(input=>repeatedProse(text,input))){
+      // Defer only this diagnostic until all structural checks finish. A
+      // second problem must never authorize a partial, metered rewrite.
+      if(name==='summary')summaryCopy=copiedParagraphs(parts,inputs)
+      else requireValue(false,'Rewrite copied '+name+' wording.',name==='letter'&&!summaryCopy?copiedParagraphs(parts,inputs):undefined)
+    }
     const bundles=name==='answers'?parts.map(p=>[p]):[parts]
     for(const [i,rows] of bundles.entries()){
       const context=name==='summary'?{heading:result.heading}:{company:request.role.company,title:request.role.title,source:request.source}
@@ -96,6 +99,7 @@ export function reviewPlan(request,result){
   requireValue(cited(summary).length>=2&&cited(summary).includes(ids[0])&&cited(letter).some(id=>cited(summary).includes(id)&&!pool.get(id).independent),
     'Link the opening to the lead and the letter to verified experience.')
   requireValue(units[1].text.toLowerCase().includes(request.role.company.toLowerCase()),'Identify the employer in the letter.')
+  if(summaryCopy)throw Object.assign(new PlanReviewError('Application plan needs review. Rewrite copied summary wording.'),{summaryCopy})
   return units
 }
 
