@@ -79,6 +79,11 @@ export async function releaseStore(store,input,phase,actor,channel,budget){
   }}
   const log=journal('','server',bounded,fetch,()=>budget.timeout(4000),()=>store.candidate(member_id)?member_id:null)
   return {...store,log,held:false,deferred:verified,
+    async viewerOwner(initial){
+      if(!supervised||phase!=='send'||!store.candidate(member_id)||await store.account()!==actor)return false
+      if(initial&&(await control('prepare'))?.ready!==true)return false
+      return store.candidate(member_id)
+    },
     boundaryRun:repeat?job.dispatch.id:null,
     write:(rev,data,event)=>log.project(member_id,rev,data,event),
     async beforeApplication(){

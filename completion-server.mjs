@@ -1,3 +1,4 @@
+import {viewerOrigin} from './viewer-state.mjs'
 import {media,stages,validFrame} from './completion-view.mjs'
 import {boardMatches,reviewedQuestions} from './greenhouse-menus.mjs'
 
@@ -13,17 +14,38 @@ export async function completeInView(res,submit,deliver){
     if(res.destroyed||res.writableEnded||finished)return false
     try{res.write(JSON.stringify(row)+'\n');return true}catch{return false}
   }
+  let started=false,origin,broken=false
+  const tickets=new Set()
+  function stream(value){
+    const {origin:host,ticket}=value||{}
+    if(!stream.current()||!started||!viewerOrigin(host)||origin&&host!==origin||
+      !origin&&next!==1||typeof ticket!=='string'||!/^[a-f0-9]{64}$/.test(ticket)||
+      tickets.size>=16||tickets.has(ticket)){
+      broken=true
+      return false
+    }
+    origin=host
+    tickets.add(ticket)
+    if(!write({type:'viewer',origin,ticket}))broken=true
+    return !broken
+  }
+  stream.current=()=>!finished&&!broken&&!res.destroyed&&!res.writableEnded
+  stream.retire=()=>{
+    if(origin&&stream.current())write({type:'retired'})
+    broken=true
+  }
   function update(stage,image){
-    if(stages[next]!==stage||!validFrame(stage,image))return false
+    if(!stream.current()||origin&&image!==undefined||stages[next]!==stage||!validFrame(stage,image))return false
     next++
     return write({type:'step',stage,image})
   }
   if(!update('opening'))return
   const sender=async(packet,guard)=>{
-    if(!packet.twoStep||packet.target.provider!=='greenhouse'||!boardMatches(packet.target.url)||
+    if(started||!packet.twoStep||packet.target.provider!=='greenhouse'||!boardMatches(packet.target.url)||
       packet.target.screen?.letter!==false||packet.target.screen.digest!==reviewedQuestions||
       packet.target.screen.answers?.length!==6||next!==1||res.destroyed||finished)throw Error('Stopped')
-    return submit(packet,guard,update)
+    started=true
+    return submit(packet,guard,update,stream)
   }
   sender.verifiesGreenhouseTwoStep=submit.verifiesGreenhouseTwoStep===true
   let final

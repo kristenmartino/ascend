@@ -1,3 +1,4 @@
+import {attendedResources,verificationResource,applicantResource} from './verification-browser.mjs'
 import {installDeliverySender} from './sender-session.mjs'
 import {senderCallbacks} from './sender-callbacks.mjs'
 import {isDeepStrictEqual} from 'node:util'
@@ -248,8 +249,35 @@ function observeButton(){
     return 'observed'
   }
 }
+// An applicant can respond only inside the original browser. A waiter
+// cannot assert success. Re-read the same document after the visible step.
+export async function applicantStep(page,g){
+  const initial=await page.evaluate(visibleStep)
+  if(initial!=='human'||!g.attended)return initial
+  if(g.prompt)return g.prompt
+  const waitForStep=async()=>{
+    const {current,waitForApplicant}=g.attended
+    if(!current()||page.url()!==g.url||g.bad||!g.original)return 'human'
+    const same=()=>g.original.evaluate(([d,f])=>document===d&&f?.isConnected===true&&
+      f===document.querySelector('form#application-form')&&d.querySelectorAll('form#application-form').length===1)
+    if(!await same()||!current())return 'human'
+    const deadline=Math.min(performance.now()+20000,g.requestDeadline??Infinity)
+    const ms=Math.floor(deadline-performance.now())
+    if(ms<=0)return 'human'
+    let timer
+    try{
+      const expired=new Promise(resolve=>{timer=setTimeout(resolve,ms,false)})
+      if(await Promise.race([expired,waitForApplicant(ms)])!==true||
+         !current()||g.bad||page.url()!==g.url||!await same()||performance.now()>=deadline)return 'human'
+    }finally{clearTimeout(timer)}
+    const next=await page.evaluate(visibleStep)
+    return current()&&!g.bad&&performance.now()<deadline&&page.url()===g.url?next:'human'
+  }
+  g.prompt=waitForStep()
+  try{return await g.prompt}finally{g.prompt=null}
+}
 async function clickObserved(page,g){
-  const visible=await page.evaluate(visibleStep)
+  const visible=await applicantStep(page,g)
   if(visible!=='monitoring'){
     g.clickIssue=visible==='validation'?'application_invalid':
       visible==='email'?'application_email':visible==='login'?'application_login':'application_verification'
@@ -319,7 +347,7 @@ export function takeViewerGate(g,page,target,guard,current,original){
   continuations.set(g,record.bound.guard)
   return true
 }
-export async function attachTwoStep(page,target,guard){
+export async function attachTwoStep(page,target,guard,attended){
   const url=target.url,post=url.replace('https://job-boards.greenhouse.io',board)
   const done=url+'/confirmation',place=target.screen?.answers?.[1]
   const pair=pairFor(url)
@@ -329,13 +357,22 @@ export async function attachTwoStep(page,target,guard){
      typeof guard.beforeApplication!=='function'||typeof guard.budget?.canSend!=='function')bail()
   const query=pair?null:citySearch(place)
   const g={url,pair,query,locked:false,bad:false,files:[]}
+  if(attended!==undefined){
+    if(pair||!guard.beforeUpload||typeof attended?.current!=='function'||
+      typeof attended.waitForApplicant!=='function'||attended.current()!==true)bail()
+    g.attended=Object.freeze({...attended})
+    g.childRequests=0
+    const present=()=>!g.bad&&g.attended.current()===true&&!page.isClosed()
+    await page.setCacheEnabled(false)
+    g.resources=attendedResources(page,present)
+  }
   const record={page,guard,target:structuredClone(target),source:target,connected:()=>true}
   if(!pair&&guard.beforeUpload){
     record.bound=senderCallbacks(guard,()=>record.connected()&&currentProof(target.screen)&&
       isDeepStrictEqual(record.target,target))
     guard=record.bound.guard
   }
-  const live=()=>record.connected()&&(!record.bound||record.bound.connected())&&!g.verificationRequired&&!g.bad&&g.active?.()&&page.url()===url&&currentProof(target.screen)
+  const live=()=>record.connected()&&(!g.resources||g.resources.healthy())&&(!record.bound||record.bound.connected())&&!g.verificationRequired&&!g.bad&&g.active?.()&&page.url()===url&&currentProof(target.screen)
   const active=()=>live()&&(guard.budget.canSend()===true||guard.preparing?.()===true)
   g.allowed=active
   await page.setBypassServiceWorker(true)
@@ -362,6 +399,18 @@ export async function attachTwoStep(page,target,guard){
   await watcher.send('Fetch.enable',{patterns:[{urlPattern:post,requestStage:'Response'}]})
   const respond=async req=>{
     try{
+      if(g.attended){
+        if(!g.resources.healthy())bail()
+        if(verificationResource(req)){
+          if(page.url()===url&&g.resources.accept(req))return await req.continue()
+          if(page.url()===url&&g.childRequests<160&&g.resources.child(req,g.attended.manualActive)){
+            g.childRequests++
+            return await req.continue()
+          }
+          if(needsEmployerCheck(req)||req.method()==='POST')g.verificationRequired=true
+          return await req.abort()
+        }
+      }
       if(!pair&&req.frame()===page.mainFrame()&&needsEmployerCheck(req)){
         g.verificationRequired=true
         if(g.locked)g.bad=true
@@ -375,7 +424,7 @@ export async function attachTwoStep(page,target,guard){
           if(nav&&u.href===url&&!g.opened){record.navigated=true;g.opened=true;return await req.continue()}
           if(!nav&&u.origin==='https://job-boards.cdn.greenhouse.io'&&!u.search&&/\.(?:m?js|css|json|woff2?|webp)$/i.test(u.pathname))return await req.continue()
           if(!g.setup&&isSetup(req,!!pair)){g.setup=req;return await req.continue()}
-          if(!nav&&['www.recaptcha.net','www.gstatic.com','www.google.com'].includes(u.hostname)&&u.protocol==='https:'&&req.resourceType()==='script')return await req.continue()
+          if(!g.attended&&!nav&&['www.recaptcha.net','www.gstatic.com','www.google.com'].includes(u.hostname)&&u.protocol==='https:'&&req.resourceType()==='script')return await req.continue()
         }
         if((!pair||pair.city)&&fetching&&active()&&!g.lookup&&u.origin===geocode&&u.pathname==='/v1/autocomplete'&&
            u.searchParams.get('text')===(query??place)&&u.searchParams.getAll('text').length===1&&
@@ -432,7 +481,7 @@ export async function attachTwoStep(page,target,guard){
           bail()
         }
         g.post=req
-        if(g.button&&(!await clickObserved(page,g)||!active()))bail()
+        if(g.button&&(!await clickObserved(page,g)||!active()||performance.now()>=g.requestDeadline))bail()
         const body=await req.content()
         if(!body||body.length>100000)bail()
         const raw=new TextDecoder('utf-8',{fatal:true}).decode(body),payload=JSON.parse(raw)
@@ -546,7 +595,7 @@ function readyToClick(range){
 // Server-only progress, never a delivery outcome. Return a fixed label only.
 // Never record request details, employer text, errors, identifiers or values.
 export function stopStage(g){
-  if(g.verificationRequired)return 'employer_verification'
+  if(g.verificationRequired||g.resources&&!g.resources.healthy())return 'employer_verification'
   if(!g.expected){
     if(!g.pair||g.pair.city){
       if(!g.lookup)return 'before_city_lookup'
@@ -584,7 +633,7 @@ export async function verifyBlank(page,g,meta,inspectForm){
   view.screened=true
   const end=performance.now()+(paired?2200:phoneReadyMs)
   const invalid=()=>{
-    if(g.verificationRequired)return 'employer_verification'
+    if(g.verificationRequired||g.resources&&!g.resources.healthy())return 'employer_verification'
     if(g.unexpectedWrite)return 'unexpected_write'
     if(g.setupFailed)return 'setup_network'
     if(g.config===null)return 'setup_invalid'
@@ -602,9 +651,10 @@ export async function verifyBlank(page,g,meta,inspectForm){
     if(check.reason||check.letter!==paired)return verificationStop('form_inspection',check.reason||'changed')
     const changed=invalid()
     if(changed)return verificationStop(changed)
+    if(performance.now()>=end&&g.resources&&!g.resources.settled())return verificationStop('employer_verification')
     if(performance.now()>=end)
       return verificationStop(shape!==true?'phone_loading':g.setup?'setup_timeout':'setup_missing')
-    if(shape===true&&g.config)return null
+    if(shape===true&&g.config&&(!g.resources||g.resources.settled()))return null
     await wait(100)
   }
 }
@@ -617,6 +667,7 @@ export async function driveTwoStep(page,g,meta,docs,guard,inspectForm,progress){
   }
   const {screen,...view}=meta,paired=!!g.pair
   view.screened=true
+  if(g.attended&&await applicantStep(page,g)!=='monitoring')return verificationStop('employer_verification')
   const stop=await verifyBlank(page,g,meta,inspectForm)
   if(stop)return stop
   const report=await screenPage(page,view)
@@ -646,7 +697,13 @@ export async function driveTwoStep(page,g,meta,docs,guard,inspectForm,progress){
     if(g.verificationRequired)return verificationStop('employer_verification')
     if(g.bad||page.url()!==g.url||!currentProof(screen)||!await page.evaluate(twoStepShape,g.pair)||
       g.bad||page.url()!==g.url)return verificationStop('pre_dispatch_change')
-    if(progress&&!await viewStep(page,g.url,progress,'form'))return held
+    const notify=async stage=>{
+      if(!progress)return true
+      if(!g.attended)return viewStep(page,g.url,progress,stage)
+      if(!g.resources.healthy()||page.url()!==g.url||await applicantStep(page,g)!=='monitoring')return false
+      return g.resources.settled()&&await progress(stage)===true&&g.resources.healthy()
+    }
+    if(!await notify('form'))return held
     if(g.verificationRequired)return verificationStop('employer_verification')
     if(!guard.beforeUpload){
       if(await guard.final()===false)return held
@@ -667,7 +724,7 @@ export async function driveTwoStep(page,g,meta,docs,guard,inspectForm,progress){
       const unchanged=async()=>await checkDropdowns(page,answers)&&await cityMatches()&&
         (await page.evaluate(questionControls,meta.provider,'verify',answers))?.ok&&g.allowed()
       if(!answers||!g.cityChecked||!g.allowed()||(!paired||g.pair.city)&&!await until(g,()=>g.city,1100)||!await unchanged())return held
-      if(progress&&(!await viewStep(page,g.url,progress,'answers')||!await unchanged()))return held
+      if(progress&&(!await notify('answers')||!await unchanged()))return held
       g.expected={contact,city:g.city,destination:g.url,screen,questions:report.questions}
       if(guard.beforeUpload){
         if(!await page.evaluate(twoStepShape,null))return held
@@ -693,11 +750,11 @@ export async function driveTwoStep(page,g,meta,docs,guard,inspectForm,progress){
       }
       await wait(350)
       if(!await unchanged())return held
-      if(progress&&(!await viewStep(page,g.url,progress,'attached')||!await unchanged()))return held
+      if(progress&&(!await notify('attached')||!await unchanged()))return held
       const ready=await page.evaluate(inspectForm,{...view,uploadedName:resume.name,uploadedLetter:letter?.name})
       if(ready.reason||ready.letter!==paired||!await page.evaluate(readyToClick,range)||!g.allowed())return held
       if(automatic)await automatic.check()
-      if(progress&&!progress('checking'))return held
+      if(progress&&!await progress('checking'))return held
       if(progress&&guard.beforeUpload&&!paired){
         if(!await clickOnce(page,g))return held
       }else{

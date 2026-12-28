@@ -1,0 +1,94 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Private Greenhouse viewer</title>
+<style nonce="__NONCE__">
+*{box-sizing:border-box}body{margin:0;background:#f4f8f6;color:#173934;font:15px/1.4 system-ui}
+header{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px}
+#note{flex:1;min-width:150px}button{background:white;color:inherit;padding:8px 12px;border:1px solid #92aaa0;border-radius:7px;cursor:pointer}
+button:disabled{opacity:.55;cursor:default}img{display:block;width:100%;height:auto;background:white;user-select:none}
+img[hidden]{display:none}img[data-active="true"]{cursor:pointer}
+</style>
+<header><span id="note" role="status">Waiting for your private connection…</span>
+<button hidden disabled id="up">Page up</button><button hidden disabled id="down">Page down</button></header>
+<img id="page" width="960" height="600" draggable="false" hidden alt="Your temporary browser on the original Greenhouse page">
+<script nonce="__NONCE__">
+'use strict'
+const host='https://ascend.kristenmartino.ai'
+const image=document.getElementById('page'),note=document.getElementById('note')
+const up=document.getElementById('up'),down=document.getElementById('down')
+let ended=false,token='',timer,frame='',queue=Promise.resolve(),until=0,clock=0,busy=false,joined=false
+const tell=type=>parent.postMessage({type},host)
+function stop(){
+  if(ended)return
+  ended=true
+  clearTimeout(timer)
+  token=frame=''
+  image.hidden=true
+  image.removeAttribute('src')
+  up.disabled=down.disabled=true
+  note.textContent='Connection closed.'
+  tell('ascend-viewer-stopped')
+}
+const valid=()=>!ended&&!document.hidden&&Date.now()<until&&performance.now()<clock
+async function post(path,key,cmd){
+  const reply=await fetch(path,{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',
+    headers:{'Content-Type':'application/json','X-Ascend-View':key},body:JSON.stringify(cmd),signal:AbortSignal.timeout(5200)})
+  if(!reply.ok)throw Error()
+  return reply.json()
+}
+async function draw(cmd){
+  if(!valid())throw Error()
+  const view=await post('/view',token,cmd)
+  if(!valid())throw Error()
+  const next=new Image()
+  next.src='data:image/jpeg;base64,'+view.image
+  await next.decode()
+  if(!valid()||next.naturalWidth!==960||next.naturalHeight!==600)throw Error()
+  image.src=next.src
+  frame=view.frame
+  image.hidden=false
+  image.dataset.active=String(view.attention)
+  up.disabled=down.disabled=true
+  note.textContent=view.attention?'Complete the visible check here to continue.':'Keep this tab visible while Ascend checks the application.'
+  if(!joined){joined=true;tell('ascend-viewer-active')}
+}
+function enqueue(fn){
+  queue=queue.then(async()=>{if(!ended)await fn()}).catch(stop)
+}
+window.addEventListener('message',e=>{
+  if(parent===self||e.source!==parent||e.origin!==host||e.data?.type!=='ascend-viewer-ticket'||
+     Object.keys(e.data).sort().join()!=='ticket,type'||!/^[a-f0-9]{64}$/.test(e.data.ticket))return
+  enqueue(async()=>{
+    const start=Date.now(),mono=performance.now()
+    const session=await post('/join',e.data.ticket,{type:'join'})
+    if(ended||!Number.isInteger(session.remaining)||session.remaining>25000||session.remaining<=0)throw Error()
+    token=session.token
+    until=start+session.remaining
+    clock=mono+session.remaining
+    if(!valid())throw Error()
+    clearTimeout(timer)
+    timer=setTimeout(stop,until-Date.now())
+    joined=false
+    await draw({type:'read'})
+  })
+})
+function operate(cmd){
+  if(!valid()||!frame||busy||!joined)return
+  busy=true
+  const ref=frame
+  enqueue(async()=>{
+    try{if(ref===frame)await draw(cmd)}finally{busy=false}
+  })
+}
+for(const button of [up,down])button.addEventListener('click',e=>{
+  if(e.isTrusted&&!button.disabled)operate({type:'scroll',direction:button.id,frame})
+})
+image.addEventListener('click',e=>{
+  if(!e.isTrusted||image.dataset.active!=='true'||e.button!==0)return
+  const rect=image.getBoundingClientRect()
+  operate({type:'point',frame,x:Math.floor((e.clientX-rect.left)*960/rect.width),y:Math.floor((e.clientY-rect.top)*600/rect.height)})
+})
+setInterval(()=>{if(joined&&valid())operate({type:'read'})},1050)
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()})
+addEventListener('pagehide',stop)
+</script></html>

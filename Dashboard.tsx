@@ -1,3 +1,4 @@
+import {deliveryLink} from './delivery-link.mjs'
 import {focusAction} from './attended-state.mjs'
 import {viewCommand} from './reading-state.mjs'
 import {browserAction} from './browser-state.mjs'
@@ -228,9 +229,10 @@ export default function Home() {
     return response.json()
   }
 
-  async function sendOne(input:any,revision:number,phase?:'check'|'send',progress?:(step:Step)=>void,beforeFetch?:()=>void) {
+  async function sendOne(input:any,revision:number,phase?:'check'|'send',progress?:(step:Step)=>void,beforeFetch?:()=>void,live?:()=>boolean) {
     const auth=await activeSession()
     if(!snapshot||snapshot.preview||session.current!==auth)throw Error('Sign in to apply.')
+    const link=phase==='send'&&progress&&live?deliveryLink(live,progress):null
     let response
     try{
       const body=JSON.stringify({...input,revision})
@@ -238,12 +240,16 @@ export default function Home() {
       beforeFetch?.()
       response=await fetch('/api/apply',{
         method:'POST',credentials:'omit',cache:'no-store',redirect:'error',
-        headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token,...(phase?{'X-Ascend-One':phase}:{}),...(phase==='send'&&progress?{Accept:media}:{})},
-        body
+        headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token,...(phase?{'X-Ascend-One':phase}:{}),...(link?{Accept:media,'X-Ascend-Browser':'attended-v1'}:{})},
+        signal:link?.signal,body
       })
-    }catch{throw Error('Connection interrupted. Check the application record. Do not resend.')}
-    if(phase==='send'&&progress&&response.headers.get('content-type')?.split(';')[0]===media){
-      const result=await readCompletion(response,progress)
+    }catch{link?.close();throw Error('Connection interrupted. Check the application record. Do not resend.')}
+    if(link){
+      let result
+      try{
+        if(response.headers.get('content-type')?.split(';')[0]!==media)throw Error('Missing application stream')
+        result=await readCompletion(response,link.step,link.ticket,link.retire)
+      }finally{link.close()}
       if(result.status===423)throw Error(pauseMessage)
       if(![200,202,422].includes(result.status))throw Error('Check the original application. Do not resend.')
       return result
@@ -308,7 +314,7 @@ export default function Home() {
     const outcome=await reviewedAction({snapshot,input,phase,live,renew,expected,
       request:(body,beforeFetch)=>sendOne(body,snapshot.revision,phase,step=>{
         if(live())progress(step)
-      },beforeFetch)})
+      },beforeFetch,live)})
     const result=outcome.result
     if(result&&phase==='send'&&!(result.status===422&&result.preclaim===true)&&current===session.current)await run(()=>checked(current))
     return outcome

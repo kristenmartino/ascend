@@ -8,7 +8,7 @@ import {workspaceStore} from './application-service.mjs'
 import {destination,lockedRun} from './delivery.mjs'
 import {isSubmitted} from './workflow.mjs'
 import {visitForm} from './form-browser.mjs'
-import {launchBrowser,inspectDirect} from './employer-browser.mjs'
+import {launchBrowser,inspectDirect,inspectAttended} from './employer-browser.mjs'
 
 // Inspection is a read-only capability. The browser never receives the
 // workspace record, actor, session, saved answers or application documents.
@@ -30,7 +30,8 @@ export async function inspectJob(store,input,visit=visitForm,directVisit=inspect
     !['Saved','Preparing','Approved'].includes(job.status))return {status:422,reason:'unverified'}
   const {company,title,reqId}=job
   if(needsScreen(target)){
-    const result=await directVisit(target,{company,title,reqId,hasLetter:!!job.coverLetter})
+    const inspect=reviewing&&row.revision===73&&directVisit===inspectDirect?inspectAttended:directVisit
+    const result=await inspect(target,{company,title,reqId,hasLetter:!!job.coverLetter})
     if(result&&Object.hasOwn(result,'preview')){
       const report={status:200,...result}
       if(directVisit!==privateInspection||target.provider!=='lever'||Object.hasOwn(result,'status')||

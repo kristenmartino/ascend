@@ -1,4 +1,15 @@
+const workerFiles=[
+  './browser-delivery.mjs','./delivery-worker.mjs','./delivery-channel.mjs','./delivery-view.mjs',
+  './viewer-port.cjs','./delivery.html','./employer-browser.mjs','./viewer-runner.mjs',
+  './automatic-form.mjs','./visible-step.mjs','./greenhouse-two-step.mjs','./verification-browser.mjs',
+  './sender-session.mjs','./sender-callbacks.mjs','./completion-frame.mjs','./completion-view.mjs',
+  './viewer-state.mjs','./greenhouse-pair.mjs','./greenhouse-menus.mjs','./employer-questions.mjs',
+  './screening.mjs','./us-work.mjs','./greenhouse-packet.mjs','./application-pdf.mjs',
+  './delivery-budget.mjs','./receipt-evidence.mjs','./lever-preview.mjs','./submission/engine/lever-observe.mjs',
+  './form-browser.mjs','./assist.mjs','./posting.mjs','./read-posting.mjs',
+  './quality/employer-site.mjs',
+]
 export default {
   serverExternalPackages:['@vercel/sandbox','@sparticuz/chromium','puppeteer-core'],
-  outputFileTracingIncludes:{'/api/private-rehearsal':['./private-page.cjs'],'/api/supervised-status':['./viewer-page.cjs','./viewer-runner.mjs','./sender-session.mjs','./automatic-form.mjs','./visible-step.mjs','./viewer-port.cjs','./viewer.html','./live-page.cjs','./readonly-page.cjs','./held-page.cjs','./node_modules/@sparticuz/chromium/bin/**/*'],'/api/check-form':['./node_modules/@sparticuz/chromium/bin/**/*'],'/api/apply':['./node_modules/@sparticuz/chromium/bin/**/*']}
+  outputFileTracingIncludes:{'/api/private-rehearsal':['./private-page.cjs'],'/api/supervised-status':['./viewer-page.cjs','./viewer-runner.mjs','./sender-session.mjs','./automatic-form.mjs','./visible-step.mjs','./viewer-port.cjs','./viewer.html','./live-page.cjs','./readonly-page.cjs','./held-page.cjs','./node_modules/@sparticuz/chromium/bin/**/*'],'/api/check-form':['./node_modules/@sparticuz/chromium/bin/**/*'],'/api/apply':[...workerFiles,'./node_modules/@sparticuz/chromium/bin/**/*']}
 }

@@ -10,6 +10,12 @@ The original applicant can start a metered Vercel Sandbox from an eligible held 
 
 In the original applicant’s held review, open the temporary viewer. Once connected, select **Check automatic completion** to check the sender on that browser’s original blank form. One request handler must be installed before the first navigation. A viewer opened on an older release must be closed and reopened if the connection check is unavailable. The check stops before entering contact details or answers. It cannot upload a document, start a delivery, change an earlier attempt or verify a receipt. A new tab, a replaced form or a lost session cannot continue the check. The viewer cannot be converted into a sending session. An eligible delivery requires its own server authorization and interception before the application page loads.
 
+## Applicant browser during authorized delivery
+
+Only a separately eligible, approved single application can use the attended delivery stream. The original applicant must stay connected in the signed-in review. The server checks the session and reviewed packet before releasing materials to a dedicated browser. That browser attaches the sender before navigation and keeps the original page for verification and delivery. The viewer receives short-lived access through the authenticated stream. The service keeps database access on the server and checks authorization again before upload and final delivery.
+
+If a supported visual check appears, the applicant can respond directly in the viewer within the remaining time. The check cannot extend the final request window. An unsupported step, a lost connection or a changed form can stop the run. A stopped run without a confirmed receipt requires checking the original record. Do not resend. Neither a connected viewer nor a successful blank form check proves verification or delivery.
+
 ## Private browser rehearsal
 
 In a held applicant review, open **Private browser rehearsal** and choose **Start rehearsal**. Only the sample button in the image accepts input. The isolated browser uses fictional data and goes offline before opening the sample form. **Check rehearsal** reads that practice session. **Close rehearsal** ends metered time. Each browser has a 15-minute limit and up to three starts per sign-in while the provider retains the stopped names. Changing sign-in loses access to the earlier browser.

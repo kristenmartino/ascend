@@ -1,3 +1,6 @@
+import {attendedSender} from '../../delivery-session.mjs'
+import {deliverInBrowser} from '../../browser-delivery.mjs'
+import {viewerParent} from '../../viewer-state.mjs'
 import {completeInView} from '../../completion-server.mjs'
 import {media} from '../../completion-view.mjs'
 import {receiptSyncHold,canRecover} from '../../recovery-policy.mjs'
@@ -5,7 +8,7 @@ import type {NextApiRequest,NextApiResponse} from 'next'
 import {submissionHold,pauseMessage,workspacePaused} from '../../submission-pause.mjs'
 import {deliverSingle,reconcile,workspaceStore} from '../../application-service.mjs'
 import {requestBudget} from '../../delivery-budget.mjs'
-import {submitApplication,inspectDirect} from '../../employer-browser.mjs'
+import {submitApplication,inspectDirect,inspectAttended} from '../../employer-browser.mjs'
 
 import {releaseStore,windowRequest} from '../../release-service.mjs'
 import {sharedStore} from '../../shared-service.mjs'
@@ -31,7 +34,8 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse){
   // Ordinary delivery and receipt routes remain locked before network access.
   const phase=req.headers['x-ascend-one']
   const scoped=!recovery&&windowRequest(req.body,phase)&&
-    (req.body.revision!==73||phase!=='send'||req.headers.accept===media)
+    (phase!=='send'||req.body.revision===73&&req.headers.accept===media&&
+      req.headers['x-ascend-browser']==='attended-v1'&&req.headers.origin===viewerParent)
   if(!scoped&&(submissionHold||recovery&&receiptSyncHold||phase!==undefined))return res.status(423).json({error:pauseMessage})
   const origin=process.env.ASCEND_APPLICATION_ORIGIN
   if(!origin||!origin.startsWith('https://')||req.headers.origin!==origin||
@@ -51,12 +55,9 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse){
       try{
         const claim=await releaseStore(store,req.body,phase,actor,channel,budget)
         if(phase==='check')return res.status(200).json({ready:claim.ready===true})
-        if(phase==='send'&&req.headers.accept===media){
-          return await completeInView(res,submitApplication,(send:any)=>
-            deliverSingle(claim,req.body,actor,send,budget,store.owner(),inspectDirect))
-        }
-        const result=await deliverSingle(claim,req.body,actor,submitApplication,budget,store.owner(),inspectDirect)
-        return res.status(result.status).json(result)
+        const submit=attendedSender(deliverInBrowser,claim.viewerOwner)
+        return await completeInView(res,submit,(send:any)=>
+          deliverSingle(claim,req.body,actor,send,budget,store.owner(),inspectAttended))
       }catch{return res.status(409).end()}
     }
     if(!self&&(recovery||req.body.scope!=='single'))return res.status(403).end()
