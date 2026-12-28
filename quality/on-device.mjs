@@ -48,8 +48,9 @@ export async function routedPackage(ctx,models,signal,status=(_message)=>{}){
     critique:p=>run('critic','Checking scope and relevance…',instructions.reviewer,p,false),
     revise:p=>run('revision','Revising the package…',instructions.revise,p,true),
     correct:p=>run('correction','Correcting flagged passages…',correctionTask,p,true),
-    audit:p=>reviewEvidence(p,async data=>{
-      const stage='Checking the revised claims…'
+    correctUnsupported:hosted?p=>run('correction','Correcting unsupported statements…',correctionTask,p,true):undefined,
+    audit:(p,recheck)=>reviewEvidence(p,async data=>{
+      const stage=recheck?'Rechecking all claims…':'Checking the revised claims…'
       if(!hosted)return run('audit',stage,evidenceTask,data,true)
       // No writer history, earlier drafts, preferences or generated instructions.
       const {reviewId,role,reference,passages}=data

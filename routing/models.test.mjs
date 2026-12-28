@@ -115,7 +115,7 @@ test('package writer, independent critic and revision dispatch separately, then 
   assert.equal(out.draft.answers[0],draft.answers[0])
   assert.deepEqual(sent.map(s=>[s[1],s[3]]),[['gpt-6.3-astra','writer'],['gpt-6.3-astra','critic'],['gpt-6.3-astra','revision'],['gpt-6.3-astra','audit']])
   positive=false
-  assert.equal((await routedPackage(ctx,models,signal)).draft,null)
+  await assert.rejects(routedPackage(ctx,models,signal),/Model request unavailable/) // No correction beyond the eight authorized calls.
   await assert.rejects(onDevice(ctx,models,signal),/local factual audit/)
   assert.equal(sent.length,8)
   const partial=createRouter({device:{availability:async()=>'available'},connectors:[

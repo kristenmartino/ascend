@@ -6,7 +6,7 @@ import {sampleCopy,sampleGuide,sampleRequest} from './sample-copy.mjs'
 import {correctionPacket,applyCorrection} from './correction.mjs'
 import {firstPerson,projectStatement} from './phrasing.mjs'
 import {datedTitle,coverageExamples,interveningExample,verifiedResume} from './resume.mjs'
-import {auditPacket,auditIssues} from './audit.mjs'
+import {auditPacket,auditFindings} from './audit.mjs'
 import {checkPassage,proposalReview} from './factual.mjs'
 // Offline handoff for a trusted writer. No model clients, uploads or saves.
 // Keep the complete local inputs in the operator's session.
@@ -133,7 +133,7 @@ export function reviewDraft(ctx,draft){
 
 // Narrow, offline adapter. Callers supply already authorized local operations.
 // Superseded jobs and failed checks must never produce a ready-to-use result.
-export async function workshop(ctx,{write,critique,revise,correct,audit,signal}){
+export async function workshop(ctx,{write,critique,revise,correct,correctUnsupported,audit,signal}){
   const snapshot=structuredClone(ctx)
   const stamp=JSON.stringify(snapshot)
   function current(){
@@ -211,10 +211,32 @@ export async function workshop(ctx,{write,critique,revise,correct,audit,signal})
     result=reviewDraft(snapshot,revision)
     if(result.flags.length)return {...result,draft:null}
   }
-  const packet=auditPacket(snapshot,revision)
-  const auditRows=structuredClone(await audit?.(structuredClone(packet)))
+  async function inspect(recheck){
+    const packet=auditPacket(snapshot,revision)
+    const rows=structuredClone(await audit?.(structuredClone(packet),recheck))
+    current()
+    return {rows,findings:auditFindings(packet,rows)}
+  }
+  let {rows:auditRows,findings}=await inspect(false)
   current()
-  result.flags.push(...auditIssues(packet,auditRows))
+  // A single hosted repair is separate from pre-audit wording checks. Never
+  // advance a verdict from the old wording or recursively repair a second veto.
+  const repair=correctUnsupported&&correctionPacket(request,revision,findings)
+  if(repair){
+    const replacements=await correctUnsupported(structuredClone(repair))
+    current()
+    const candidate=applyCorrection(revision,repair,replacements)
+    if(!candidate)return {...result,flags:findings.flags,draft:null}
+    revision=candidate
+    result=reviewDraft(snapshot,revision)
+    if(result.flags.length)return {...result,draft:null}
+    const second=await inspect(true)
+    current()
+    auditRows=second.rows
+    findings=second.findings
+    result.rechecked=repair.passages.map(p=>p.part)
+  }
+  result.flags.push(...findings.flags)
   if(result.flags.length)return {...result,draft:null}
   const clean=t=>t.replaceAll('[CONTACT]',()=>snapshot.profile.contact).replaceAll('[NAME]',()=>snapshot.profile.name)
   return {...result,auditRows,corrected,restored,editorialChange:edit,timelineSource:bridge?.id,coverageIds:coverage.map(e=>e.id),draft:{resume:verifiedResume(snapshot,result.resumeIds),coverLetter:clean(revision.coverLetter),

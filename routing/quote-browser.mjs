@@ -14,6 +14,10 @@ const origin='https://ascend-test.invalid',actor='mock',email='fixture@example.o
 const applicant=process.env.ASCEND_AUTO_FIXTURE==='1'
 const match=createHash('sha256').update(JSON.stringify(['recipient.v1',pin,email])).digest('hex')
 const original=(await readFile('signed-materials.mjs','utf8')).match(/const recipient='([0-9a-f]{64})'/)[1]
+const recheck=process.env.ASCEND_RECHECK_FIXTURE==='1'
+const reason='The posting does not establish both workflows.'
+const revisedLetter='Dear team,\nI built internal reports.\n[NAME]'
+let firstReview
 const direct=process.env.ASCEND_DIRECT_FIXTURE==='1'
 const oversized=process.env.ASCEND_OVERSIZE_FIXTURE==='1'
 const audit=oversized||process.env.ASCEND_AUDIT_FIXTURE==='1'
@@ -105,13 +109,28 @@ try{
      assert.doesNotMatch(JSON.stringify(b.packet),/PrivateOrbit|alex@example/)
      return json({id:b.ticket.id,charge:1,spending,value:JSON.stringify({feedback:'Mock career review',changes:[]})})
     }
+    if(recheck&&b.packet.persona==='correction'){
+     const [passage]=b.packet.input.passages
+     assert.deepEqual(passage.checks,[reason])
+     assert.deepEqual(passage.sources.map(s=>s.id),['report'])
+     return json({id:b.ticket.id,charge:1,spending,value:JSON.stringify([{part:'letter',text:revisedLetter}])})
+    }
     if(audit&&b.packet.persona==='audit'){
      const {reviewId,passages}=b.packet.input
+     const veto=recheck&&!firstReview
+     if(veto){
+       firstReview=reviewId
+       assert.match(passages[0].text,/both workflows/)
+     }else if(recheck){
+       assert.notEqual(reviewId,firstReview)
+       assert.equal(passages[0].text,revisedLetter)
+       assert.doesNotMatch(JSON.stringify(b.packet.input),/both workflows/)
+     }
      assert.equal(passages.length,1)
      assert.equal(passages[0].records[0].id,'report')
      assert.equal(b.ticket.model,'gpt-6.3-astra')
      return json({id:b.ticket.id,charge:1,spending,value:JSON.stringify({rows:[
-       {reviewId,part:'letter',reason:'Checked the example.',supported:true,complete:true,references:{P1E1:true}}
+       {reviewId,part:'letter',reason:veto?reason:'Checked the example.',supported:!veto,complete:true,references:{P1E1:true}}
      ]})})
     }
     if(!audit&&applicant&&b.packet.persona==='revision'){
@@ -126,7 +145,7 @@ try{
       assert.equal(b.packet.input.feedback,'Check support. '.repeat(1600))
       assert.ok(b.ticket.reserve>(32000+1024)*80+4096*400)
     }
-    const draft={resume:'[CONTACT]\n• '+sampleProfile.items[0].text,coverLetter:'Dear team,\nI built internal reports.\n[NAME]',answers:[],
+    const draft={resume:'[CONTACT]\n• '+sampleProfile.items[0].text,coverLetter:recheck?revisedLetter.replace('[NAME]','Your team is improving both workflows.\n[NAME]'):revisedLetter,answers:[],
       notes:{letterIds:['report'],answerIds:[],gaps:[]}}
     return json({id:b.ticket.id,charge:1,spending,value:['writer','revision'].includes(b.packet.persona)?JSON.stringify(draft):'Keep the internal scope.'})
    }
@@ -258,11 +277,17 @@ try{
   assert.ok(applicant)
   await p.waitForFunction(()=>document.querySelector('dialog[open]')?.textContent.includes('Final factual review · Astra Medium'))
   assert.equal(await p.$(modal),null)
-  assert.deepEqual(sends.map(x=>x.slice(1)),['writer','critic','revision','audit'].map(stage=>[stage,undefined]))
-  assert.equal(quotes.length,4)
+  const expected=['writer','critic','revision','audit']
+  if(recheck){
+    expected.push('correction','audit')
+    assert.match(await p.$eval('dialog[open]',e=>e.innerText),/repeated the full factual review · letter/)
+  }
+  assert.deepEqual(sends.map(x=>x.slice(1)),expected.map(stage=>[stage,undefined]))
+  assert.equal(quotes.length,expected.length)
   assert.deepEqual(errors,[])
   if(direct)console.log('Single hosted start with no preliminary local draft.')
-  console.log('Four automatic stages including a revision above 32,000 bytes and the hosted audit. No browser model, Send once or application writes.')
+  if(recheck)console.log('Fresh factual check passed after a scoped correction. Six automatic stages and zero application writes.')
+  else console.log('Four automatic stages including a revision above 32,000 bytes and the hosted audit. No browser model, Send once or application writes.')
  }else if(applicant){
   await p.waitForFunction(()=>document.querySelector('[aria-label="Drafting provider"]')?.innerText.includes('output limit'))
   assert.equal(await p.$(modal),null)
