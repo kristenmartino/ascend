@@ -54,6 +54,15 @@ function hypotheticalDates(line){
     return match&&Object.hasOwn(daysInMonth,match[1])&&Number(match[2])<=daysInMonth[match[1]]
   })
 }
+// "Until I can verify" is a future condition only within a proposed
+// comparison. Keep standalone ability claims, extra clauses and statements
+// about actual reports in the ordinary evidence checks.
+function proposedComparison(line){
+  const parts=line.split(/ until I can (?:verify|confirm|check) that /i)
+  return parts.length===2&&
+    /^I(?: would|'d) recommend (?:that )?(?:leadership|the team|managers) wait to compare (?:programs|teams|stores|sites|clinics|results|totals)$/i.test(parts[0])&&
+    /^(?:both|the two) reports (?:follow|use|apply) the (?:same )?(?:rule|definition|cutoff)(?: after (?:a|the) refresh)?[.]?$/i.test(parts[1])
+}
 function past(line){
   const bare=firstPerson(line)
   return (bare&&bare!==line)||pastStatement.test(line)||line.match(ownership)||historicAction(line)||/\d|\b(?:certified|licensed|in production|production users|paid clients|customers|employed|years? of experience)\b/i.test(line)
@@ -252,7 +261,7 @@ export function checkPassage(ctx,text,ids){
       issues.push(index+1)
       continue
     }
-    if(!mentioned.length&&/\d/.test(line)&&hypotheticalDates(line))continue
+    if(!mentioned.length&&(/\d/.test(line)?hypotheticalDates(line):proposedComparison(line)))continue
     if(!past(line)&&!line.match(rank)&&!/\b(?:never|did not|didn't|haven't|was not|wasn't|were not|weren't)\b/i.test(line)&&!/\b(?:my|our|myself|personally|previously)\b/i.test(line)){
       const claim=tokens(line)
       if(authorityClaim(claim)&&!sources.some(e=>!expandedAuthority(tokens(e.text),claim,(e.limits||[]).map(tokens))))issues.push(index+1)
