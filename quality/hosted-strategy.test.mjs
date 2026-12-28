@@ -15,8 +15,8 @@ import {hostedStrategy} from './hosted-strategy.mjs'
 import {createRouter} from '../routing/models.mjs'
 import {prepare,project} from '../routing/packet.mjs'
 import {readUsage} from '../routing/service.mjs'
-function scenario({research,openings,reject=false,stale=false,first,final,review,repair,onStage,inspect=()=>{}}={}){
- const listing={...job}
+function scenario({description=job.description,research,openings,reject=false,stale=false,first,final,review,repair,onStage,inspect=()=>{}}={}){
+ const listing={...job,description}
  const calls=[]
  const open=route=>({destroy(){},async prompt(input){
    const packet=project(route,input),spec=prepare(packet)
@@ -474,4 +474,17 @@ test('story advice never displaces a structural error or a copy notice and canno
    }})
  await assert.rejects(run,/Withheld after summary review/)
  assert.deepEqual(calls,normal)
+})
+
+test('customer terms remain labeled for drafting and audit, separate from the summary',async()=>{
+ const research={reference:{company:job.company,note:'At checkout a separate fee appears on the invoice.',checkedOn:'2026-01-01',url:'https://samplemarkets.invalid/terms'}}
+ await scenario({description:job.description+' Review subscription rebills at checkout.',research,inspect(stage,input,system){
+   assert.doesNotMatch(JSON.stringify(input),/samplemarkets\.invalid/)
+   const source=stage==='audit'?input.units[1].source:input.brief.source
+   assert.equal(source.page,'customer terms')
+   if(stage==='audit'){
+     assert.equal(input.units[0].source,undefined)
+     assert.doesNotMatch(system,/what draws you/)
+   }else assert.match(system,/what draws you/)
+ }}).run()
 })
