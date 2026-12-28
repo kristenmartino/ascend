@@ -263,7 +263,12 @@ test('only a coarse opening pattern persists within the batch and only after fac
  }
 })
 test('retain partner or policy context through audit without sending a page address',async()=>{
- for(const [path,page] of [['partners/solutions','partners'],['pricing','pricing'],['refunds-policy','refund policy'],['products','']]){
+ for(const [path,page] of [
+   ['partners/solutions','partners'],['products/partner-solutions','partners'],
+   ['solutions/channel-partners','partners'],['en-us/products/partner-program','partners'],
+   ['products/partner-solutions/invoices','partners'],['products/partnerships',''],
+   ['pricing','pricing'],['refunds-policy','refund policy'],['products','']
+ ]){
    const research={reference:{company:job.company,note:'Returns are grouped by the week in which they arrive.',checkedOn:'2026-01-01',url:'https://samplemarkets.invalid/'+path}}
    await scenario({research,inspect(stage,input){
      assert.doesNotMatch(JSON.stringify(input),/samplemarkets\.invalid/)
