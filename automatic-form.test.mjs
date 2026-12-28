@@ -49,10 +49,11 @@ for(const row of document.querySelectorAll('[role=option]')){
 }
 </script>`
 
-test('one original private form from six reviewed answers through exact PDF, without a network',async t=>{
+test('one original private form from six reviewed answers through exact PDF, without a network',
+  {skip:!process.env.ASCEND_TEST_CHROME},async t=>{
   assert.equal(submissionHold,true)
   assert.equal(receiptSyncHold,true)
-  const browser=await puppeteer.launch({executablePath:process.env.ASCEND_TEST_CHROME,channel:process.env.ASCEND_TEST_CHROME?undefined:'chrome',
+  const browser=await puppeteer.launch({executablePath:process.env.ASCEND_TEST_CHROME,
     headless:true,pipe:true,args:['--disable-background-networking','--disable-sync','--host-resolver-rules=MAP * ~NOTFOUND']})
   t.after(()=>browser.close())
   const bytes=Buffer.from(await makePdf(docs))
