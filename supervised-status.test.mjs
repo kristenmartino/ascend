@@ -671,3 +671,54 @@ test('only the issued origin and child window can acknowledge a ticket',async()=
     assert.deepEqual(await f.command('viewer-open'),{status:423})
   }
 })
+test('check the retained viewer only on an explicit command, no document ID or packet on the wire',async()=>{
+  const f=await temporary(),snapshot=structuredClone(f.row),proofs=[]
+  f.host.proof=async req=>{
+    proofs.push(req)
+    return {state:'attached',documentId:secondFrame,origin:endpoint}
+  }
+  await f.read()
+  await f.command('viewer-open')
+  await f.command('viewer-renew')
+  assert.equal(proofs.length,0)
+  for(const extra of [{doc:'fake'},{documentId:topFrame},{version:1},{guard:true},{submit:true},{origin:endpoint},{answers:[]}]){
+    assert.equal((await f.command('viewer-check',extra)).status,423)
+  }
+  const result=await f.command('viewer-check')
+  assert.deepEqual(result,{status:200,prior:true,held:true,receiptPaused:true,tracking:'unverified',
+    viewer:{state:'held',origin:endpoint}})
+  assert.deepEqual(proofs,[{binding:f.commands[0].binding,job:meta}])
+  assert.deepEqual(f.commands.map(x=>x.mode),['open','renew'])
+  assert.deepEqual(f.row,snapshot)
+  assert.ok(f.calls.every(c=>['start','head'].includes(c)))
+  assert.deepEqual(f.requests,[])
+})
+test('a missing, changed, expired or foreign connection cannot become a successful check',async()=>{
+  for(const reason of ['waiting','manual','confirmed']){
+    const f=await temporary(reason)
+    let called=false
+    f.host.proof=async()=>{called=true}
+    assert.equal((await f.command('viewer-check')).status,423)
+    assert.equal(called,false)
+  }
+  const f=await temporary()
+  const value={state:'attached',documentId:secondFrame,origin:endpoint}
+  assert.equal((await f.command('viewer-check')).status,423)
+  for(const delta of [{state:'held'},{ticket:grant.ticket},{origin:endpoint+'.invalid'},{documentId:'x'},{mode:'open'}]){
+    f.host.proof=async()=>({...value,...delta})
+    assert.equal((await f.command('viewer-check')).status,423)
+  }
+  f.host.proof=async()=>({state:'unavailable'})
+  assert.deepEqual((await f.command('viewer-check')).viewer,{state:'unavailable'})
+  assert.deepEqual(f.commands,[])
+  for(const change of [x=>x.host.sessionBinding=()=>secondFrame,x=>x.store.account=()=>null,
+    x=>x.head.event_id=randomUUID(),x=>x.row.revision++,x=>x.host.disconnected=()=>true,
+    x=>x.row.data.automatedSubmissionsPaused=false,x=>x.job.versions.at(-1).resume+=' edit']){
+    const x=await temporary()
+    x.host.proof=async()=>{change(x);return value}
+    const result=await x.command('viewer-check')
+    assert.deepEqual(Object.keys(result),['status'])
+    assert.ok([403,423].includes(result.status))
+    assert.deepEqual(x.commands,[])
+  }
+})

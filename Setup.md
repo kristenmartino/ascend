@@ -6,6 +6,10 @@ Use Node 22.19+ or 24+ and run npm ci, npm test, then npm run dev. The predev an
 
 The original applicant can start a metered Vercel Sandbox from an eligible held review. This requires project OIDC. Each session lasts up to 15 minutes including startup. Only the public job page and its static assets load after installation. The browser then goes offline. The status controls can check or close that blank page. They cannot resume an application, answer verification prompts or change the submission journal. If the review changes or access is lost, you may lose the close control. A running session can still incur charges until its original time limit.
 
+## Check automatic completion
+
+In the original applicant’s held review, open the temporary viewer. Once connected, select **Check automatic completion** to check the sender on that browser’s original blank form. The check stops before entering contact details or answers. It cannot upload a document, start a delivery, change an earlier attempt or verify a receipt. A new tab, a replaced form or a lost session cannot continue the check. The viewer cannot be converted into a sending session. An eligible delivery requires its own server authorization and interception before the application page loads.
+
 ## Private browser rehearsal
 
 In a held applicant review, open **Private browser rehearsal** and choose **Start rehearsal**. Only the sample button in the image accepts input. The isolated browser uses fictional data and goes offline before opening the sample form. **Check rehearsal** reads that practice session. **Close rehearsal** ends metered time. Each browser has a 15-minute limit and up to three starts per sign-in while the provider retains the stopped names. Changing sign-in loses access to the earlier browser.

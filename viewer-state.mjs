@@ -4,6 +4,8 @@ export const viewerOrigin=value=>typeof value==='string'&&/^https:\/\/sb-[a-z0-9
 const exact=(object,names)=>object&&typeof object==='object'&&!Array.isArray(object)&&
   Object.keys(object).sort().join()===names
 export function viewerReply(value,mode){
+  if(mode==='check')return value?.state==='held'?exact(value,'origin,state')&&viewerOrigin(value.origin):
+    value?.state==='unavailable'&&exact(value,'state')
   if(!['open','renew','close'].includes(mode))return false
   if(value?.state==='ready')return mode!=='close'&&exact(value,'origin,state,ticket')&&
     viewerOrigin(value.origin)&&typeof value.ticket==='string'&&/^[a-f0-9]{64}$/.test(value.ticket)

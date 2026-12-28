@@ -130,7 +130,8 @@ export async function statusOnly(input,store,applicant=matchesRecipient,inspect=
       }
     }else if(focus)return closed
     else if(mode){
-      const operation=viewer?host?.viewer:live?host?.live:reading?host?.view:host?.run
+      const probe=viewer&&mode==='check'
+      const operation=probe?host?.proof:viewer?host?.viewer:live?host?.live:reading?host?.view:host?.run
       if(!host?.project||!pin.start||!pin.head||tracking!=='unverified'||job.dispatch.state!=='uncertain'||
         !boardMatches(job.url,host.board)||typeof operation!=='function')return closed
       const {url,title,company,reqId}=job
@@ -144,6 +145,7 @@ export async function statusOnly(input,store,applicant=matchesRecipient,inspect=
         input.id,input.revision,input.version,input.attemptId,pin.start,pin.head,pin.digest])).digest('hex')
       const invoke=mode=>{
         const options={mode,binding,job:{url,title,company,reqId}}
+        if(probe)return operation.call(host,{binding,job:options.job})
         const command=mode==='scroll'?{...options,frame:input.frame,direction:input.direction}:options
         return operation.call(host,command)
       }
@@ -151,7 +153,17 @@ export async function statusOnly(input,store,applicant=matchesRecipient,inspect=
       // binding. Never close a different session after an account switch.
       if(mode==='open'||viewer&&mode==='renew')cleanup=()=>invoke('close')
       const value=await invoke(mode)
-      if(viewer){
+      if(probe){
+        // No access renewal, material transfer or fallback to opening a browser.
+        // Keep the document nonce and all worker diagnostics off the client.
+        if(value?.state==='attached'&&frameKey(value.documentId)&&
+           Object.keys(value).sort().join()==='documentId,origin,state'){
+          result.viewer={state:'held',origin:value.origin}
+        }else if(value?.state==='unavailable'&&Object.keys(value).join()==='state'){
+          result.viewer={state:'unavailable'}
+        }else return closed
+        if(!viewerReply(result.viewer,mode))return closed
+      }else if(viewer){
         if(!viewerReply(value,mode))return closed
         result.viewer=value
       }else if(reading){
@@ -227,6 +239,7 @@ async function serve(req,res,attachedForRequest){
       project:base,
       sessionBinding:()=>sessionForBrowser(base,store.owner(),auth),
       disconnected:()=>req.aborted||res.destroyed,
+      proof:async options=>(await import('./viewer-delivery.mjs')).viewerProof(options),
       viewer:async options=>(await import('./viewer-browser.mjs')).viewerBrowser(options),
       live:async options=>(await import('./live-browser.mjs')).liveBrowser(options),
       view:async options=>(await import('./readonly-browser.mjs')).readOnlyBrowser(options),

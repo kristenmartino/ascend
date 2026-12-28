@@ -74,7 +74,7 @@ export async function viewerBrowser(options){
       return await grant(box,signal)
     }
     if(mode!=='open')return {state:'inactive'}
-    const files=await Promise.all(['viewer-page.cjs','viewer-port.cjs','viewer.html'].map(async path=>
+    const files=await Promise.all(['viewer-page.cjs','viewer-port.cjs','viewer.html','viewer-runner.mjs','automatic-form.mjs','visible-step.mjs'].map(async path=>
       ({path,content:await readFile(join(process.cwd(),path))})))
     box=await Sandbox.create({name,image:'vercel/sandbox/node:24',region:'iad1',timeout:max,
       tags:{mode:tag,binding},persistent:false,ports:[8080],resources:{vcpus:2},

@@ -1,6 +1,6 @@
 // Commands describe the server's sealed copy or anonymous live page. No caller-supplied links,
 // selectors, coordinates, text, credentials or application answers.
-const modes=Object.freeze({'viewer-open':'open','viewer-renew':'renew','viewer-close':'close',
+const modes=Object.freeze({'viewer-check':'check','viewer-open':'open','viewer-renew':'renew','viewer-close':'close',
   'view-open':'open','view-read':'read','view-close':'close','view-scroll':'scroll',
   'live-open':'open','live-read':'read','live-close':'close','live-scroll':'scroll'})
 export const viewMode=action=>typeof action==='string'&&Object.hasOwn(modes,action)?modes[action]:null
