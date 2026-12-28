@@ -4,6 +4,8 @@
 
 Open **Application studio → Plan the full application** with a connected, approved profile and a complete posting. For a fictional walkthrough, open `/sample` and use the first role. Try “Describe a project where you used SQL to check sales reports.” with a 250-character limit.
 
+When automatic hosted AI is enabled for your account, **Start hosted review** begins a paid review directly. It prepares the selected evidence and research, then runs writing, critique, revision, any necessary passage correction and a separate hosted factual review. It skips the preliminary on-device draft. Missing support can still withhold the revision. If a required citation is missing, check the indicated passage, source and attribution. The result stays in the tab for review.
+
 ## What the preview does
 
 1. Choose relevant examples in Application studio. Omitted items stay out of this preview. Add professional free-text questions with the employer’s field limits. Optional [Career Library files](Library.md) supply retrieval cues and local wording reminders. Company research runs automatically at generation. See [Automatic company and job research](../Setup.md#automatic-company-and-job-research). Check the date, source and relationship to the role. Switch off automatic discovery for a manual override. Enter a dated note or use **Find details for this job** with a final HTTPS URL without query parameters or fragments.

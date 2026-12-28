@@ -156,3 +156,15 @@ export function sameOtherApproval(others,line){
   return claim==='our '+key(others)||claim==='the '+key(others)||
     claim===object+' were approved by '+actor||claim===object+' were approved by the '+actor
 }
+
+// A labelled project is not an employer achievement. The heading supplies the
+// subject, the contribution supplies attribution, and the whole clause after
+// "combining" carries the actual work and its stated purpose.
+export function projectStatement(e){
+  if(e.contribution!=='personal, AI-assisted'||e.others||!/^Independent (?:AI |software )?(?:projects?|product development)$/i.test(e.employer||''))return
+  const match=/^([A-Z][a-z]+(?: [a-z]+){0,4}) reporting: Built a BI solution using synthetic data, combining ([^.!?;:\r\n]+)\.$/.exec(e.text)
+  if(!match)return
+  const [,topic,work]=match
+  const subject=/\btrack performance\b/.test(work)?topic.replace(/ performance$/,''):topic
+  return 'In an independent '+subject.toLowerCase()+' reporting project using synthetic data and AI assistance, I combined '+work+'.'
+}

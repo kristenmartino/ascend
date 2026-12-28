@@ -36,7 +36,13 @@ export function auditIssues({passages},rows){
       issues.push('Incomplete final review · '+part)
     else if(row.supported!==true||row.complete!==true)
       issues.push('Review '+part+' · '+row.reason)
-    else if(!cited)issues.push('Check final evidence · '+part)
+    else if(!cited){
+      const missing=row.missingEvidence
+      const source=missing&&sources.find(s=>s.id===missing.id)
+      const detail=source&&['work','other actor'].includes(missing.field)?
+        ' · '+source.id+' · Missing '+missing.field+' evidence':''
+      issues.push('Check final evidence · '+part+detail)
+    }
   })
   return issues
 }
