@@ -475,3 +475,106 @@ test('A later decision cannot open a blank verification check for an earlier res
   assert.equal((await f.read(inspectInput)).status,423)
   assert.equal(f.calls.includes('inspect'),false)
 })
+
+test('only the signed-in applicant can read the original live page, independently of saved views',async()=>{
+  const f=await readingFixture(),saved=structuredClone(f.row)
+  const live=[]
+  f.host.live=async cmd=>{
+    live.push(structuredClone(cmd))
+    if(cmd.mode==='close')return {state:'closed'}
+    return cmd.mode==='scroll'?{...topView,atTop:false,frame:secondFrame}:topView
+  }
+  await f.read()
+  await f.command('view-read')
+  assert.equal(live.length,0)
+  for(const [mode,extra] of [['open',{}],['read',{}],['scroll',{direction:'down',frame:topFrame}],['close',{}]]){
+    const r=await f.command('live-'+mode,extra)
+    assert.deepEqual(Object.keys(r).sort(),['held','live','prior','receiptPaused','status','tracking'])
+    assert.equal(r.tracking,'unverified')
+    assert.equal(r.live.state,mode==='close'?'closed':'ready')
+    assert.deepEqual(live.at(-1),{mode,job:meta,binding:live[0].binding,...extra})
+    assert.match(live[0].binding,/^[a-f0-9]{64}$/)
+  }
+  assert.notEqual(live[0].binding,f.views[0].binding)
+  f.host.sessionBinding=()=>'b'.repeat(64)
+  await f.command('live-read')
+  assert.notEqual(live[0].binding,live.at(-1).binding)
+  f.row.revision++
+  await f.command('live-read',{revision:f.row.revision})
+  assert.notEqual(live.at(-2).binding,live.at(-1).binding)
+  f.row.revision--
+  assert.deepEqual(f.row,saved)
+  assert.deepEqual(f.requests,[])
+  assert.equal(f.calls.every(s=>s==='start'||s==='head'),true)
+})
+
+test('live inspection never accepts input, resumes a pending attempt or sends prompt contents',async()=>{
+  for(const reason of ['waiting','confirmed','manual']){
+    const f=await readingFixture(reason)
+    f.host.live=f.host.view
+    assert.equal((await f.command('live-open')).status,423)
+    assert.deepEqual(f.views,[])
+  }
+  for(const change of [f=>f.store.candidate=()=>false,f=>f.store.account=()=>null,f=>f.job.dispatch.initiatedBy=actor,
+    f=>f.row.data.automatedSubmissionsPaused=false,f=>f.host.sessionBinding=()=>null,f=>f.host.board='changed',
+    f=>f.row.revision++,f=>f.job.versions.at(-1).reviewedForm.answers[2]='edit',f=>f.head.event_id=null]){
+    const f=await readingFixture()
+    f.host.live=f.host.view
+    change(f)
+    assert.ok([403,423].includes((await f.command('live-open')).status))
+    assert.deepEqual(f.views,[])
+  }
+  const f=await readingFixture()
+  f.host.live=f.host.view
+  for(const action of ['live-fill','live-click','live-submit','live-type','live-focus','live-verify','live-resume'])
+    assert.equal((await f.command(action)).status,423)
+  for(const extra of [{url},{actor},{promptId:topFrame},{binding:topFrame},{answers},{job:meta},{frame:topFrame}])
+    assert.equal((await f.command('live-open',extra)).status,423)
+  for(const extra of [{direction:'down'},{frame:topFrame,direction:'right'},{frame:topFrame,direction:'up',x:1}])
+    assert.equal((await f.command('live-scroll',extra)).status,423)
+  assert.deepEqual(f.views,[])
+  for(const state of ['human','email','login','verification','changed','unavailable','inactive']){
+    f.host.live=async()=>({state})
+    assert.deepEqual((await f.command('live-read')).live,{state})
+    f.host.live=async()=>({...topView,state})
+    assert.equal((await f.command('live-read')).status,423)
+  }
+  f.host.live=async()=>topView
+  assert.equal((await f.command('live-scroll',{frame:topFrame,direction:'down'})).status,423)
+})
+
+test('loss during live open discards the image and closes only the original binding',async()=>{
+  for(const change of [f=>f.host.sessionBinding=()=>secondFrame,f=>f.store.account=()=>null,
+    f=>f.head.event_id=randomUUID(),f=>f.row.revision++,f=>f.host.disconnected=()=>true]){
+    const f=await readingFixture()
+    f.host.live=async cmd=>{
+      const reply=await f.host.view(cmd)
+      if(cmd.mode==='open')change(f)
+      return reply
+    }
+    const r=await f.command('live-open')
+    assert.deepEqual(Object.keys(r),['status'])
+    assert.ok([403,423].includes(r.status))
+    assert.deepEqual(f.views.map(x=>x.mode),['open','close'])
+    assert.deepEqual(f.views.at(-1),{...f.views[0],mode:'close'})
+  }
+})
+
+test('a refresh or scroll result cannot outlive its session, exact result or held review',async()=>{
+  for(const action of ['live-read','live-scroll']){
+    for(const lose of [f=>f.head.event_id=randomUUID(),f=>f.host.sessionBinding=()=>topFrame,
+        f=>f.store.owner=()=>randomUUID(),f=>f.row.data.automatedSubmissionsPaused=false,
+        f=>f.job.versions[0].resume+=' edited',f=>f.host.disconnected=()=>true]){
+      const f=await readingFixture()
+      f.host.live=async cmd=>{
+        const frame=await f.host.view(cmd)
+        lose(f)
+        return frame
+      }
+      const r=await f.command(action,action==='live-read'?{}:{frame:topFrame,direction:'down'})
+      assert.deepEqual(Object.keys(r),['status'])
+      assert.ok([403,423].includes(r.status))
+      assert.equal(f.views.length,1)
+    }
+  }
+})
