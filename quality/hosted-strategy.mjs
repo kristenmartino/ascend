@@ -2,6 +2,8 @@
 // and job-linked skills enter an explicitly requested hosted comparison.
 import {copiedParagraphs,diagnosed,replaceParagraphs,validIssues} from './letter-recheck.mjs'
 import {planReviewMessage,groundedVerdict,requireHeading,strategyTask,planAuditTask,coordinatedDraft,reviewPlan} from './application-plan.mjs'
+import {voiceReview} from './letter-guide.mjs'
+import {summaryCandidate} from './summary-fit.mjs'
 import {repeatedProse} from './editorial.mjs'
 import {previewPlan} from './selection.mjs'
 import {chooseLearning,checkProfile,evidenceGroup} from '../tailor.mjs'
@@ -21,18 +23,18 @@ const grounding=` Check each summary sentence in isolation using only its cited 
 // Keep the employer detail subordinate to a decision the job actually owns.
 const story=' Lead the summary with the strongest supported fit for the main duty. Where documented, pair the role or domain with a concrete check, decision or system from that work. If a supporting task obscures a closer match, change the example and citation, never the level of credit. Choose one decision central to the posted role and stay with it through the close. Use the company detail only if it changes that decision. If it leads into a secondary workflow, use the posting instead. Leave out price lists and peripheral policies. Distinguish a partner example from internal practice. In the letter, replace the résumé recap with one documented choice or check and why it matters here. Connect past and proposed work through the problem itself. Skip stock transitions like “that distinction” and procedural lists. Show what the choice changes for a person, with a measure only if it tests the decision. Keep proposed outcomes conditional.'
 // The factual audit stays independent of the editorial direction.
-const voice=' Write as the applicant speaking to a colleague. Show what draws you to the work through one choice. Skip announcements of interest. Bring a consequence the reader might miss into the opening, through either a real example or a clearly proposed choice. Explain how a documented action informs that judgment, then show what the affected person could do differently. Use the posting to identify a decision the team owns when customer terms alone cannot explain it. Let the applicant’s judgment come through without inventing an anecdote or a feeling. If the same argument survives a change of employer, use a more telling duty, customer consequence or verified condition. In researchEffect explain which choice the source changed, or why the posting is stronger. A partners page cannot establish internal practice. Treat customer terms as public purchase conditions only. Keep public pricing separate from compensation and possible refunds separate from automatic entitlements. Keep the proposed action with the applicant. Do not advise a customer to delay payment or assume an exception is authorized. When responsible for client delivery, show how you would agree on an owner or deadline with the customer.'
+const voice=' Write as the applicant speaking to a colleague. Explain what draws you to this responsibility. Let one example in the body show a consequence the reader might miss. Explain how a documented action informs that judgment, then show what the affected person could do differently. Use the posting to identify a decision the team owns when customer terms alone cannot explain it. Let the applicant’s judgment come through without inventing an anecdote or a feeling. If the same argument survives a change of employer, use a more telling duty, customer consequence or verified condition. In researchEffect explain which choice the source changed, or why the posting is stronger. A partners page cannot establish internal practice. Treat customer terms as public purchase conditions only. Keep public pricing separate from compensation and possible refunds separate from automatic entitlements. If a claim depends on a missing rule, describe how you would resolve an open question before assuming the answer. A named tool in the posting belongs to the target role. Never infer a specific integration, routing rule or approval from its name. Keep the proposed action with the applicant. Do not advise a customer to delay payment or assume an exception is authorized. When responsible for client delivery, show how you would agree on an owner or deadline with the customer.'
 const instructions={
  writer:strategyTask,
- critic:'Review the package against the source records.'+grounding+story+voice+
-   ' For each real gap, name the passage, cited ID and missing support or qualification. Check every attribution, employer, constraint and figure. Flag interchangeable openings, staged problems, résumé recaps and implied employer workflows. Check that the opening and letter make the same case. Compare the opening to the strongest unused employment evidence. Identify a better fit by ID only when justified. Flag a buried consequence or a plan that crowds out past work. Do not draft new content. Return a plain text critique under 150 words.',
+ critic:'Review the package against the source records.'+grounding+story+voice+' '+voiceReview+
+   ' For each real gap, name the passage, cited ID and missing support or qualification. Check every attribution, employer, constraint and figure. Flag interchangeable openings, staged problems, résumé recaps and implied employer workflows. Check that the opening and letter make the same case. Compare the opening to the strongest unused employment evidence. Identify a better fit by ID only when justified. Where a single past task is carrying the whole letter, look for a documented decision or consequence within that work. Flag a repeated idea that could make room for it. Flag a buried consequence or a plan that crowds out past work. Do not draft new content. Return a plain text critique under 150 words.',
  revision:strategyTask+' Revise the draft in light of the critique and any structural error. For each disputed clause, verify the specific record and correct the citation or narrow or remove the claim. Preserve all qualifications. Return the complete corrected object.',
- correction:'Return ONLY a JSON array of replacement paragraphs, one per issue, e.g. [{"paragraph":2,"text":"Complete new paragraph.","ids":["id"]}]. Numbers refer to letter paragraphs starting at 1. Keep the surrounding story coherent. For copy, restructure in your own voice without repeating twelve words from any input. For evidence issues, remove the unsupported clause or replace it with a narrower documented action. Cite only records that support every historical detail in this paragraph. Keep agency, context, conditions and limitations. Separate past work from a proposed decision at this employer. Use [] for a pure proposal. Never invent a past event, motivation, business outcome or company practice. Retain the company name and one shared opening example across the letter. No greeting, signature or editorial commentary.',
+ correction:'Return ONLY a JSON array of replacement paragraphs, one per issue, e.g. [{"paragraph":2,"text":"Complete new paragraph.","ids":["id"]}]. Numbers refer to letter paragraphs starting at 1. Keep the surrounding story coherent. Preserve a personal introduction or warm close when revising it. For copy, restructure in your own voice without repeating twelve words from any input. For evidence issues, remove the unsupported clause or replace it with a narrower documented action. Cite only records that support every historical detail in this paragraph. Keep agency, context, conditions and limitations. Separate past work from a proposed decision at this employer. Use [] for a pure proposal. Never invent a past event, motivation, business outcome or company practice. Retain the company name and one shared opening example across the letter. No greeting, signature or editorial commentary.',
  audit:planAuditTask+' Return JSON {"rows":[{"part":"summary","supported":true,"relevant":true,"reason":"explain","quotes":{"id":"verbatim source excerpt"}}]}. Include one row per unit in order with its actual part name. Use false for unsupported or irrelevant work. For EVERY record in that unit copy at least eight characters exactly from its text into quotes under that exact record id. Use {} when there are no records. Assess all the claims, not just the cited excerpts. Do not put the prospective company name in the reason. For an unsupported letter ONLY, also include issues on that row, e.g. "issues":[{"paragraph":2,"reason":"ownership"}]. List every affected paragraph by its position in passages starting at 1, once each. Pick its primary reason from history, ownership, result, company, condition, citation. Still provide the closest exact excerpts for each cited record. Reject every unsupported claim regardless of whether a correction is possible.'
 }
 const format=grounding+story+voice+
  ' Put the closest documented work for this role first in ids and in the summary. Use a large recovery or savings figure only where it helps explain that work. Prefer complementary examples. Distinguish public terms from internal practice and preserve any conditions.'+
- ' Return JSON only. Add heading, a short professional subject of 2 to 7 words describing demonstrated experience. Avoid slogans, questions and claims of work in a new industry. No digits, titles, credentials, company names or seniority in heading. Output strategy, heading, ids, skills, summary, letter, answers. Each citation must be in ids. Include the first id in the summary. Use exact skill ids, with employment evidence in ids. Do not copy long passages. Treat preferences only as style guidance. If the source concerns another team or a partner product, do not infer internal practices. Skip weak links and use a specific job detail instead. Let the strongest observation or documented experience set the opening. Avoid invented scenes and rehearsed questions. Keep the letter focused on one choice. Pricing does not establish commission rules. Prefer directly relevant employment and one independent project if it demonstrates a missing skill. Preserve all applicable independent, AI-assisted and synthetic-data qualifiers. Do not turn a proposed improvement into a guaranteed result. Make a decision, explain why, and show who would feel the difference.'
+ ' Return JSON only. Add heading, a short professional subject of 2 to 7 words describing demonstrated experience. Avoid slogans, questions and claims of work in a new industry. No digits, titles, credentials, company names or seniority in heading. Output strategy, heading, ids, skills, summary, letter, answers. Each citation must be in ids. Include the first id in the summary. Use exact skill ids, with employment evidence in ids. Do not copy long passages. Treat preferences only as style guidance. If the source concerns another team or a partner product, do not infer internal practices. Skip weak links and use a specific job detail instead. Let the strongest documented experience establish fit in the opening paragraph. Avoid invented scenes and rehearsed questions. Keep the letter focused on one choice. Pricing does not establish commission rules. Prefer directly relevant employment and one independent project if it demonstrates a missing skill. Preserve all applicable independent, AI-assisted and synthetic-data qualifiers. Do not turn a proposed improvement into a guaranteed result. Make a decision, explain why, and show who would feel the difference.'
 const strings=(a,n,limit=800)=>Array.isArray(a)&&a.length<=n&&a.every(s=>text(s,limit))
 function question(q){shape(q,'label limit');safe(professional(q))}
 function passages(a,n){
@@ -252,13 +254,14 @@ function summaryFeedback(brief,first){
 // Batch-local categories only. Never retain or forward another letter's prose,
 // names, evidence IDs or research. Style feedback never blocks a factual check.
 const openingForms=[
- ['at','“At [employer]”'],['scenario','a hypothetical setup'],['question','a question'],['proposal','“I would” or “I’d”']
+ ['application','a repeated application announcement'],['at','“At [employer]”'],['scenario','a hypothetical setup'],['question','a question'],['proposal','“I would” or “I’d”']
 ]
 function openingType(paragraph){
  const text=paragraph?.text
  if(typeof text!=='string')return
  if(/^(?:if|suppose|imagine|consider|picture|say|what if)\b/i.test(text))return 'scenario'
  if(/^[^.!?]*\?/.test(text))return 'question'
+ if(/^i(?:['’]m| am) applying\b/i.test(text))return 'application'
  if(/^at\s/i.test(text))return 'at'
  if(/^I(?:['’]d| would)\b/i.test(text))return 'proposal'
  if(paragraph.ids?.length)return 'example'
@@ -272,10 +275,10 @@ function letterFeedback(letter){
  if(letter.length>=4&&letter.filter(p=>p.ids.length).length===1)
    edits.push('Shorten the proposed workflow. Give the cited past work room to explain the decision. Preserve shared credit and all limits. Cite every past claim. Keep hypothetical outcomes conditional and pure proposals uncited.')
  if(letter.some(p=>/^(?:what (?:draws|attracts|interests) me|i(?: am|[’']m) (?:drawn|excited))\b/i.test(p.text.trim())))
-   edits.push('Show your interest through the decision itself. Cut the generic introduction.')
+   edits.push('Replace a generic introduction with the specific fit between this role and your experience.')
  const procedure=/^(?:before\b|at [^,.!?]{1,70}, i(?:[’']d| would)\b|i(?:[’']d| would) (?:start|begin)\b)/i
  if(procedure.test(intro)&&letter.slice(1).some(p=>/\b(?:even if|without|otherwise|risk of)\b/i.test(p.text)))
-   edits.push('Bring the consequence forward. Show why the decision matters before describing the process.')
+   edits.push('Bring the consequence forward in the body. Introduce yourself before describing the process.')
  const counts=new Map()
  for(const p of letter){
    for(const term of p.text.toLowerCase().match(/[a-z]{5,}/g)||[]){
@@ -324,7 +327,13 @@ export async function hostedStrategy({profile,job,research,questions=[],models,s
    brief=boundedBrief(request,base)
    const first=await send('writer',{brief})
    const checks=[]
-   try{reviewPlan(brief,first)}catch(e){checks.push('Correct the selection, citation or format issue. '+e.message.slice(0,360))}
+   let validPlan=false
+   try{
+     reviewPlan(brief,first)
+     validPlan=true
+   }catch(e){
+     checks.push('Correct the selection, citation or format issue. '+e.message.slice(0,360))
+   }
    const reminder=summaryFeedback(brief,first)
    if(reminder)checks.push(reminder)
    if(Array.isArray(first.letter)&&first.letter.every(p=>typeof p?.text==='string')){
@@ -344,6 +353,10 @@ export async function hostedStrategy({profile,job,research,questions=[],models,s
    if(checks.length<3){
      const edit=letterFeedback(first.letter)
      if(edit)checks.push(edit)
+   }
+   if(validPlan&&checks.length<3&&!reminder){
+     const position=summaryCandidate(brief,first)
+     if(position)checks.push('Compare the weakest summary detail with evidence position '+position+' in brief.evidence (counting from 1). If more relevant, cite its original ID and describe the actual work with its limits. A shared term alone proves no skill, ownership or outcome. Preserve the connection to the letter.')
    }
    const feedback=await send('critic',{brief,first})
    revision=await send('revision',{brief,first,feedback,checks})

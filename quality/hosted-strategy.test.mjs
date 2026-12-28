@@ -523,3 +523,60 @@ test('call out a late consequence without rewriting the evidence or treating eve
    assert.deepEqual(calls,normal)
  }
 })
+
+test('a cited example needs no further suggestion and a summary rejection still holds',async()=>{
+ const first={summary:[row('Investigated discrepancies in store reports.','accuracy'),result.summary[1]]}
+ const {calls,run}=scenario({description:job.description+' Use SQL to check weekly totals.',first,reject:'summary',inspect(stage,input,system){
+   if(stage==='revision'){
+     const position=input.brief.evidence.findIndex(e=>e.id==='accuracy')+1
+     // The opening already cites the relevant work. It needs no new evidence.
+     assert.ok(position>0)
+     assert.doesNotMatch(input.checks.join(' '),/evidence position/)
+   }
+   if(stage==='audit')assert.doesNotMatch(system+JSON.stringify(input),/evidence position|resolve an open question/)
+ }})
+ await assert.rejects(run,/Withheld after summary review/)
+ assert.deepEqual(calls,normal)
+})
+
+test('a private summary suggestion points only to the original record and stays out of audit',async()=>{
+ const first={summary:[result.summary[0],row('Coordinated onboarding for customers.','launch')]}
+ const {calls,run}=scenario({description:job.description+' Use Power BI for weekly reports.',first,reject:'summary',inspect(stage,input,system){
+   if(stage==='revision'){
+     const note=input.checks.find(x=>x.includes('evidence position'))
+     assert.ok(note)
+     assert.ok(note.includes('position '+(input.brief.evidence.findIndex(e=>e.id==='report')+1)+' '))
+     assert.doesNotMatch(note,/Power BI|weekly reports|Sample Markets/)
+   }
+   if(stage==='audit')assert.doesNotMatch(system+JSON.stringify(input),/evidence position|resolve an open question/)
+ }})
+ await assert.rejects(run,/Withheld after summary review/)
+ assert.deepEqual(calls,normal)
+})
+
+test('a personal opening and thanks are audited as written, with no extra requests or added claim',async()=>{
+ const openings=new Set()
+ const letter=[row('I’m applying for the reporting role at Sample Markets. At Example Retail I checked for duplicate returns.','accuracy'),
+   row('I would check whether two entries refer to the same sale before changing a weekly total.'),
+   row('I’d welcome the chance to help store managers see which returns affected their week. Thank you for your time.')]
+ for(const reject of [false,true]){
+   const {calls,run}=scenario({first:{letter},final:{letter},openings,reject,inspect(stage,input,system){
+     if(stage==='audit'){
+       assert.deepEqual(input.units[1].passages,letter)
+       assert.doesNotMatch(system,/application introduction|personal introduction|thank-you/)
+     }else{
+       assert.match(system,/direct application introduction/)
+       assert.doesNotMatch(system,/Skip announcements|miss into the opening/)
+       if(stage!=='critic')assert.match(system,/Never infer a lack of experience/)
+       if(stage==='revision'){
+         assert.doesNotMatch(input.checks.join(' '),/generic introduction/)
+         assert.equal(input.checks.some(x=>x.includes('opening structure repeats')),reject)
+       }
+     }
+   }})
+   if(reject)await assert.rejects(run,/Withheld after letter/)
+   else assert.ok((await run()).coverLetter.endsWith(letter[2].text+'\n\nSincerely,\n'+profile.name))
+   assert.deepEqual([...openings],['application'])
+   assert.deepEqual(calls,normal)
+ }
+})
