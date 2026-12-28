@@ -24,7 +24,7 @@ const blank={
   unavailable:'The blank form is unavailable.'
 }
 
-export default function SupervisedPanel({practice,check,job,busy}:any){
+export default function SupervisedPanel({practice,check,job,busy,fiveStopReview=false}:any){
   const [state,setState]=useState<any>({})
   const [proof,allow]=useState<Awaited<ReturnType<typeof prepareWindow>>>(null)
   const [opened,mark]=useState(false)
@@ -84,6 +84,7 @@ export default function SupervisedPanel({practice,check,job,busy}:any){
     <p>Workspace and server submissions are paused. Receipt sync is off.</p>
     <p role="status">{state.loading==='browser'?'Rechecking access and the original record…':state.loading?'Checking the original record…':state.error?
       'Status refresh failed. Select Check Ascend status to try again. Do not resend.':
+      fiveStopReview&&state.tracking==='unverified'?'The original attempt is locked. No confirmed receipt is recorded for this attempt.':
       messages[state.tracking as keyof typeof messages]}</p>
     {!busy&&!state.loading&&state.checkedAt&&<p role="status">Ascend status checked at {state.checkedAt}.</p>}
     {pending&&state.attended?.stage==='prompt'&&<div>

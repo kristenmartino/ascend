@@ -1,3 +1,4 @@
+import {afterFive} from '../../release-window.mjs'
 import {attendedSender} from '../../delivery-session.mjs'
 import {deliverInBrowser} from '../../browser-delivery.mjs'
 import {viewerParent} from '../../viewer-state.mjs'
@@ -34,7 +35,7 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse){
   // Ordinary delivery and receipt routes remain locked before network access.
   const phase=req.headers['x-ascend-one']
   const scoped=!recovery&&windowRequest(req.body,phase)&&
-    (phase!=='send'||req.body.revision===73&&req.headers.accept===media&&
+    afterFive(req.body.revision)&&(phase!=='send'||req.headers.accept===media&&
       req.headers['x-ascend-browser']==='attended-v1'&&req.headers.origin===viewerParent)
   if(!scoped&&(submissionHold||recovery&&receiptSyncHold||phase!==undefined))return res.status(423).json({error:pauseMessage})
   const origin=process.env.ASCEND_APPLICATION_ORIGIN

@@ -33,7 +33,7 @@ export default function ApplyPanel({practice,supervisedStatus,oneReview,reviewRo
   const priorManual=run?.state==='manual'||job.versions.some((v:any)=>v.dispatch?.state==='manual')
   const personal=priorManual&&!locked&&!direct&&(!route||route.provider==='dice')
   const listing=personal&&safeUrl(route?.url||job.url)
-  const boundary=!!oneReview&&reviewRole==='applicant'&&paused&&!dirty&&boundaryReview(job,actor,73)
+  const boundary=!!oneReview&&reviewRole==='applicant'&&paused&&!dirty&&boundaryReview(job,actor,oneReview.revision)
   const check=forms.report(boundary?{...job,dispatch:undefined,attemptIds:undefined}:job)
   const screen=needsScreen(direct)
   const manual=manualFinish(direct,check)
@@ -46,10 +46,10 @@ export default function ApplyPanel({practice,supervisedStatus,oneReview,reviewRo
       const saved=display.jobs.find(j=>j.id===job.id)
       if(dirty||saved?.dispatch?.id!==job.dispatch.id||JSON.stringify(saved.versions)!==JSON.stringify(job.versions))
         throw Error('Check the original version.')
-      const {view,packet}=reviewedPacket(display,saved,actor,73)
+      const {view,packet}=reviewedPacket(display,saved,actor,oneReview.revision)
       return reviewRow(view,packet,email,check)
     }catch{return {job,issue:'Refresh the workspace to check prior applications.',input:null,expired:expiredHistory(display)}}
-  },[boundary,data,display,job,actor,email,check,dirty])
+  },[boundary,oneReview?.revision,data,display,job,actor,email,check,dirty])
   // Renew only when reconstructing an expired held review. A timer or
   // unrelated render must never replace the packet under a checked box.
   useEffect(()=>{
@@ -102,13 +102,13 @@ export default function ApplyPanel({practice,supervisedStatus,oneReview,reviewRo
       direct?.provider==='greenhouse'&&job.versions.at(-1)?.approvedBy===actor&&job.status==='Approved'&&
       run?.id&&run.by===actor&&!run.initiatedBy&&run.version===2&&run.screenDigest===formKey&&
       job.versions.at(-1)?.reviewedForm?.digest===formKey&&job.versions.at(-1)?.number===run.version&&
-      <SupervisedPanel practice={practice} key={job.id+':'+run.id+':'+run.state} check={supervisedStatus} job={job} busy={busy}/>}
+      <SupervisedPanel fiveStopReview={boundary} practice={practice} key={job.id+':'+run.id+':'+run.state} check={supervisedStatus} job={job} busy={busy}/>}
     {run&&!boundary&&!locked&&!personal&&!(screen&&recoverable(job))&&run.state==='manual'&&<p className={s.caution} role="status">{reasons[run.reason||run.state]}</p>}
     {prior&&<div className={s.caution} role="status">
       <strong>Application outcome unresolved</strong>
       <p>Version {prior.version??'unknown'} · {prior.at||'Time unavailable'} · Reference {prior.id||'unavailable'}</p>
       {locked&&direct?.provider==='greenhouse'&&prior.state==='uncertain'&&prior.screenDigest===formKey&&
-        <p>Check MyGreenhouse and your confirmation email for this job. A résumé upload alone does not confirm an application. Ascend cannot complete an employer verification challenge for you. Keep this application on hold while its status is unclear. Do not resend.</p>}
+        (boundary?<p>The original attempt stays locked. Any new attempt requires an independent check of all five records and fresh one-time permission. Check MyGreenhouse and your email for a receipt before continuing.</p>:<p>Check MyGreenhouse and your confirmation email for this job. A résumé upload alone does not confirm an application. Ascend cannot complete an employer verification challenge for you. Keep this application on hold while its status is unclear. Do not resend.</p>)}
       <AttemptRecovery key={prior.id} job={job} data={data} busy={busy||dirty} recover={recoverAttempt}/>
       <p>Refresh the workspace to check for a recorded receipt. A missing email does not rule out delivery.</p>
     </div>}
@@ -117,7 +117,7 @@ export default function ApplyPanel({practice,supervisedStatus,oneReview,reviewRo
       <p>Continue personally only if you confirm the application was never received. If it was received, record it once in Submission.</p>
       {route&&<p>{route.text}</p>}
       {!dirty&&!busy&&docs&&listing&&<a className={s.link} href={listing} target="_blank" rel="noopener noreferrer">Open the saved {route?'Dice ':''}posting</a>}
-    </div>:boundary?<p>The last résumé upload succeeded. No application receipt was recorded. Ascend must verify that no prior application was sent before a one-time permission can be used.</p>:locked?<p>Check for confirmation before continuing. Do not resend.</p>:target?<p>Destination · <a className={s.link} href={target.url} target="_blank" rel="noopener noreferrer">{new URL(target.url).hostname}</a></p>:
+    </div>:boundary?<p>Five prior attempts remain on file. A résumé may still be stored. Checking permission verifies your current review and duplicate history without sending anything.</p>:locked?<p>Check for confirmation before continuing. Do not resend.</p>:target?<p>Destination · <a className={s.link} href={target.url} target="_blank" rel="noopener noreferrer">{new URL(target.url).hostname}</a></p>:
       (route||screen)&&!locked?<p>{row?.issue||route?.text}</p>:<p>Use the approved files to finish on the employer site.</p>}
     {showQuestions&&<>
       {boundary&&!row.target&&<p role="status">{row.expired&&!renewal?.failed?'Checking for prior applications…':row.issue}</p>}
@@ -143,7 +143,7 @@ export default function ApplyPanel({practice,supervisedStatus,oneReview,reviewRo
     {error&&<p className={s.caution} role="alert">{error}</p>}
     {paused&&applyNow&&!locked&&<p className={s.notice}>{pauseMessage} You can download your files and record an application you completed on the employer’s site.</p>}
     {final&&<Packet row={row} paused={paused} onRendered={rendered} withQuestions={showQuestions}/>}
-    {oneReview&&reviewRole==='applicant'&&paused&&target&&final&&shown===row&&!manual&&(!locked||boundary)&&!applicantStep&&
+    {boundary&&oneReview&&reviewRole==='applicant'&&paused&&target&&final&&shown===row&&!manual&&!applicantStep&&
       !forms.reading&&job.versions.at(-1)?.approvedBy===actor&&<ReleaseWindow row={row} action={oneReview.action} busy={busy} done={done}/>}
     {applicantStep&&<p className={s.caution}>Only the applicant can complete this step.</p>}
     {reviewRole!=='member'&&!applicantStep&&target&&final&&!manual&&!locked&&!paused&&applyNow&&<div className={s.posting}>

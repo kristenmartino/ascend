@@ -132,7 +132,7 @@ import {accountHistory} from './history/session.mjs'
 import {historyRemaining,expiredHistory,rememberReview,requireReview} from './history-check.mjs'
 import {reviewedAction} from './boundary-review.mjs'
 
-async function rehearsal(){
+async function rehearsal(revision=73){
   const actor=input.email,auth={user:{id:'applicant',email:actor},access_token:'fictional'}
   const screen={...input.screen,answers:[...input.screen.answers],at:Date.now()}
   const request={...input,screen}
@@ -146,7 +146,8 @@ async function rehearsal(){
   const dispatch={id:'fourth',state:'uncertain',reason:'uncertain',version:2,by:actor,email:actor,
     screenDigest:formKey,answerCount:6,url:input.destination,letter:false,finishedAt:'2026-12-24T13:00:00Z'}
   const job={...saved,id:input.id,status:'Approved',versions:[{number:1},v],dispatch,attemptIds:['first','second','third','fourth']}
-  const snapshot={revision:73,actor,preview:false,data:{automatedSubmissionsPaused:true,jobs:[job]}}
+  if(revision!==73){job.attemptIds.push('fifth');dispatch.id='fifth'}
+  const snapshot={revision,actor,preview:false,data:{automatedSubmissionsPaused:true,jobs:[job]}}
   const state={snapshot,latest:structuredClone(snapshot),history:[],user:{...auth.user},calls:[],received:[],live:true,member:true}
   const prior=accountHistory('https://example.invalid','fictional',async(url,options)=>{
     const path=new URL(url).pathname
@@ -244,4 +245,45 @@ test('closing review while permission is checked stops before the application ro
   s.during=()=>s.live=false
   assert.equal((await s.run('check')).stoppedBeforeRequest,'review')
   assert.deepEqual(s.received,[])
+})
+
+test('five stopped attempts allow review against a fresh revision without clearing the lock',()=>{
+  const actor=input.email
+  const dispatch={id:'five',state:'uncertain',reason:'uncertain',version:2,by:actor,email:actor,
+    screenDigest:formKey,answerCount:6,url:input.destination,letter:false,finishedAt:'2026-12-24T12:00:00Z'}
+  const v={number:2,approvedBy:actor,reviewedForm:{jobId:input.id,version:2,digest:formKey,letter:false,answers:input.screen.answers}}
+  const job={id:input.id,reqId:'105',status:'Approved',company:'Sample',title:'Analyst',url:input.destination,
+    versions:[{number:1},v],dispatch,attemptIds:['one','two','three','four','five']}
+  const saved=structuredClone(job)
+  for(const revision of [75,78,301]){
+    const data={automatedSubmissionsPaused:true,jobs:[job]}
+    bindHistory(data,{owner:'actor',session:'fixture',revision,items:historyItems('actor',[],0),complete:true,current:()=>true})
+    assert.equal(boundaryReview(job,actor,revision),true)
+    assert.equal(reviewedPacket(data,job,actor,revision).packet.dispatch,undefined)
+    assert.throws(()=>requireClear(data,job))
+    assert.equal(boundaryReview(job,'helper',revision),false)
+    for(const change of [{attemptIds:job.attemptIds.slice(1)},{attemptIds:['one','one','two','three','five']},
+      {attemptIds:[...job.attemptIds,'six']},{attemptIds:[...job.attemptIds.slice(0,4),'wrong']},
+      {externalSubmission:true},{priorFlag:true},{dispatch:{...dispatch,initiatedBy:'helper'}},
+      {dispatch:{...dispatch,state:'confirmed'}},{dispatch:{...dispatch,letter:true}}]){
+      assert.equal(boundaryReview({...job,...change},actor,revision),false)
+    }
+    assert.deepEqual(job,saved)
+  }
+  for(const revision of [73,74,75.3,'78',2147483646])assert.equal(boundaryReview(job,actor,revision),false)
+})
+
+test('five prior stops require a fresh, identical workspace at both actions',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()})
+  for(const changed of [false,true]){
+    const s=await rehearsal(82)
+    t.mock.timers.tick(120001)
+    const check=await s.run('check')
+    assert.equal(check.result?.ready,true)
+    t.mock.timers.tick(120001)
+    if(changed)s.latest.revision++
+    await s.run('send',check.digest)
+    assert.deepEqual(s.received,changed?['check']:['check','send'])
+    assert.equal(s.snapshot.data.jobs[0].attemptIds.length,5)
+  }
 })

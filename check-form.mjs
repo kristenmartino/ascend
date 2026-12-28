@@ -1,3 +1,4 @@
+import {afterFive} from './release-window.mjs'
 import {boundaryReview} from './boundary-review.mjs'
 import {boardMatches} from './greenhouse-menus.mjs'
 import {parsePreview} from './question-review.mjs'
@@ -21,6 +22,7 @@ export async function inspectJob(store,input,visit=visitForm,directVisit=inspect
   const path=browserPath(job)
   const target=destination(job)
   const reviewing=((row.revision===66&&lockedRun(job))||
+    (afterFive(row.revision)&&lockedRun(job)&&job.attemptIds?.length===5)||
     (row.revision===73&&lockedRun(job)&&job.attemptIds?.length===4)||
     (row.revision===70&&lockedRun(job)&&job.attemptIds?.length===3)||
     (row.revision===68&&job.dispatch?.state==='manual'))&&row.data.automatedSubmissionsPaused===true&&
@@ -30,7 +32,7 @@ export async function inspectJob(store,input,visit=visitForm,directVisit=inspect
     !['Saved','Preparing','Approved'].includes(job.status))return {status:422,reason:'unverified'}
   const {company,title,reqId}=job
   if(needsScreen(target)){
-    const inspect=reviewing&&row.revision===73&&directVisit===inspectDirect?inspectAttended:directVisit
+    const inspect=reviewing&&(row.revision===73||afterFive(row.revision))&&directVisit===inspectDirect?inspectAttended:directVisit
     const result=await inspect(target,{company,title,reqId,hasLetter:!!job.coverLetter})
     if(result&&Object.hasOwn(result,'preview')){
       const report={status:200,...result}
