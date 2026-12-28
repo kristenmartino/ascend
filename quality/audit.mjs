@@ -20,8 +20,15 @@ export function auditPacket(ctx,draft){
     format:'Return a JSON array in passage order. For each passage return {part,supported:boolean,complete:boolean,reason:string,citations:[{id,quote}]}. Explain the judgment. Copy exact quotes of at least eight characters from text, limits, scopes, contribution or others for each personal claim. The employer field alone is never an eligible quote. Include at least one citation per sourced passage. Only a pure proposal with no sources may use [].'}
 }
 
-export function auditIssues({passages},rows){
-  if(!Array.isArray(rows)||rows.length!==passages.length)return ['Missing final review']
+export function auditIssues(packet,rows){
+  return auditFindings(packet,rows).flags
+}
+
+// A supported=false verdict identifies an editable passage. Missing reviews,
+// incomplete answers alone and citation errors are not instructions to rewrite.
+export function auditFindings({passages},rows){
+  const repairs=[]
+  if(!Array.isArray(rows)||rows.length!==passages.length)return {flags:['Missing final review'],repairs}
   const issues=[]
   passages.forEach(({part,sources},i)=>{
     const row=rows[i]
@@ -34,9 +41,11 @@ export function auditIssues({passages},rows){
     })
     if(row?.part!==part||typeof row.reason!=='string'||!row.reason.trim())
       issues.push('Incomplete final review · '+part)
-    else if(row.supported!==true||row.complete!==true)
+    else if(row.supported!==true||row.complete!==true){
       issues.push('Review '+part+' · '+row.reason)
-    else if(!cited){
+      if(row.supported===false&&typeof row.complete==='boolean'&&Array.isArray(cites))
+        repairs.push({part,message:row.reason})
+    }else if(!cited){
       const missing=row.missingEvidence
       const source=missing&&sources.find(s=>s.id===missing.id)
       const detail=source&&['work','other actor'].includes(missing.field)?
@@ -44,5 +53,5 @@ export function auditIssues({passages},rows){
       issues.push('Check final evidence · '+part+detail)
     }
   })
-  return issues
+  return {flags:issues,repairs}
 }
