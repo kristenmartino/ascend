@@ -316,3 +316,21 @@ test('approved contact survives a different default, reopening and manual record
   assert.equal(prior.docs.length,2)
   assert.ok(prior.docs.every(([,text])=>text.includes(alternate)&&!text.includes(input.email)))
 })
+
+test('only the stored résumé version selects the full career PDF layout',async()=>{
+  const current=structuredClone(job),v=current.versions.at(-1)
+  const trace={resumeLayout:'career-v1',sections:['Résumé']}
+  current.tailoring=trace
+  v.resume=current.resume=role.resume.split('EXPERIENCE')[0]+'PROFESSIONAL EXPERIENCE\n\n'+
+    [2024,2022,2020].map(y=>'Example '+y+'\nAnalyst  |  01/'+y+' – 12/'+y+'\n• Checked weekly store orders and credits.').join('\n\n')
+  const previous=packet(current,input.email)
+  assert.equal(previous.resumeLayout,undefined)
+  v.tailoring={...trace,sections:['Cover letter']}
+  assert.deepEqual(await makePdf(packet(current,input.email)),await makePdf(previous))
+  v.tailoring=trace
+  const fresh=packet(current,input.email)
+  assert.equal(fresh.resumeLayout,'career-v1')
+  assert.notDeepEqual(await makePdf(fresh),await makePdf(previous))
+  assert.deepEqual(await makePdf(fresh),await makePdf({...previous,version:undefined}))
+  assert.deepEqual(await makePdf(fresh,'coverLetter'),await makePdf(previous,'coverLetter'))
+})

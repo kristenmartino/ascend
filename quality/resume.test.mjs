@@ -44,7 +44,7 @@ test('an omitted preference never expands evidence, skills, or employment histor
 
 test('an independent lead appears once with complete scope and portfolio-only skill attribution',()=>{
   const profile=structuredClone(sampleProfile)
-  profile.jobs.push({id:'EMP-INDEPENDENT',name:'Independent projects',title:'Research portfolio',start:'2025-05'})
+  profile.jobs.push({id:'EMP-INDEPENDENT',name:'Independent projects',title:'Research portfolio',start:'2025-05',end:null})
   const example=profile.items.find(i=>i.id==='accuracy')
   example.job='EMP-INDEPENDENT'
   example.text='Simulation: '+example.text+' Tested only on fictional records.'

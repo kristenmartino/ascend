@@ -33,7 +33,8 @@ export function packet(job,email){
   const coverLetter=v.coverLetter||''
   if((coverLetter.match(mail)||[]).some(s=>s!==email))throw Error('Check the email in the approved cover letter.')
   const [first,last]=name.map(s=>s===s.toUpperCase()?s[0]+s.slice(1).toLowerCase():s)
-  return {version:v.number,first,last,email,phone:phone.replace(/\D/g,'').slice(-10),
+  const timeline=v.tailoring?.resumeLayout==='career-v1'&&v.tailoring.sections?.includes('Résumé')
+  return {...(timeline?{resumeLayout:'career-v1'}:{}),version:v.number,first,last,email,phone:phone.replace(/\D/g,'').slice(-10),
     company:v.company,title:v.title,reqId:v.reqId,url:v.url,resume:v.resume,coverLetter}
 }
 // The PDF renderer uses Helvetica with WinAnsi encoding. Text outside

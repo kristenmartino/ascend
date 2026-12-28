@@ -35,38 +35,66 @@ export async function makePdf(d,kind='resume'){
     if(row)lines.push(row)
     return lines
   }
+  // New career histories have a dedicated section. Leave the letter and
+  // earlier generated layouts alone, including already reviewed documents.
+  // Stored approvals always carry a version. Only their frozen tailoring
+  // marker can opt them into the new layout. Unversioned drafts are previews.
+  const history=!letter&&(d.version===undefined||d.resumeLayout==='career-v1')&&/^PROFESSIONAL EXPERIENCE\r?$/m.test(source)&&
+    (source.match(/^.+  \|  \d{2}\/\d{4} – (?:Present|\d{2}\/\d{4})\r?$/gm)||[]).length>=3
   function layout(base){
     const rows=[]
     let gap=0
     const lines=source.split(/\r?\n/).map(x=>x.trim())
     for(const [i,s] of lines.entries()){
       if(!s){gap=base*.68;continue}
-      const name=i===0,contact=i>0&&i<3,section=!letter&&i>=3&&s.length<92&&/^[A-Z]/.test(s)&&s===s.toUpperCase()
+      const role=history&&/  \|  \d{2}\/\d{4} – /.test(s)
+      const position=history&&/  \|  \d{2}\/\d{4} – /.test(lines[i+1]||'')
+      const name=i===0,contact=i>0&&i<3,section=!position&&!role&&!letter&&i>=3&&s.length<92&&/^[A-Z]/.test(s)&&s===s.toUpperCase()
       const bullet=/^([•-])\s/.test(s)
-      const employer=!letter&&!contact&&!name&&!section&&!!gap&&!bullet&&/\s\|\s.*\d{4}/.test(lines[i+1]||'')
-      const size=name?19:contact?9.3:section?base+.5:base
+      const employer=position||!letter&&!contact&&!name&&!section&&!!gap&&!bullet&&/\s\|\s.*\d{4}/.test(lines[i+1]||'')
+      const size=name?19:contact?9.3:section?base+.5:role?base-.3:base
       const font=name||section||employer?strong:regular
-      const leading=size*(letter?1.43:1.22)
-      const top=gap+(section?3:0)+(bullet?1:0)
+      const leading=size*(letter?1.43:history?1.26:1.22)
+      const top=gap+(section?3:0)+(bullet?(history?3:1):0)
       const parts=wrap(s,font,size,bullet?508:520)
       rows.push({parts,size,font,leading,top,bullet,section,name,contact,employer,
-        height:top+leading*parts.length+(section?5:0),keep:section||employer||(!letter&&/\s\|\s.*\d{4}/.test(s))})
+        height:top+leading*parts.length+(section?5:0),keep:section||employer||(history?role&&/^• /.test(lines[i+1]||''):!letter&&/\s\|\s.*\d{4}/.test(s))})
       gap=0
     }
     return rows
   }
-  const choices=letter?[11.5,11,10.5]:[10.8,10.5,10.2,10,9.8]
+  const choices=letter?[11.5,11,10.5]:history?[11.5,11,10.8,10.5,10.2,10]:[10.8,10.5,10.2,10,9.8]
   const sets=choices.map(layout)
   const total=rows=>rows.reduce((sum,r)=>sum+r.height,0)
-  const rows=sets.find(r=>total(r)<=710)||sets[0]
+  let rows=sets.find(r=>total(r)<=710)||sets[0]
+  let split=-1
+  // Prefer a page turn between roles. When a single role is unusually
+  // long, break between complete bullets. Never truncate to fit.
+  if(history){
+    let best=Infinity
+    for(const [index,set] of sets.entries()){
+      const height=total(set)
+      if(height<690)break
+      let first=0
+      for(const [i,row] of set.entries()){
+        const second=height-first
+        if(first<=710&&second<=710&&first>=300&&second>=260&&
+          (row.employer||row.section||row.bullet)&&!set[i-1]?.keep){
+          const cost=Math.abs(first-height*.54)+(row.bullet?185:0)+index*42
+          if(cost<best){best=cost;rows=set;split=i}
+        }
+        first+=row.height
+      }
+    }
+  }
   let page=pdf.addPage([612,792]),y=752
   const count=total(rows)>710?Math.ceil(total(rows)/675):1
   let remaining=total(rows)
   for(const [i,r] of rows.entries()){
     let needed=r.height,k=i
     while(rows[k]?.keep&&rows[++k])needed+=rows[k].height
-    const balance=count===2&&pdf.getPageCount()===1&&y<345&&remaining<640&&r.top>4&&!rows[i-1]?.keep
-    if(y-needed<38||balance){page=pdf.addPage([612,792]);y=752}
+    const balance=split===-1&&count===2&&pdf.getPageCount()===1&&y<345&&remaining<640&&r.top>4&&!rows[i-1]?.keep
+    if(i===split||y-needed<38||balance){page=pdf.addPage([612,792]);y=752}
     y-=r.top
     for(const [n,line] of r.parts.entries()){
       if(y-r.leading<36){page=pdf.addPage([612,792]);y=752}
