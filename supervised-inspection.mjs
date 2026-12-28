@@ -1,7 +1,8 @@
 import {visibleStep} from './visible-step.mjs'
 export {visibleStep}
 // One anonymous, blank inspection. No access to approval, documents, answers,
-// identity, receipt writes, or the send path. No browser traffic is forwarded.
+// identity, receipt writes, or the send path. Only anonymous public GETs are allowed.
+import {verificationConnection,frameSources,scriptSources} from './verification-browser.mjs'
 import {launchBrowser,inspectForm} from './employer-browser.mjs'
 import {closeBrowser} from './delivery-budget.mjs'
 import {screenPage} from './employer-questions.mjs'
@@ -10,7 +11,7 @@ import {submissionHold} from './submission-pause.mjs'
 import {receiptSyncHold} from './recovery-policy.mjs'
 
 const cdn='https://job-boards.cdn.greenhouse.io'
-const csp="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'unsafe-inline' "+cdn+"; style-src 'unsafe-inline' "+cdn+"; connect-src "+cdn
+const csp="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'unsafe-inline' "+cdn+" "+scriptSources+"; frame-src "+frameSources+"; worker-src 'none'; style-src 'unsafe-inline' "+cdn+"; connect-src "+cdn
 
 export function publicAsset(raw){
   try{
@@ -28,10 +29,14 @@ async function inspect(page,meta,signal){
   let opened=false,sealed=false,count=0,total=0
   await page.setBypassServiceWorker(true)
   await page.setViewport({width:1280,height:900,isMobile:false,hasTouch:false})
+  await page.setCacheEnabled(false)
   await page.setRequestInterception(true)
+  const connection=verificationConnection(page,signal)
   async function respond(req){
-    if(sealed||signal.aborted||req.method()!=='GET'||req.frame()!==page.mainFrame()||
+    if(sealed||signal.aborted||req.method()!=='GET'||
       req.redirectChain().length||req.hasPostData())return req.abort()
+    if(opened&&page.url()===url&&connection.accept(req))return req.continue()
+    if(req.frame()!==page.mainFrame())return req.abort()
     const path=req.url(),doc=req.isNavigationRequest()
     if(doc?opened||path!==url:!opened||!publicAsset(path)||++count>48)return req.abort()
     if(doc)opened=true
@@ -54,6 +59,7 @@ async function inspect(page,meta,signal){
   await page.waitForSelector('#application-form',{timeout:3000}).catch(()=>null)
   await new Promise(resolve=>setTimeout(resolve,850))
   sealed=true
+  const loaded=connection.close()
   await page.setOfflineMode(true)
   for(let pass=0;pass<2;pass++){
     if(signal.aborted||page.url()!==url)return 'unavailable'
@@ -72,7 +78,7 @@ async function inspect(page,meta,signal){
     })
     if(!blank||page.url()!==url)return 'changed'
   }
-  return signal.aborted?'unavailable':'matched'
+  return signal.aborted?'unavailable':loaded?'matched':'verification'
 }
 
 export async function inspectHeldBoard(input){

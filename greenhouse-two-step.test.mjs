@@ -419,3 +419,42 @@ test('a visible verification request stops observation without further interacti
     assert.equal(clicks,1)
   }
 })
+
+import {needsEmployerCheck} from './greenhouse-two-step.mjs'
+import {manualFinish,reviewNotice,twoStepReview} from './review-transport.mjs'
+test('single-file employer check takes precedence over apparent form readiness',()=>{
+  const url='https://www.recaptcha.net/recaptcha/enterprise.js?render=fictional'
+  const match=(s=url,method='GET',kind='script')=>needsEmployerCheck({
+    url:()=>s,method:()=>method,resourceType:()=>kind
+  })
+  assert.equal(match(),true)
+  assert.equal(match(url.replace('recaptcha.net','google.com')),true)
+  for(const other of [url.split('?')[0],url.replace('.net','.net.invalid'),url.replace('enterprise','other'),
+    url.replace('https','http'),url.replace('render','other'),url.replace('enterprise.js','badge')])assert.equal(match(other),false)
+  assert.equal(match(url,'POST'),false)
+  assert.equal(match(url,'GET','image'),false)
+  const screen={screen:true,literalMultipart:false,letter:false,menusCheckedOffline:true,twoStepReady:true,questions:Array(6)}
+  const target={provider:'greenhouse'}
+  assert.equal(twoStepReview(screen),true)
+  assert.equal(manualFinish(target,screen),false)
+  const held={...screen,verificationRequired:true}
+  assert.equal(twoStepReview(held),false)
+  assert.equal(manualFinish(target,held),true)
+  assert.match(reviewNotice(held),/Automatic completion paused.*Greenhouse verification check.*do not resubmit/)
+})
+test('an unsupported employer check at entry or during inspection stops before filling',async()=>{
+  for(const late of [false,true]){
+    const {gate,page,check}=probe()
+    gate.verificationRequired=!late
+    let fields=0
+    page.evaluate=async fn=>{
+      if(fn===twoStepShape)return true
+      fields++
+      gate.verificationRequired=true
+      return {letter:false}
+    }
+    assert.deepEqual(await check(),{reason:'verification'})
+    assert.equal(fields,late?1:0)
+    assert.equal(stopStage(gate),'employer_verification')
+  }
+})

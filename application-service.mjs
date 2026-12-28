@@ -181,6 +181,7 @@ async function inspectReview(job,input,inspect,send,actor,shared){
   const target=destination(job)
   const {company,title,reqId}=job
   const report=await inspect(target,{company,title,reqId,hasLetter:!!job.coverLetter})
+  if(report?.verificationRequired||report?.reason==='verification')return {error:reasons.verification,verificationRequired:true}
   const proof=input.screen
   if(report?.screen!==true||report.liveTitle||report.reviewOnly||report.preview||
     !Number.isSafeInteger(report.at)||!currentProof({...proof,at:report.at})||report.reason||report.blocked||report.digest!==proof.digest||
@@ -328,6 +329,7 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
   let labels,twoStep
   {
     const review=await withinBrowserBudget(budget,42000,()=>inspectReview(original,input,inspect,send,actor,shared),{error:reasons.preflight})
+    if(review.verificationRequired&&deferred)return {...preclaim,verificationRequired:true,error:review.error}
     if(review.error)return deferred?{...preclaim,error:review.error}:{status:422,error:review.error}
     labels=review.labels
     twoStep=review.twoStep
@@ -369,13 +371,26 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
   guard.budget={...budget,canSend:()=>current()&&!checking}
   if(deferred){
     guard.preparing=preparing
-    guard.beforeUpload=async(live,verify)=>{
+    const refresh=async live=>{
       if(!preparing()||!live()||await store.account()!==actor)throw Error('Held')
       const fresh=await store.read()
       const job=fresh?.data.jobs.find(j=>j.id===input.id)
       if(fresh?.revision!==row.revision||!isDeepStrictEqual(original,job)||stoppedFor(store,fresh.data)||
         (await store.log.head(run.url))?.event_id!==head.event_id||!await check(fresh,job)||
         job.postingInfo?.validThrough&&!(Date.parse(job.postingInfo.validThrough)>Date.now()))throw Error('Held')
+      if(!preparing()||!live())throw Error('Held')
+    }
+    // Recheck before entering the first value or making a city lookup.
+    // This does not consume a grant. Keep the independent upload check.
+    let began=false
+    guard.beforeFill=async()=>{
+      if(began){blocked=true;throw Error('Held')}
+      began=true
+      await refresh(preparing)
+      return true
+    }
+    guard.beforeUpload=async(live,verify)=>{
+      await refresh(live)
       // The live form can change while the independent reads are in flight.
       if(!preparing()||!live()||await verify()!==true)throw Error('Form changed')
       start=await store.log.startUpload(owner,row.revision,reserved.data,entry,()=>{
@@ -432,7 +447,8 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
   finally{active=false}
   // A late browser callback now fails preparing(). Once an RPC might have
   // committed, never offer a second send on the strength of this response.
-  if(deferred&&!start)return requested?hold:preclaim
+  if(deferred&&!start)return requested?hold:outcome?.reason==='verification'
+    ?{...preclaim,verificationRequired:true,error:reasons.verification}:preclaim
   {
     if(outcome?.reason==='confirmed'){
       if(!authorized||!validReceipt(outcome,snapshot,labels)||

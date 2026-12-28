@@ -7,7 +7,7 @@ export const captions=[
   'Form checked. Filling your six approved answers…',
   'Six answers verified. Checking contact details and résumé…',
   'Résumé attached. Checking the completed form…',
-  'Waiting for employer confirmation. Do not resend.'
+  'Résumé uploaded. Waiting for Greenhouse to start the application request. Do not resend.'
 ]
 export const pictureLimit=360000
 export function validFrame(stage,image){
@@ -40,6 +40,10 @@ export async function readCompletion(response,show){
             row.reason==='confirmed'&&row.status!==200||
             row.status===422&&(next>3||row.preclaim!==true))fail()
           result={status:row.status,reason:row.reason,preclaim:row.status===422}
+          if('verificationRequired' in row){
+            if(!result.preclaim||row.reason!=='stopped'||row.verificationRequired!==true)fail()
+            result.verificationRequired=true
+          }
         }else{
           if(row.type!=='step'||next>=stages.length||row.stage!==stages[next]||!validFrame(row.stage,row.image))fail()
           show({number:next+1,label:captions[next],image:row.image})

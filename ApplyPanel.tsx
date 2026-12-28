@@ -64,6 +64,7 @@ export default function ApplyPanel({practice,supervisedStatus,oneReview,reviewRo
   },[row?.expired,boundary,data,job.id,display,renewal?.failed,busy,forms.reading])
   const [shown,rendered]=useState<any>(null)
   const [selected,select]=useState<any>(null)
+  const showQuestions=screen&&(boundary||(!locked&&!hasAttempt(job)))
   const final=!dirty&&canOpenPacket(row)
   const helper=reviewRole==='helper'
   const applicantStep=(helper||job.versions.at(-1)?.approvedBy!==actor)&&check?.questions?.some(requiresApplicant)
@@ -118,7 +119,7 @@ export default function ApplyPanel({practice,supervisedStatus,oneReview,reviewRo
       {!dirty&&!busy&&docs&&listing&&<a className={s.link} href={listing} target="_blank" rel="noopener noreferrer">Open the saved {route?'Dice ':''}posting</a>}
     </div>:boundary?<p>The last résumé upload succeeded. No application receipt was recorded. Ascend must verify that no prior application was sent before a one-time permission can be used.</p>:locked?<p>Check for confirmation before continuing. Do not resend.</p>:target?<p>Destination · <a className={s.link} href={target.url} target="_blank" rel="noopener noreferrer">{new URL(target.url).hostname}</a></p>:
       (route||screen)&&!locked?<p>{row?.issue||route?.text}</p>:<p>Use the approved files to finish on the employer site.</p>}
-    {screen&&(boundary||(!locked&&!hasAttempt(job)))&&<>
+    {showQuestions&&<>
       {boundary&&!row.target&&<p role="status">{row.expired&&!renewal?.failed?'Checking for prior applications…':row.issue}</p>}
       {target&&<p>{row.issue}</p>}
       <SavedAnswers forms={forms} disabled={!!forms.reading||dirty||busy||sending}/>
@@ -141,7 +142,7 @@ export default function ApplyPanel({practice,supervisedStatus,oneReview,reviewRo
     {dirty&&<p className={s.caution}>Save your edits and reopen the role before applying.</p>}
     {error&&<p className={s.caution} role="alert">{error}</p>}
     {paused&&applyNow&&!locked&&<p className={s.notice}>{pauseMessage} You can download your files and record an application you completed on the employer’s site.</p>}
-    {final&&<Packet row={row} paused={paused} onRendered={rendered}/>}
+    {final&&<Packet row={row} paused={paused} onRendered={rendered} withQuestions={showQuestions}/>}
     {oneReview&&reviewRole==='applicant'&&paused&&target&&final&&shown===row&&!manual&&(!locked||boundary)&&!applicantStep&&
       !forms.reading&&job.versions.at(-1)?.approvedBy===actor&&<ReleaseWindow row={row} action={oneReview.action} busy={busy} done={done}/>}
     {applicantStep&&<p className={s.caution}>Only the applicant can complete this step.</p>}

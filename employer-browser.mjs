@@ -1,4 +1,4 @@
-import {attachTwoStep,driveTwoStep,twoStepDocuments,twoStepShape,isSetup,setupFor,phoneReadyMs} from './greenhouse-two-step.mjs'
+import {needsEmployerCheck,attachTwoStep,driveTwoStep,twoStepDocuments,twoStepShape,isSetup,setupFor,phoneReadyMs} from './greenhouse-two-step.mjs'
 import {pairFor} from './greenhouse-pair.mjs'
 import {boardMatches} from './greenhouse-menus.mjs'
 import {verifyMenusOffline,localSuggestion} from './greenhouse-menus.mjs'
@@ -105,13 +105,16 @@ export function inspectForm(meta,values=null,verify=false){
       form.querySelector(fields.phone)&&form.querySelector(fields.phone).name!=='phone'))return {reason:'unverified'}
   }
   if(!values)return meta.delivering?{letter,phone:!!form.querySelector(fields.phone)}:{letter}
+  const contactOnly=verify==='contactOnly'||verify==='readContact',attachOnly=verify==='attachOnly'
+  if((contactOnly||attachOnly)&&(meta.provider!=='greenhouse'||!meta.screened||meta.delivering||
+    letter||!resume||resume.files.length||location.href!==meta.url))return {reason:'changed'}
   const contact=[]
   const labels={first:'First name',last:'Last name',name:'Full name',email:'Email',phone:'Phone'}
   for(const [key,selector] of Object.entries(fields)){
     const input=form.querySelector(selector)
     if(!input)continue
     const value=values[key]
-    if(!verify){
+    if(!verify||verify==='contactOnly'){
       if(input.value&&input.value!==value)return {reason:'questions'}
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value)
       input.dispatchEvent(new Event('input',{bubbles:true}))
@@ -121,6 +124,8 @@ export function inspectForm(meta,values=null,verify=false){
     if((key==='phone'?input.value.replace(/\D/g,'').slice(-10):input.value)!==value||!input.validity.valid)return {reason:'questions'}
     if(verify)contact.push({question:labels[key],answer:input.value})
   }
+  if(contactOnly)return {checked:contact.length===4&&!resume.files.length}
+  if(attachOnly&&contact.length!==4)return {reason:'changed'}
   if(verify&&brook){
     const field=form.querySelector('#input_8_4')
     contact.push({question:field.labels?.[0]?.innerText?.trim().slice(0,400)||'Brooksource field 8_4',answer:field.value})
@@ -128,7 +133,7 @@ export function inspectForm(meta,values=null,verify=false){
   for(const [input,doc] of [[resume,values.resume],[letter&&cover,values.coverLetter]]){
     if(!input||input===cover&&meta.deferLetter&&!verify&&!meta.delivering)continue
     if(!doc)return {reason:'changed'}
-    if(!verify){
+    if(!verify||attachOnly){
       const dt=new DataTransfer()
       dt.items.add(new File([Uint8Array.from(atob(doc.data),c=>c.charCodeAt(0))],doc.name,{type:'application/pdf'}))
       input.files=dt.files
@@ -136,6 +141,7 @@ export function inspectForm(meta,values=null,verify=false){
     }
     if(input.files?.length!==1||input.files[0].name!==doc.name||input.files[0].size!==doc.size)return {reason:'changed'}
   }
+  if(attachOnly)return {letter:false}
   if(verify==='beforeUpload')return {checked:!!uploading&&!letter&&contact.length===4}
   if(verify){
     if(!form.checkValidity()||submit.disabled||submit.getAttribute('aria-disabled')==='true'||
@@ -284,7 +290,7 @@ async function runDirect(target,job,docs,guard,privateReview=false,twoStep=false
           : staticHosts.includes(u.hostname)&&['script','stylesheet','font'].includes(req.resourceType()))
         : ok&&['GET','HEAD','OPTIONS'].includes(req.method())
     }
-    let sealed=false,gate,setupRequest,configured
+    let sealed=false,gate,setupRequest,configured,verificationRequired=false
     // Only fixed categories leave this handler. Never include request or
     // response details, form text, sign-in state, or document metadata.
     let stage='ready',setupState='absent'
@@ -315,6 +321,10 @@ async function runDirect(target,job,docs,guard,privateReview=false,twoStep=false
         }
       })
       page.on('request',req=>{
+        if(matching&&!pair&&req.frame()===page.mainFrame()&&needsEmployerCheck(req)){
+          verificationRequired=true
+          return void req.abort().catch(()=>{})
+        }
         if(sealed){
           const reply=localSuggestion(req,page)
           void (reply?req.respond(reply):req.abort()).catch(()=>{})
@@ -382,6 +392,12 @@ async function runDirect(target,job,docs,guard,privateReview=false,twoStep=false
       if(ready&&result.menusCheckedOffline&&configured&&page.url()===target.url&&await page.evaluate(twoStepShape,pair)){
         result.twoStepReady=true
         if(pair)result.twoFilesReady=true
+      }
+      if(verificationRequired){
+        result.verificationRequired=true
+        delete result.twoStepReady
+        console.info('Greenhouse inspection','employer_verification',setupState)
+        return result
       }
       if(matching&&!privateReview&&!pair&&result.menusCheckedOffline){
         if(ready&&!result.twoStepReady)stage=page.url()!==target.url?'final_destination':!configured?'late_setup_loss':'final_shape'

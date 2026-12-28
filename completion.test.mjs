@@ -76,3 +76,19 @@ test('an intervening challenge discards the private frame before output',async()
   const page={url:()=>'/test',evaluate:async()=>['monitoring',{width:500},'human'][step++],screenshot:async()=>'/9j/AAAA'}
   assert.equal(await viewStep(page,'/test',assert.fail,'answers'),false)
 })
+
+test('only a definite pre-upload stop can report an unsupported verification step',async()=>{
+  const rows=[]
+  const res={setHeader(){},status(){},write:r=>rows.push(JSON.parse(r)),end(){}}
+  await completeInView(res,()=>assert.fail('unexpected sender'),async()=>({
+    status:422,preclaim:true,verificationRequired:true,details:'never send private text'
+  }))
+  const expected={status:422,reason:'stopped',preclaim:true,verificationRequired:true}
+  assert.deepEqual(rows,[step('opening'),{type:'result',...expected}])
+  assert.deepEqual(await read(rows),expected)
+  const stop=rows[1]
+  for(const bad of [{...stop,verificationRequired:false},{...stop,status:409},{...stop,preclaim:false}])
+    await assert.rejects(read([rows[0],bad]))
+  await assert.rejects(read([...sequence,stop]))
+  await assert.rejects(read([...sequence,{...result,verificationRequired:true}]))
+})

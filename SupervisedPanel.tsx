@@ -14,12 +14,12 @@ const messages={
   unverified:'Prior activity is on hold. Do not resend. No confirmed receipt is recorded for this attempt.'
 }
 const blank={
-  matched:'All six questions on the blank form match the approved review. This does not confirm a submission.',
+  matched:'All six questions on the blank form match the approved review. This check cannot verify readiness to submit or confirm employer acceptance.',
   changed:'The blank form could not be matched to this review.',
   human:'The blank page displayed a human verification prompt. The check stopped and closed the page.',
   email:'The blank page displayed an email verification step. Ascend cannot receive or enter a code.',
   login:'The blank page requested sign-in. A Greenhouse sign-in would not confirm receipt.',
-  verification:'The public page could not be verified. No live verification session is available here.',
+  verification:'The browser could not finish the verification check. No request for you to act was confirmed.',
   unavailable:'The blank form is unavailable.'
 }
 
@@ -99,8 +99,8 @@ export default function SupervisedPanel({practice,check,job,busy}:any){
         request={(command:object,signal:AbortSignal)=>latest.current(id,version,attemptId,command,signal)}/>}
       {practice&&<PrivatePractice request={practice} busy={!!busy||!!state.loading}/>}
       <BlankSession state={state} busy={busy} request={(action:string)=>watch.current?.refresh(action)}/>
-      <p>The browser can check the blank employer form without sending your answers or documents.
-        It cannot reopen your previous application session.</p>
+      <p>Check the six questions in a new, anonymous browser. It can load Greenhouse’s verification resources and report a visible prompt.
+        The browser closes without entering your details, answering a prompt or reopening the previous attempt.</p>
       <button type="button" className={s.btn} disabled={busy||!!state.loading} onClick={()=>watch.current?.refresh(true)}>
         {state.loading==='form'?'Checking blank form…':'Check blank form'}</button>
       <p role="status">{blank[state.inspection as keyof typeof blank]}</p>
