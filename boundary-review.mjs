@@ -1,3 +1,4 @@
+import {submissionHold} from './submission-pause.mjs'
 import {afterSix} from './release-window.mjs'
 import {formKey} from './release-window.mjs'
 import {currentProof} from './screening.mjs'
@@ -31,7 +32,7 @@ export function boundaryReview(job,actor,revision=0){
 // Reconstruct only the packet. Never persist this view, use it in a queue,
 // or use it as evidence of non-delivery. Retain the live history binding.
 export function reviewedPacket(data,job,actor,revision=0){
-  if(!boundaryReview(job,actor,revision)||data.automatedSubmissionsPaused!==true)throw Error('Review unavailable')
+  if(!boundaryReview(job,actor,revision)||data.automatedSubmissionsPaused!==submissionHold||!submissionHold&&!afterSix(revision))throw Error('Review unavailable')
   requirePriorChecks(data,job,actor,2)
   const {dispatch,attemptIds,...packet}=job
   const view=inheritHistory(data,{...data,jobs:data.jobs.map(j=>j===job?packet:j)})

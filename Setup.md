@@ -74,7 +74,7 @@ Only new roles are preselected. Review holds and possible matches manually. Exac
 
 **Workspace settings → Pause automated submissions** applies to both members. The server blocks new single and batch sends. You can still prepare materials, check questions, save answers, approve without sending, download files and record completed applications. A request already past its final check may finish. Check for a receipt before trying again.
 
-The release hold in `submission-pause.mjs` locks this switch on until #42, #43 and #44 have been integrated and verified together. Keep the server check in place when integrating receipt recovery. After verification, release the hold in a reviewed deployment. Only an explicit `automatedSubmissionsPaused: false` in the shared pipeline enables sending. Missing or invalid values keep it paused. To resume, turn the switch off, save settings and confirm. This never sends a saved application or restarts a batch.
+The release switch in `submission-pause.mjs` and the shared workspace setting must both allow delivery. A missing or invalid value keeps the workspace paused. Members can pause from settings. Resuming requires an authorized operator change. A release, workspace refresh, saved approval or check never schedules a submission. Receipt synchronization has its own hold.
 
 From Today, choose Daily applications, or open Review. The suggested count divides the remaining weekly minimum by the weekdays left, up to 20 roles per set. Weekends are optional. Choose roles lets you swap jobs from the current pipeline. Prior approvals and drafts come first, then priority, browser support and score. A new set replaces the day's selection, keeping all previous drafts in the pipeline.
 
@@ -114,7 +114,7 @@ The optional response text entered when recording an external submission stays w
 
 ## Browser applications
 
-Approve only saves the review decision. Approve & apply authorizes sending the displayed version to the listed employer. Select individual ready rows or Select all ready to authorize a batch in one click. Either member can start delivery. Keep the tab open. Closing it or choosing Stop after this role leaves the current request active. Remaining roles require a new selection. The browser processes one role at a time and checks the saved result before continuing. A workspace conflict or an interrupted request pauses the batch.
+Approve saves a review decision. Open each approved application separately, check the destination, answers and files, then authorize one submission and click its send button. The queue can prepare multiple drafts together. It cannot approve or submit a group.
 
 For an existing approval, open the role from Today and review the Apply tab. Check the employer link, application email and PDF files. The application email can be changed in Workspace settings or on Apply. Apply now remembers the chosen address for this shared candidate. Changed addresses appear in the outgoing copies, with the original approved text retained in Versions. Changing a résumé or other application text in Materials requires fresh approval.
 
@@ -122,7 +122,9 @@ Apply now authorizes one delivery of the displayed version. The server checks me
 
 Direct destinations are supported public Greenhouse and Lever forms. For Dice, use the saved listing and check any previous attempt before continuing personally. A prior destination can identify a duplicate even if the requisition is missing. Editing materials retains an earlier manual attempt with its original version. The employer, title and destination must match. Unanswered required fields, sign-ins, verification challenges and changed forms can require manual completion. Demographic choices and legal attestations stay on the employer site. Confirm any suggested screening answers yourself. Use the approved PDFs and the posting link for unsupported sites.
 
-Only a positive employer confirmation after a POST advances an automated submission to Applied. If the outcome is ambiguous, check the employer portal or inbox before submitting elsewhere. Open the role again after two minutes to record a verified submission, or explicitly confirm non-receipt and clear the hold. The browser never retries a submission. A stale workspace revision requires a refresh.
+Only a positive employer confirmation after a POST advances an automated submission to Applied. If the outcome is ambiguous, check the employer portal or inbox. Never infer non-delivery from a missing receipt. A stale workspace revision requires a refresh.
+
+For the one previously reviewed destination with six retained attempts, **Check prior attempts** verifies the same signed-in applicant, approved version, form and journal. It does not issue permission. All six records must prove that no final request was authorized. The upload history is separate and file storage can remain unknown. Only a fresh, individually approved submission can reserve a successor at the upload boundary. Another stop locks that application again. The retired exception header is always rejected.
 
 The browser runs on the Node server. Deploy the traced Chromium binary with the application. Use Node 22.17+ or 24+. The browser-check module uses a synthetic form with all network requests intercepted. Never run a live submission as a test.
 

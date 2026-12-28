@@ -1,3 +1,4 @@
+import {submissionHold} from './submission-pause.mjs'
 import {afterSix} from './release-window.mjs'
 import {boundaryReview} from './boundary-review.mjs'
 import {boardMatches} from './greenhouse-menus.mjs'
@@ -25,7 +26,7 @@ export async function inspectJob(store,input,visit=visitForm,directVisit=inspect
     (afterSix(row.revision)&&lockedRun(job)&&job.attemptIds?.length===6)||
     (row.revision===73&&lockedRun(job)&&job.attemptIds?.length===4)||
     (row.revision===70&&lockedRun(job)&&job.attemptIds?.length===3)||
-    (row.revision===68&&job.dispatch?.state==='manual'))&&row.data.automatedSubmissionsPaused===true&&
+    (row.revision===68&&job.dispatch?.state==='manual'))&&row.data.automatedSubmissionsPaused===submissionHold&&(submissionHold||afterSix(row.revision))&&
     directVisit!==privateInspection&&boardMatches(target?.url)&&typeof store.account==='function'&&
     boundaryReview(job,await store.account(),row.revision)
   if(isSubmitted(job)||job.dispatch?.state==='confirmed'||(lockedRun(job)&&!reviewing)||job.dispatch?.state==='manual'&&!reviewing&&!recoverable(job)||

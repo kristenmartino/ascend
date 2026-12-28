@@ -237,14 +237,11 @@ export function validReceipt(outcome,snapshot,labels){
   return seen.size===Object.keys(expected).length
 }
 
-// The isolated single-use path requires the workspace to stay paused.
-const stoppedFor=(store,data)=>store.beforeApplication?data?.automatedSubmissionsPaused!==true:workspacePaused(data)
-
 async function attempt(store,input,actor,send,budget,owner,inspect){
   if(!budget.canSend())return hold
   const row=await store.read()
   if(!row||!Number.isInteger(input.revision)||row.revision!==input.revision)return hold
-  if(stoppedFor(store,row.data))return {status:423,error:pauseMessage}
+  if(workspacePaused(row.data))return {status:423,error:pauseMessage}
   const original=row.data.jobs.find(j=>j.id===input.id)
   if(!original||row.data.jobs.filter(j=>j.id===input.id).length!==1)return hold
   if(original.externalSubmission||original.versions?.some(v=>v.contact||v.responses)||
@@ -347,7 +344,7 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
     if(!active||!budget.canSend()||blocked||stopped||store.held)throw Error('Delivery held')
     const current=await store.read()
     const job=current?.data.jobs.find(j=>j.id===input.id)
-    if(stoppedFor(store,current?.data)){stopped=true;throw Error(pauseMessage)}
+    if(workspacePaused(current?.data)){stopped=true;throw Error(pauseMessage)}
     if(!matches(job,snapshot)||JSON.stringify(keys(job))!==JSON.stringify(snapshot.identity)||
        (current.revision!==row.revision+1||!currentProof(input.screen)||
         original.country!==job.country||original.location!==job.location||
@@ -377,7 +374,7 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
       if(!preparing()||!live()||await store.account()!==actor)throw Error('Held')
       const fresh=await store.read()
       const job=fresh?.data.jobs.find(j=>j.id===input.id)
-      if(fresh?.revision!==row.revision||!isDeepStrictEqual(original,job)||stoppedFor(store,fresh.data)||
+      if(fresh?.revision!==row.revision||!isDeepStrictEqual(original,job)||workspacePaused(fresh.data)||
         (await store.log.head(run.url))?.event_id!==head.event_id||!await check(fresh,job)||
         job.postingInfo?.validThrough&&!(Date.parse(job.postingInfo.validThrough)>Date.now()))throw Error('Held')
       if(!preparing()||!live())throw Error('Held')

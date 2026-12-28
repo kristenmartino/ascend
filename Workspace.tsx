@@ -13,7 +13,7 @@ import {currentProof} from './screening.mjs'
 import {answerText,materialsFallback,renewedApproval,requireDraftReview} from './draft-review.mjs'
 import {mayApprove,requiresApplicant} from './helper-access.mjs'
 
-import {submissionHold,submissionsPaused} from './submission-pause.mjs'
+import {submissionsPaused} from './submission-pause.mjs'
 import ApplicationChat from './ApplicationChat'
 import {SortHeading,SortMenu} from './SortControls'
 import {opportunities,orderRows} from './table-order.mjs'
@@ -394,8 +394,7 @@ function Settings({data,busy,error,save,close,done,actor,preview,profile}:any) {
   const valid=Number.isInteger(goal.min)&&goal.min>=1&&Number.isInteger(goal.max)&&goal.max>=goal.min
   const weighted=Object.values(weights).some(Boolean)
   async function commit(){
-    if(!preview&&submissionsPaused(data)&&!paused&&!window.confirm('Allow both members to submit applications again? Nothing will be sent automatically.'))return
-    const setting=preview?{}:{automatedSubmissionsPaused:submissionHold||paused}
+    const setting=preview?{}:{automatedSubmissionsPaused:submissionsPaused(data)||paused}
     const adjusted=criteria===original?data:updateCriteria(data,criteria)
     if(await save({...adjusted,weights,goal,applicationEmail:email,...setting}))done('Workspace settings saved')
   }
@@ -404,8 +403,8 @@ function Settings({data,busy,error,save,close,done,actor,preview,profile}:any) {
     {!preview && <p>Signed in as <strong>{actor}</strong></p>}
     {!preview&&<>
       <label className={s.confirm}><input type="checkbox" role="switch" aria-describedby="pause-help"
-        checked={paused} disabled={busy||submissionHold} onChange={e=>setPaused(e.target.checked)}/>Pause automated submissions</label>
-      <p id="pause-help">{submissionHold?'Locked on until we verify receipt tracking and duplicate prevention. ':''}Pausing blocks new individual and batch submissions for both members. A submission already in progress may finish. Resuming never sends anything on its own.</p>
+        checked={paused} disabled={busy||submissionsPaused(data)} onChange={e=>setPaused(e.target.checked)}/>Pause automated submissions</label>
+      <p id="pause-help">{submissionsPaused(data)?'Submissions are paused for both members. Resuming requires a separate workspace release.':'Each send requires separate approval. Pausing stops new submissions for both members. A submission in progress may finish.'}</p>
     </>}
     <div><ProfileLink label="Manage my private career profile"/></div>
     <label>Application email<input type="email" placeholder="Use the candidate’s profile or résumé" value={email} onChange={e=>setEmail(e.target.value.trim())}/></label>

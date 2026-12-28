@@ -1,4 +1,3 @@
-import {afterSix} from '../../release-window.mjs'
 import {attendedSender} from '../../delivery-session.mjs'
 import {deliverInBrowser} from '../../browser-delivery.mjs'
 import {viewerParent} from '../../viewer-state.mjs'
@@ -32,12 +31,20 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse){
   if(req.headers['sec-fetch-site']==='cross-site'||req.headers['content-type']?.split(';')[0].trim()!=='application/json'||
      (!recovery&&req.body?.intent!=='apply-now')||typeof req.body.id!=='string')return res.status(400).end()
 
-  // Ordinary delivery and receipt routes remain locked before network access.
-  const phase=req.headers['x-ascend-one']
-  const scoped=!recovery&&windowRequest(req.body,phase)&&
-    afterSix(req.body.revision)&&(phase!=='send'||req.headers.accept===media&&
-      req.headers['x-ascend-browser']==='attended-v1'&&req.headers.origin===viewerParent)
-  if(!scoped&&(submissionHold||recovery&&receiptSyncHold||phase!==undefined))return res.status(423).json({error:pauseMessage})
+  // Retire the exception route, even for stale clients. No inspection
+  // header can fall through to a write, including when it is malformed.
+  if(submissionHold||recovery&&receiptSyncHold||req.headers['x-ascend-one']!==undefined)
+    return res.status(423).json({error:pauseMessage})
+  const review=req.headers['x-ascend-review']
+  const browser=req.headers['x-ascend-browser']
+  const phase=review==='check'?'check':'send'
+  const scoped=!recovery&&windowRequest(req.body,phase)
+  if(review!==undefined&&(!scoped||review!=='check'||browser!==undefined)||
+     browser!==undefined&&!scoped||scoped&&phase==='send'&&
+       (req.headers.accept!==media||browser!=='attended-v1'||req.headers.origin!==viewerParent))
+    return res.status(409).end()
+  if(!recovery&&(req.body.approval!=='approve-and-apply'||!['single','rechecked'].includes(req.body.scope)))
+    return res.status(400).end()
   const origin=process.env.ASCEND_APPLICATION_ORIGIN
   if(!origin||!origin.startsWith('https://')||req.headers.origin!==origin||
      req.headers['sec-fetch-site']!=='same-origin')return res.status(403).end()

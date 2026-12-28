@@ -4,7 +4,6 @@ import {senderCallbacks} from './sender-callbacks.mjs'
 import {viewerOrigin} from './viewer-state.mjs'
 import {boardMatches,reviewedQuestions} from './greenhouse-menus.mjs'
 import {currentProof} from './screening.mjs'
-import {submissionHold} from './submission-pause.mjs'
 import {receiptSyncHold} from './recovery-policy.mjs'
 
 export function attendedSender(deliver,authorize){
@@ -13,7 +12,7 @@ export function attendedSender(deliver,authorize){
     if(used)throw Error('Delivery unavailable')
     used=true
     const {target,docs,twoStep}=packet
-    if(!submissionHold||!receiptSyncHold||twoStep!==true||target.provider!=='greenhouse'||
+    if(!receiptSyncHold||twoStep!==true||target.provider!=='greenhouse'||
       !boardMatches(target.url)||target.screen?.digest!==reviewedQuestions||target.screen.letter!==false||
       target.screen.answers?.length!==6||docs.version!==2||docs.url!==target.url||docs.reqId!=='105'||
       docs.coverLetter!==''||typeof stream!=='function')throw Error('Delivery unavailable')

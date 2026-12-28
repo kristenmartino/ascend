@@ -19,7 +19,7 @@ import {sharedRole} from './helper-access.mjs'
 
 import {accountProfile,previewProfile} from './career-profile.mjs'
 import {records,localRecords} from './career-store.mjs'
-import {pauseMessage,submissionsPaused} from './submission-pause.mjs'
+import {pauseMessage,submissionsPaused,submissionHold} from './submission-pause.mjs'
 import {localDay,remoteDay,localPeriod,remotePeriod} from './planner-store.mjs'
 import Head from 'next/head'
 import { useEffect, useRef, useState } from 'react'
@@ -205,7 +205,7 @@ export default function Home() {
     const auth=await activeSession()
     if(!snapshot||snapshot.preview||session.current!==auth)throw Error('Sign in first.')
     const job=snapshot.data.jobs.find(j=>j.id===id)
-    const boundary=!once&&!privateTab&&role==='applicant'&&afterSix(snapshot.revision)&&version===2&&boundaryReview(job,auth.user.email,snapshot.revision)
+    const boundary=!submissionsPaused(snapshot.data)&&!once&&!privateTab&&role==='applicant'&&afterSix(snapshot.revision)&&version===2&&boundaryReview(job,auth.user.email,snapshot.revision)
     const fresh=boundary?await renew():null
     const check=()=>{
       if(boundary){
@@ -241,7 +241,7 @@ export default function Home() {
       beforeFetch?.()
       response=await fetch('/api/apply',{
         method:'POST',credentials:'omit',cache:'no-store',redirect:'error',
-        headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token,...(phase?{'X-Ascend-One':phase}:{}),...(link?{Accept:media,'X-Ascend-Browser':'attended-v1'}:{})},
+        headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token,...(phase==='check'?{'X-Ascend-Review':'check'}:{}),...(link?{Accept:media,'X-Ascend-Browser':'attended-v1'}:{})},
         signal:link?.signal,body
       })
     }catch{link?.close();throw Error('Connection interrupted. Check the application record. Do not resend.')}
@@ -305,7 +305,7 @@ export default function Home() {
     const active=()=>!!current&&current===session.current&&current.user.id===reviewOwner&&
       generation.current===start&&!writing.current
     if(!snapshot||snapshot.preview||!afterSix(snapshot.revision)||role!=='applicant'||
-      snapshot.data.automatedSubmissionsPaused!==true||!active()||await activeSession()!==current)throw Error(pauseMessage)
+      submissionsPaused(snapshot.data)||!active()||await activeSession()!==current)throw Error(pauseMessage)
     return prior.recheck(snapshot,current,active,auth=>shared(auth,undefined,true),input)
   }
 
@@ -360,12 +360,6 @@ export default function Home() {
       return checked(await activeSession())
     })
     return ok?reason:''
-  }
-
-  // A batch selection cannot be promoted to a sequence of single approvals.
-  async function applySelected(){
-    warn('Batch delivery is unavailable. Review one application at a time.')
-    return false
   }
 
   // Bind callbacks to the session that rendered this workspace, including
@@ -488,16 +482,16 @@ export default function Home() {
   }
 
   const workspaceView=snapshot?<Workspace reviewRole={snapshot.preview?'applicant':role} key={refreshId} data={snapshot.data} actor={snapshot.actor} preview={snapshot.preview}
-      practice={!snapshot.preview&&role==='applicant'&&reviewOwner&&session.current?.user.id===reviewOwner?practice:undefined}
-      supervisedStatus={!snapshot.preview&&role==='applicant'&&reviewOwner&&session.current?.user.id===reviewOwner?supervisedStatus:undefined}
-      oneReview={!snapshot.preview&&role==='applicant'&&afterSix(snapshot.revision)&&snapshot.data.automatedSubmissionsPaused===true?{action:oneReview,renew,revision:snapshot.revision}:undefined}
+      practice={submissionHold&&!snapshot.preview&&role==='applicant'&&reviewOwner&&session.current?.user.id===reviewOwner?practice:undefined}
+      supervisedStatus={submissionHold&&!snapshot.preview&&role==='applicant'&&reviewOwner&&session.current?.user.id===reviewOwner?supervisedStatus:undefined}
+      oneReview={!snapshot.preview&&role==='applicant'&&afterSix(snapshot.revision)&&!submissionsPaused(snapshot.data)?{action:oneReview,renew,revision:snapshot.revision}:undefined}
       privatePanel={!snapshot.preview&&reviewOwner&&session.current?.user.id===reviewOwner?
         (props:any)=><SignedMaterials {...props} key={reviewOwner} access={materialsAccess} issue={importIssue}/>:null}
       profileAccess={profileAccess} careerAccess={careerAccess} studyLinks={studyLinks} planHistory={planHistory} owner={session.current?.user.id||"preview"}
       planAccess={process.env.NEXT_PUBLIC_ASCEND_PLANNER==='0'?undefined:planAccess}
       personal={snapshot.preview||role!=='applicant'?undefined:personal}
       checkForm={snapshot.preview?undefined:checkForm}
-      applySelected={snapshot.preview?undefined:applySelected}
+      applySelected={undefined}
       recoverAttempt={snapshot.preview||role!=='applicant'?undefined:recoverAttempt}
       applyNow={snapshot.preview||role==='member'?undefined:applyNow} readPosting={snapshot.preview?undefined:readPosting} busy={busy} error={error} save={sync} refresh={()=>sync()} lock={lock}/>:null
   return <>
