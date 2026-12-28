@@ -57,7 +57,7 @@ export function SingleDelivery({job,data,profile,applyNow,busy,done}:any){
   </div>
 }
 
-function ReviewItem({threads,setThreads,readPosting,row,checked,toggle,paused,disabled,open,note,step,forms,inspect}:any){
+function ReviewItem({threads,setThreads,readPosting,row,checked,toggle,selectable,paused,disabled,open,note,step,forms,inspect}:any){
   const {job,docs,version}=row
   const manual=manualFinish(row.target,row.check)
   const status=row.screen&&recoverable(job)?'':receipt(job)
@@ -75,8 +75,8 @@ function ReviewItem({threads,setThreads,readPosting,row,checked,toggle,paused,di
   const caution=!!row.checks.length||!!note
   return <article className={q.item} data-selected={checked}>
     <div className={q.itemHead}>
-      <input type="checkbox" checked={checked} disabled={manual||twoStepReview(row.check)||paused||disabled||!row.input}
-        aria-label={'Select '+job.company+' · '+job.title} onChange={toggle}/>
+      {selectable&&<input type="checkbox" checked={checked} disabled={manual||twoStepReview(row.check)||paused||disabled||!row.input}
+        aria-label={'Select '+job.company+' · '+job.title} onChange={toggle}/>}
       <div className={q.name}><b>{job.title}</b><span>{job.company}{version?' · v'+version:''} · {descriptionKind(job)==='full'?'Full posting':'Check posting'}</span></div>
       <span className={q.pill} data-kind={checkable?'check':''} data-good={!manual&&!paused&&!!row.input||isSubmitted(job)}>{label}</span>
       <button className={s.link} disabled={disabled} onClick={()=>open(job)}>{isSubmitted(job)?'View Application':job.status==='Approved'?'Review Application':'Edit Draft'}</button>
@@ -295,7 +295,7 @@ export default function DailyQueue({linkIds,threads,setThreads,data,actor,profil
       </div>}
       {saveable.length>1&&<div className={c.batch}><SaveAnswers batch rows={saveable} forms={forms} disabled={working}/></div>}
       <div className={q.cards}>{rows.map(row=><ReviewItem key={row.job.id} {...{threads,setThreads,readPosting,row,open,forms,inspect,paused}} step={steps[row.job.id]} note={notices.get(row.job.id)}
-        disabled={working||!applySelected} checked={!paused&&!!row.input&&selected.includes(row.signature)}
+        selectable={!!applySelected} disabled={working||(!applySelected&&!checkForm)} checked={!paused&&!!row.input&&selected.includes(row.signature)}
         toggle={()=>select(v=>v.includes(row.signature)?v.filter(x=>x!==row.signature):[...v,row.signature])}/>)}</div>
       <div className={q.send}>
         {paused&&!sending?<p>{pauseMessage} You can still save answers and approve materials.</p>:applySelected?<><div className={q.line}>
@@ -306,7 +306,7 @@ export default function DailyQueue({linkIds,threads,setThreads,data,actor,profil
               {chosen.length===1?sendLabel(chosen[0]):'Approve & apply to '+chosen.length}</button>}
         </div>
         {chosen.length>0&&<div className={q.manifest}>{chosen.map(r=><p key={r.job.id}><b>{r.job.company}</b> · {r.job.title} · v{r.version} · <Destination row={r}/><br/><Copies row={r}/>{r.check?.questions?.length>0&&<span> · {r.check.questions.length} confirmed answers</span>}</p>)}</div>}
-        <p>{sending?'Keep this tab open. Each employer is processed once, in order.':'This sends your contact details, confirmed answers and files to the selected employers and saves this email for future applications. Keep this tab open. Extra questions or verification may require a manual finish.'}</p></>:<p>Sign in to enable browser delivery.</p>}
+        <p>{sending?'Keep this tab open. Each employer is processed once, in order.':'This sends your contact details, confirmed answers and files to the selected employers and saves this email for future applications. Keep this tab open. Extra questions or verification may require a manual finish.'}</p></>:<p>{checkForm?'Open each application to review it and approve one submission at a time.':'Sign in to enable browser delivery.'}</p>}
       </div>
     </>}
   </section>

@@ -54,27 +54,27 @@ export default function ReleaseWindow({row,action,busy,done}:any){
       if(!send){
         if(!current())return
         if(result?.ready===true&&outcome.digest)permit({row,digest:outcome.digest})
-        else note('Permission is closed. Nothing was sent.')
+        else note('Prior attempts could not be verified. Nothing was sent.')
       }else if(result?.status===422&&result.preclaim===true){
         permit(null);select(false)
         if(result.verificationRequired){
-          note('Stopped before upload. This request did not use permission. '+verificationNotice)
+          note('Stopped before upload. No application was sent. '+verificationNotice)
           return
         }
         spent.current=false
-        note('Verification stopped before upload. This request did not use permission. Check the form and permission again before deciding whether to submit.')
+        note('Verification stopped before upload. No application was sent. Check the form and prior attempts again before deciding whether to submit.')
       }else{
         const ok=result?.reason==='confirmed'
         done(ok?'Employer acceptance verified.':'Stopped. Check the original application record. Do not resend.',ok?'Pipeline':'Today')
       }
     }catch{
-      note(send?'Outcome unverified. Do not resend. Check the original application record.':'Permission unavailable. Nothing was sent.')
+      note(send?'Outcome unverified. Do not resend. Check the original application record.':'Could not verify prior attempts. Refresh the workspace and check your sign-in. Nothing was sent.')
     }finally{active.current=false;wait(false);display(null)}
   }
   return <div className={s.posting}>
     <b>One application only · {row.job.company} · Version 2</b>
-    {!armed?<button className={s.btn} disabled={busy||waiting||spent.current} onClick={()=>invoke(false)}>Check one-time permission</button>:
-      <><p>Only this reviewed application can be sent. All other submissions remain paused. Stay on this tab for the private browser. Greenhouse may ask you to complete a visual check. Once the upload is authorized, this permission cannot be reused.</p>
+    {!armed?<button className={s.btn} disabled={busy||waiting||spent.current} onClick={()=>invoke(false)}>Check prior attempts</button>:
+      <><p>Only this reviewed application can be sent. Link this review to the six prior attempts only if you found no receipt. Stay on this tab for the private browser. Greenhouse may ask you to complete a visual check. Approval covers one send only.</p>
         <label><input type="checkbox" checked={selected} disabled={waiting||busy||spent.current} onChange={e=>select(e.target.checked)}/>I reviewed this exact version and authorize one submission.</label>
         <button className={s.primary} disabled={!selected||waiting||busy||spent.current} onClick={()=>invoke(true)}>Submit this application once</button></>}
     {waiting&&!step&&<p role="status">Checking the reviewed application and prior submissions…</p>}
