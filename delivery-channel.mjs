@@ -55,6 +55,24 @@ export function workerChannel(run,current){
   return {request,alive}
 }
 
+// Accept only fixed stage codes on the private channel. Never interpolate
+// worker data into the service log or return diagnostic fields to the viewer.
+const stages=new Set([
+  'employer_verification','viewer_disconnected','resource_timeout','before_city_lookup',
+  'city_response','city_selection','form_answers','form_readback','confirmation',
+  'attachment_authorization','attachment_body','attachment_expired','attachment_fields',
+  'attachment_headers','attachment_input','attachment_key','attachment_location',
+  'attachment_network','attachment_origin','attachment_parts','attachment_recheck',
+  'attachment_redirect','attachment_reference','attachment_replay','attachment_response',
+  'attachment_setup','attachment_status','attachment_timeout','attachment_type',
+  'attachment_unreadable','attachment_verification','attachment_xml',
+  'application_authorization','application_authorization_timeout','application_click_failed',
+  'application_click_missed','application_email','application_expired','application_form_changed',
+  'application_invalid','application_login','application_payload','application_preflight_timeout',
+  'application_request','application_request_timeout','application_response','application_verification'
+])
+const report=stage=>console.warn('Greenhouse delivery stopped',stage)
+
 // An acknowledgement is valid for one exact step in one sandbox. The
 // live guard stays in the Ascend process, including the upload recheck.
 export async function coordinate({box,run,packet,guard,viewer,progress,grant,current,signal}){
@@ -81,66 +99,79 @@ export async function coordinate({box,run,packet,guard,viewer,progress,grant,cur
     requireLive()
     lastGrant=now
   }
-  for(;;){
-    requireLive()
-    if(lastGrant)await renew()
-    const event=await read('event',84000)
-    if(!event||event.n===n&&event.id===previous){await sleep(120,undefined,{signal});continue}
-    if(!fields(event,'at,id,n,run,type,value')||event.run!==run||!known(event.id)||
-       event.n!==n+1||event.id===previous||!currentTime(event.at))stop()
-    const {type,value,id}=event
-    if(type==='result'){
-      if(value?.reason==='confirmed'){
-        if(!mayHaveSent||n!==steps.length||value.receiptVerified!==true||value.letter!==false||
-           value.contact?.length!==4||value.responses?.length!==6)stop()
-        return value
-      }
-      return {reason:!mayHaveSent&&['unverified','verification','changed','login','questions','closed'].includes(value?.reason)?
-        value.reason:'uncertain'}
-    }
-    if(type!==steps[n]||value!==null)stop()
-    previous=id
-    n++
-    const reply=async(data,final=false)=>{
+  let phase='channel_start'
+  try{
+    return await exchange()
+  }catch(error){
+    report(phase)
+    throw error
+  }
+  async function exchange(){
+    for(;;){
       requireLive()
-      const content=bytes({run,n,id,at:Date.now(),value:data})
-      await box.writeFiles([{path:path('decision-'+id+(final?'-final':'')),content,mode:0o600}],{signal})
-      requireLive()
-    }
-    if(type==='ready')await renew()
-    else if(type==='attached'){
-      if(!guard.preparing())stop()
-      await guard()
-      if(!guard.preparing())stop()
-      await reply(packet)
-      continue
-    }else if(type==='fill'){
-      if(await guard.beforeFill()!==true||!guard.preparing())stop()
-    }else if(type==='upload'){
-      let checked=false,entered=false
-      const verify=async()=>{
-        if(entered||!ready())stop()
-        entered=true
-        await reply('verify')
-        const start=performance.now()
-        while(ready()&&performance.now()-start<4400){
-          const proof=await read('verified-'+id,256)
-          if(proof){
-            if(!fields(proof,'at,id,n,run')||proof.run!==run||proof.n!==n||proof.id!==id||!currentTime(proof.at))stop()
-            checked=true
-            return true
-          }
-          await sleep(65,undefined,{signal})
+      if(lastGrant)await renew()
+      const event=await read('event',84000)
+      if(!event||event.n===n&&event.id===previous){await sleep(120,undefined,{signal});continue}
+      if(!fields(event,'at,id,n,run,type,value')||event.run!==run||!known(event.id)||
+         event.n!==n+1||event.id===previous||!currentTime(event.at))stop()
+      const {type,value,id}=event
+      if(type==='result'){
+        if(value?.reason==='confirmed'){
+          if(!mayHaveSent||n!==steps.length||value.receiptVerified!==true||value.letter!==false||
+             value.contact?.length!==4||value.responses?.length!==6)stop()
+          return value
         }
-        stop()
+        report(stages.has(value?.stop)?value.stop:phase)
+        return {reason:!mayHaveSent&&['unverified','verification','changed','login','questions','closed'].includes(value?.reason)?
+          value.reason:'uncertain'}
       }
-      if(!guard.preparing()||await guard.beforeUpload(ready,verify)!==true||!checked||!guard.budget.canSend())stop()
-      await reply(true,true)
-      continue
-    }else if(type==='application'){
-      if(!guard.budget.canSend()||![true,undefined].includes(await guard.beforeApplication())||!guard.budget.canSend())stop()
-      mayHaveSent=true
-    }else if(await progress(type==='attachedFile'?'attached':type)!==true)stop()
-    await reply(true)
+      if(type!==steps[n]||value!==null)stop()
+      phase='channel_'+steps[n]
+      previous=id
+      n++
+      const reply=async(data,final=false)=>{
+        requireLive()
+        const content=bytes({run,n,id,at:Date.now(),value:data})
+        await box.writeFiles([{path:path('decision-'+id+(final?'-final':'')),content,mode:0o600}],{signal})
+        requireLive()
+      }
+      if(type==='ready')await renew()
+      else if(type==='attached'){
+        if(!guard.preparing())stop()
+        await guard()
+        if(!guard.preparing())stop()
+        await reply(packet)
+        continue
+      }else if(type==='fill'){
+        if(await guard.beforeFill()!==true||!guard.preparing())stop()
+      }else if(type==='upload'){
+        let checked=false,entered=false
+        const verify=async()=>{
+          if(entered||!ready())stop()
+          entered=true
+          await reply('verify')
+          const start=performance.now()
+          while(ready()&&performance.now()-start<4400){
+            const proof=await read('verified-'+id,256)
+            if(proof){
+              if(!fields(proof,'at,id,n,run')||proof.run!==run||proof.n!==n||proof.id!==id||!currentTime(proof.at))stop()
+              checked=true
+              return true
+            }
+            await sleep(65,undefined,{signal})
+          }
+          stop()
+        }
+        if(!guard.preparing()||await guard.beforeUpload(ready,verify)!==true||!checked||!guard.budget.canSend())stop()
+        phase='channel_upload_reply'
+        await reply(true,true)
+        phase='channel_after_upload'
+        continue
+      }else if(type==='application'){
+        if(!guard.budget.canSend()||![true,undefined].includes(await guard.beforeApplication())||!guard.budget.canSend())stop()
+        mayHaveSent=true
+      }else if(await progress(type==='attachedFile'?'attached':type)!==true)stop()
+      await reply(true)
+    }
   }
 }

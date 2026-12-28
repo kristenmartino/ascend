@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {runInNewContext} from 'node:vm'
-import {clickOnce,uploadResponseIssue,twoStepShape,verifyBlank,accepted,citySearch,stopStage,selectedCity,isSetup,setupFor,attachTwoStep,twoStepDocuments} from './greenhouse-two-step.mjs'
+import {settledForProgress,clickOnce,uploadResponseIssue,twoStepShape,verifyBlank,accepted,citySearch,stopStage,selectedCity,isSetup,setupFor,attachTwoStep,twoStepDocuments} from './greenhouse-two-step.mjs'
 
 test('two-step uses the reviewed résumé without changing the stored cover letter',()=>{
  const docs=Object.freeze({resume:'Reviewed résumé',coverLetter:'Saved letter',version:2})
@@ -383,7 +383,7 @@ test('one observed button click can await a delayed request without a native sub
   let clicks=0
   const page={evaluate:async()=>'monitoring',evaluateHandle:async()=>({evaluate:async()=> 'observed'}),async click(){
     clicks++
-    setTimeout(()=>{gate.post={}},140)
+    setTimeout(()=>{gate.post={};gate.postSent=true},140)
   }}
   assert.equal(await clickOnce(page,gate),true)
   assert.equal(clicks,1)
@@ -456,5 +456,57 @@ test('an unsupported employer check at entry or during inspection stops before f
     assert.deepEqual(await check(),{reason:'verification'})
     assert.equal(fields,late?1:0)
     assert.equal(stopStage(gate),'employer_verification')
+  }
+})
+
+test('the original viewer waits for a pending resource and rechecks the visible state',async()=>{
+  for(const mode of ['healthy','changed','invalid','failed','lost','expired','blocked']){
+    let checks=0,allowed=true,settled=false,failed=false,url='fixture'
+    const g={url,active:()=>true,allowed:()=>allowed,
+      resources:{healthy:()=>!failed,failed:()=>failed,settled:()=>settled}}
+    const page={url:()=>url,evaluate:async()=>++checks>1&&mode==='invalid'?'validation':'monitoring'}
+    setTimeout(()=>{
+      if(mode==='changed')url='other'
+      if(mode==='lost')g.bad=true
+      if(mode==='expired')allowed=false
+      if(mode==='failed')failed=true
+      if(mode==='blocked')g.verificationRequired=true
+      settled=true
+    },20)
+    assert.equal(await settledForProgress(page,g),mode==='healthy',mode)
+    if(mode==='healthy'||mode==='invalid')assert.equal(checks,2)
+  }
+})
+test('a pending resource cannot hold the session indefinitely',async()=>{
+  const g={resources:{healthy:()=>true,settled:()=>false}}
+  assert.equal(await settledForProgress({url:()=>g.url,evaluate:async()=>'monitoring'},g),false)
+  assert.equal(stopStage(g),'resource_timeout')
+})
+test('a rejected upload does not imply that the browser needs human verification',()=>{
+  const g={bad:true,expected:{},resources:{healthy:()=>false,failed:()=>false},
+    ready:{req:{},bodyRead:true,fieldsChecked:true,authorizing:true}}
+  assert.equal(stopStage(g),'attachment_authorization')
+  g.ready.authorized=true
+  assert.equal(stopStage(g),'attachment_recheck')
+  g.ready.sent=true
+  g.ready.responseIssue='attachment_location'
+  assert.equal(stopStage(g),'attachment_location')
+  g.resources.failed=()=>true
+  assert.equal(stopStage(g),'employer_verification')
+})
+test('an intercepted application waits for authorization under the original deadline, once',async()=>{
+  for(const mode of ['accepted','rejected','expired']){
+    let clicks=0
+    const g={allowed:()=>true,expected:true}
+    const page={evaluateHandle:async()=>({}),async click(){
+      clicks++
+      g.post={}
+      if(mode==='expired')g.requestDeadline=performance.now()-1
+      else setTimeout(()=>{if(mode==='accepted')g.postSent=true;else g.bad=true},160)
+    }}
+    assert.equal(await clickOnce(page,g),mode==='accepted')
+    if(mode==='expired')assert.equal(stopStage(g),'application_authorization_timeout')
+    assert.equal(await clickOnce(page,g),false)
+    assert.equal(clicks,1)
   }
 })

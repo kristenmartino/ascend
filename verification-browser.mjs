@@ -95,6 +95,7 @@ export function attendedResources(page,current){
       }
       return true
     },
+    failed:()=>failed,
     healthy:()=>!failed&&current()===true,
     settled:()=>!failed&&current()===true&&!pending.size&&(!loader||frame)
   }

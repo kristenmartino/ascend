@@ -300,7 +300,18 @@ export async function clickOnce(page,g){
     g.requestDeadline=performance.now()+requestWaitMs
     g.clicked=true
     await page.click('#application-form button[type=submit]')
-    while(!g.bad&&!g.post){
+    // Seeing the request only means it was intercepted. Keep the viewer
+    // and form alive until the one authorization finishes. The request
+    // handler independently enforces the same deadline before forwarding.
+    while(!g.bad&&!g.postSent){
+      if(g.post){
+        if(performance.now()>=g.requestDeadline){
+          g.clickIssue='application_authorization_timeout'
+          break
+        }
+        await wait(25)
+        continue
+      }
       if(!g.allowed()||performance.now()>=g.requestDeadline){
         g.clickIssue=!g.allowed()?'application_expired':
           g.preflight?'application_preflight_timeout':'application_request_timeout'
@@ -309,7 +320,7 @@ export async function clickOnce(page,g){
       if(!await clickObserved(page,g))break
       await wait(100)
     }
-    if(!g.bad&&g.post&&!g.clickIssue)return true
+    if(!g.bad&&g.post&&g.postSent&&!g.clickIssue)return true
   }catch{g.clickIssue='application_click_failed'}
   g.bad=true
   return false
@@ -470,7 +481,9 @@ export async function attachTwoStep(page,target,guard,attended){
           // contact and security state before starting the database transaction.
           if(pair||!g.verifyUpload||!await g.verifyUpload()||!active())bail()
           const intact=()=>live()&&g.ready===file&&file.req===req&&!g.clicked
+          file.authorizing=true
           if(!await guard.beforeUpload(intact,g.verifyUpload)||!intact()||!guard.budget.canSend())bail()
+          file.authorized=true
           if(!await g.verifyUpload()||!intact()||!guard.budget.canSend())bail()
         }
         file.sent=true
@@ -489,7 +502,13 @@ export async function attachTwoStep(page,target,guard,attended){
            payload.job_application?.from_job_board_renderer!==true||payload.job_application.mapped_url_token!==null||
            payload.job_application.appcast_click_id!==null||!matchesApplication({...g.expected,attachment:g.files[0].attachment,letterAttachment:g.files[1]?.attachment},u.href,payload))bail()
         g.packetChecked=true
-        if(!active()||!guard.budget.canSend()||await guard.beforeApplication()===false||!active())bail()
+        const withinDeadline=()=>!g.button||performance.now()<g.requestDeadline
+        if(!active()||!guard.budget.canSend()||!withinDeadline())bail()
+        if(await guard.beforeApplication()===false||!active()||!guard.budget.canSend())bail()
+        if(!withinDeadline()){
+          g.clickIssue='application_authorization_timeout'
+          bail()
+        }
         g.postSent=true
       }
       return await req.continue()
@@ -595,7 +614,11 @@ function readyToClick(range){
 // Server-only progress, never a delivery outcome. Return a fixed label only.
 // Never record request details, employer text, errors, identifiers or values.
 export function stopStage(g){
-  if(g.verificationRequired||g.resources&&!g.resources.healthy())return 'employer_verification'
+  // healthy() also becomes false on ANY gate failure. That alone
+  // says nothing about an employer verification requirement.
+  if(g.verificationRequired||g.resources?.failed?.())return 'employer_verification'
+  if(g.attended?.current&&g.attended.current()!==true)return 'viewer_disconnected'
+  if(g.resourceTimeout)return 'resource_timeout'
   if(!g.expected){
     if(!g.pair||g.pair.city){
       if(!g.lookup)return 'before_city_lookup'
@@ -609,7 +632,11 @@ export function stopStage(g){
     if(!file.req)return 'attachment_input'
     if(!file.bodyRead)return 'attachment_body'
     if(!file.fieldsChecked)return file.mismatch||'attachment_fields'
-    if(!file.sent)return 'attachment_verification'
+    if(!file.sent){
+      if(file.authorized)return 'attachment_recheck'
+      if(file.authorizing)return 'attachment_authorization'
+      return 'attachment_verification'
+    }
     return file.responseIssue||'attachment_response'
   }
   if(g.clickIssue)return g.clickIssue
@@ -659,6 +686,24 @@ export async function verifyBlank(page,g,meta,inspectForm){
   }
 }
 
+// A normal resource may still be loading after storage responds. Wait
+// only while this same attended page is healthy. Never retry an action.
+export async function settledForProgress(page,g){
+  const live=()=>!g.bad&&!g.verificationRequired&&g.resources.healthy()&&
+    page.url()===g.url&&(!g.active||g.allowed())
+  if(!live()||await applicantStep(page,g)!=='monitoring'||!live())return false
+  if(g.resources.settled())return true
+  const end=performance.now()+2000
+  while(live()){
+    if(performance.now()>=end){g.resourceTimeout=true;return false}
+    if(g.resources.settled()){
+      return await applicantStep(page,g)==='monitoring'&&live()&&g.resources.settled()
+    }
+    await wait(50)
+  }
+  return false
+}
+
 export async function driveTwoStep(page,g,meta,docs,guard,inspectForm,progress){
   if(!g.pair&&guard.beforeUpload){
     guard=continuations.get(g)
@@ -700,8 +745,8 @@ export async function driveTwoStep(page,g,meta,docs,guard,inspectForm,progress){
     const notify=async stage=>{
       if(!progress)return true
       if(!g.attended)return viewStep(page,g.url,progress,stage)
-      if(!g.resources.healthy()||page.url()!==g.url||await applicantStep(page,g)!=='monitoring')return false
-      return g.resources.settled()&&await progress(stage)===true&&g.resources.healthy()
+      if(!await settledForProgress(page,g))return false
+      return await progress(stage)===true&&g.resources.healthy()
     }
     if(!await notify('form'))return held
     if(g.verificationRequired)return verificationStop('employer_verification')
@@ -772,7 +817,10 @@ export async function driveTwoStep(page,g,meta,docs,guard,inspectForm,progress){
     g.active=null
     await automatic?.dispose()
     if(g.button)void g.button.dispose().catch(()=>{})
-    if((dispatched||guard.beforeUpload)&&!confirmed)console.warn('Greenhouse delivery stopped',stopStage(g))
+    if((dispatched||guard.beforeUpload)&&!confirmed){
+      g.stoppedAt=stopStage(g)
+      console.warn('Greenhouse delivery stopped',g.stoppedAt)
+    }
     g.verifyUpload=null;g.expected=null;g.config=null;g.ready=null;g.files=[]
   }
 }

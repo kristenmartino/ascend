@@ -67,9 +67,9 @@ async function start(){
     beforeApplication:async()=>canSend()&&await request('application')===true&&canSend()
   })
   const progress=async stage=>alive()&&await request(stage==='attached'?'attachedFile':stage)===true&&alive()
-  let result={reason:'uncertain'}
+  let gate,result={reason:'uncertain'}
   try{
-    const gate=await attachTwoStep(page,target,guard,{current,waitForApplicant,manualActive})
+    gate=await attachTwoStep(page,target,guard,{current,waitForApplicant,manualActive})
     if(!preparing())throw Error()
     const response=await page.goto(target.url,{waitUntil:'domcontentloaded',timeout:Math.min(15000,remaining())})
     if(response?.status()!==200||page.url()!==target.url||!preparing())throw Error()
@@ -78,7 +78,10 @@ async function start(){
     view.retain(original,target.url)
     result=await submitInViewer({page,gate,original,current},packet,guard,progress)
   }catch{}
-  await request('result',result)
+  // The detached process log is not the service log. Carry only a stage
+  // with a failed result, never an exception, document, or request content.
+  await request('result',gate?.stoppedAt&&result?.reason!=='confirmed'?
+    {reason:result?.reason,stop:gate.stoppedAt}:result)
   // Keep the viewer alive while the service reads the final private event.
   while(alive())await sleep(150)
 }

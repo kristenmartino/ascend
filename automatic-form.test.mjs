@@ -79,8 +79,13 @@ test('one original private form from six reviewed answers through exact PDF, wit
         }
         if(endToEnd&&gate.clicked&&req.method()==='POST'&&req.url()===url&&posts++===0){
           gate.post=req
-          return req.respond({contentType:'application/json',body:JSON.stringify({
-            success:true,application_id:'138',job_id:mode==='wrongRole'?'202':'101',message:'Application received.'})})
+          // Model the asynchronous final guard before responding to the browser.
+          return new Promise(resolve=>setTimeout(resolve,180)).then(()=>{
+            if(gate.bad||performance.now()>=gate.requestDeadline)return req.abort()
+            gate.postSent=true
+            return req.respond({contentType:'application/json',body:JSON.stringify({
+              success:true,application_id:'138',job_id:mode==='wrongRole'?'202':'101',message:'Application received.'})})
+          })
         }
         if(endToEnd&&gate.post&&req.url()===url+'/confirmation'&&!receipt&&req.method()==='GET'){
           receipt=true
@@ -132,7 +137,6 @@ test('one original private form from six reviewed answers through exact PDF, wit
           await run.check()
           assert.ok(await clickOnce(page,gate))
           assert.deepEqual(JSON.parse(gate.post.postData()),{values:[...Object.values(contact),...answers],name:resume.name,attachments:1})
-          gate.postSent=true
           assert.equal(await verifyConfirmation(page,gate,()=>true),mode==='confirmed')
           assert.equal(await clickOnce(page,gate),false)
           assert.equal(posts,1)
