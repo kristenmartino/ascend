@@ -443,3 +443,35 @@ test('exclusions for API work do not erase unrelated support or other documented
    'No API testing automation.','Never maintained API credentials.','Did not build reports. Wrote APIs.'])
    assert.deepEqual(check(limit),['api','test'],limit)
 })
+
+test('a proposal-heavy first letter gets private editing advice, with no extra request or audit influence',async()=>{
+ const proposal=row('I would ask the store manager to review an unusual return before updating the total.')
+ const long=[...result.letter,proposal]
+ for(const [letter,expected] of [[long,true],[result.letter,false],
+    [[...result.letter,row('I checked weekly targets with Power BI.','report')],false]]){
+   const {calls,run}=scenario({first:{letter},inspect(stage,input,system){
+     if(stage==='revision'){
+       assert.equal(input.checks.some(s=>s.includes('Shorten the proposed workflow')),expected)
+       assert.doesNotMatch(input.checks.join(' '),/store manager|unusual return/)
+     }
+     if(['writer','critic','revision'].includes(stage))assert.match(system,/secondary workflow/)
+     if(stage==='audit')assert.doesNotMatch(system+JSON.stringify(input),/secondary workflow|Shorten the proposed workflow/)
+   }})
+   await run()
+   assert.deepEqual(calls,normal)
+ }
+})
+test('story advice never displaces a structural error or a copy notice and cannot undo a factual veto',async()=>{
+ const letter=[...result.letter,row('I would show the manager how the weekly report would change.')]
+ const {calls,run}=scenario({first:{summary:copiedSummary,skills:[],letter},openings:new Set(['proposal']),reject:'summary',
+   inspect(stage,input){
+     if(stage==='revision'){
+       assert.equal(input.checks.length,3)
+       assert.match(input.checks[0],/selection, citation or format/)
+       assert.match(input.checks[1],/summary sentence/)
+       assert.match(input.checks[2],/opening structure repeats/)
+     }
+   }})
+ await assert.rejects(run,/Withheld after summary review/)
+ assert.deepEqual(calls,normal)
+})
