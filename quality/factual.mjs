@@ -64,7 +64,11 @@ export function proposedOnly(text){
   // “I approved the drawing” still needs attribution.
   // Only the leading modal governs this verb. A later past-tense
   // claim (“I would check it. I cut costs.”) remains subject to review.
-  const actions=lines.map(line=>line.replace(/^I (?:would|could) cut /i,'I would remove ').replace(/\b(?:the |an |with |against )approved (?=(?:art|artwork|drawing|file|record|version|copy|design|plan|order)s?\b)/ig,''))
+  // In a future plan only, the article makes "automated" a modifier.
+  // Keep checking the rest of the sentence for claims about prior results.
+  const actions=lines.map(line=>line
+    .replace(/^I(?: would|'d) [^.!?;]+/i,plan=>plan.replace(/\ban automated (?=(?:rule|check)\b)/gi,'a '))
+    .replace(/^I (?:would|could) cut /i,'I would remove ').replace(/\b(?:the |an |with |against )approved (?=(?:art|artwork|drawing|file|record|version|copy|design|plan|order)s?\b)/ig,''))
   return /^I(?: would|'d) /i.test(lines[0])&&actions.every(line=>
     !pastStatement.test(line)&&!line.match(ownership)&&!historicAction(line)&&
     !line.match(denial)&&!historical.test(line)&&!/^I (?!would\b)/i.test(line))
@@ -142,6 +146,10 @@ function exactOther(e,line){
 }
 function sourceCheck(e,line,employers){
   if(employers.some(j=>j.id!==e.job))return false
+  // Assistance is a scope qualifier. A denial cannot be supported by
+  // shared tool names or an otherwise exact match to a project.
+  if(/\bAI-assisted\b/i.test(e.contribution||'')&&
+    /\b(?:(?:no|without|without any) (?:AI )?(?:help|assistance)|unassisted|on my own)\b/i.test(line))return false
   if(exactOther(e,line)||sameOtherApproval(e.others,line))return true
   if(/^I (?:did not|didn't|never|have not|haven't) [^,;.!?]+[.]?$/i.test(line)&&
     (e.limits||[]).some(s=>tokens(s)===tokens(line)))return true

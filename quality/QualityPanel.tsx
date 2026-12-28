@@ -35,11 +35,11 @@ export default function QualityPanel({profile,job,readPosting,ids,family,focus,s
   }
   const models=useModels()
   const {automatic}=useHosted()
-  const packageRoute=(persona:string)=>selectModel(models,{task:'package',persona,complex:preview?.ctx?.strategy.questions.length>1}).route
+  const packageRoute=(persona:string)=>selectModel(models,{task:'package',persona,complex:questions.length>1}).route
   const writer=packageRoute('writer'),critic=packageRoute('critic'),auditor=packageRoute('audit')
   const hostedReview=!offline&&[writer,critic,auditor].every(route=>route.provider!=='browser')
-  async function write(routed=false){
-    if(active.current||!preview||routed&&offline)return
+  async function write(routed=false,context=preview?.ctx){
+    if(active.current||!context||routed&&!hostedReview)return
     const controller=new AbortController()
     active.current=controller
     let step='Checking model availability'
@@ -49,9 +49,9 @@ export default function QualityPanel({profile,job,readPosting,ids,family,focus,s
     }
     fail('');offer(null);report(step+'…')
     try{
-      const result=offline?await localWorkshop(preview.ctx,localGenerate,controller.signal,report):
-        routed?await routedPackage(preview.ctx,models,controller.signal,report):
-        await onDevice(preview.ctx,(window as any).LanguageModel,controller.signal,report)
+      const result=offline?await localWorkshop(context,localGenerate,controller.signal,report):
+        routed?await routedPackage(context,models,controller.signal,report):
+        await onDevice(context,(window as any).LanguageModel,controller.signal,report)
       if(!controller.signal.aborted)offer({...result,routed,auditLabel:auditor.label})
     }catch(error:any){
       if(controller.signal.aborted)return
@@ -59,7 +59,7 @@ export default function QualityPanel({profile,job,readPosting,ids,family,focus,s
         'This step needs '+error.bytes+' bytes and allows '+error.limit+'. Nothing was sent for this step. Try fewer examples or questions.':
         error?.code==='HOSTED_INPUT'?'The input failed validation before this step was sent.':
         'The selected models could not produce a checked package.'
-      fail(step+' stopped. '+reason+' Your original preview is unchanged.')
+      fail(step+' stopped. '+reason+' No application was saved.')
     }finally{if(active.current===controller)cancel()}
   }
   const revision=useRef(0)
@@ -79,7 +79,8 @@ export default function QualityPanel({profile,job,readPosting,ids,family,focus,s
     }catch{if(request===revision.current)fail('Choose a readable Career Library JSON file under 2 MB.')}
     finally{if(request===revision.current)wait(false)}
   }
-  async function generate(preferredId?:string){
+  async function generate(preferredId?:string,direct=false){
+    if(direct&&(active.current||busy||!automatic||!hostedReview||sample))return
     invalidate()
     const controller=new AbortController()
     active.current=controller
@@ -90,6 +91,15 @@ export default function QualityPanel({profile,job,readPosting,ids,family,focus,s
       if(controller.signal.aborted)return
       const source=useAuto?found?.reference:Object.values(research).some(Boolean)?{...research,company:job.company.trim()}:null
       const ctx=prepare({styleCodes,preferredId,reason,profile,job,family,focus,courseChoices,allowedIds:ids,questions,research:source,...library})
+      if(direct){
+        // Reuse the same review and cancellation path without starting a
+        // preliminary browser writer. Only the explicit paid action enters here.
+        if(controller.signal.aborted||active.current!==controller)return
+        show({ctx,writingIssues:{},researchMessage:found?.message})
+        active.current=null
+        await write(true,ctx)
+        return
+      }
       let draft=null,notice='',writingIssues={}
       try{draft=renderPackage(ctx)}catch(e){notice=e.message}
       if(draft){
@@ -140,6 +150,10 @@ export default function QualityPanel({profile,job,readPosting,ids,family,focus,s
       <label>Character limit<input type="number" min="1" max="10000" value={q.limit||''} onChange={e=>update(i,{limit:Number(e.target.value)})}/></label>
       <button type="button" onClick={()=>{invalidate();change(questions.filter((_,j)=>i!==j))}}>Remove</button>
     </div>)}
+    {!sample&&automatic&&hostedReview&&!preview&&<div>
+      <p>Start a paid review with {writer.label} for drafting and revision, {critic.label} for critique and {auditor.label} for final fact-checking. Selected evidence, questions and research go to hosted AI. Results stay in this tab.</p>
+      <button type="button" disabled={busy||!!stage} onClick={()=>generate(undefined,true)}>Start hosted review</button>
+    </div>}
     <div className={s.actions}>
       <button type="button" disabled={busy||questions.length>=12} onClick={()=>{invalidate();change([...questions,{label:'',limit:0}])}}>Add a question</button>
       <button type="button" disabled={busy||!!stage} onClick={()=>generate()}>Preview package</button>

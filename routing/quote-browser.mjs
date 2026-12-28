@@ -14,6 +14,7 @@ const origin='https://ascend-test.invalid',actor='mock',email='fixture@example.o
 const applicant=process.env.ASCEND_AUTO_FIXTURE==='1'
 const match=createHash('sha256').update(JSON.stringify(['recipient.v1',pin,email])).digest('hex')
 const original=(await readFile('signed-materials.mjs','utf8')).match(/const recipient='([0-9a-f]{64})'/)[1]
+const direct=process.env.ASCEND_DIRECT_FIXTURE==='1'
 const oversized=process.env.ASCEND_OVERSIZE_FIXTURE==='1'
 const audit=oversized||process.env.ASCEND_AUDIT_FIXTURE==='1'
 const letters=process.env.ASCEND_LETTER_FIXTURE==='1'
@@ -239,11 +240,13 @@ try{
   console.log('Starred the draft, verified the career preview, and inserted one approved project. No live calls.')
  }else{
  await click('Plan the full application')
- await click('Preview package')
+ if(direct)assert.ok(applicant&&audit)
+ if(!applicant)assert.equal(await p.$eval('dialog[open]',el=>el.textContent.includes('Start hosted review')),false)
+ if(!direct)await click('Preview package')
  assert.equal(sends.length,0)
  assert.equal(quotes.length,0)
  const modal='dialog[aria-labelledby="draft-consent"][open]'
- await click('Review with automatic')
+ await click(direct?'Start hosted review':'Review with automatic')
  if(oversized){
   await p.waitForFunction(()=>document.querySelector('dialog[open]')?.innerText.includes('Nothing was sent for this step.'))
   assert.match(await p.$eval('dialog[open]',e=>e.innerText),/Revising the package stopped.*allows 40000/)
@@ -258,6 +261,7 @@ try{
   assert.deepEqual(sends.map(x=>x.slice(1)),['writer','critic','revision','audit'].map(stage=>[stage,undefined]))
   assert.equal(quotes.length,4)
   assert.deepEqual(errors,[])
+  if(direct)console.log('Single hosted start with no preliminary local draft.')
   console.log('Four automatic stages including a revision above 32,000 bytes and the hosted audit. No browser model, Send once or application writes.')
  }else if(applicant){
   await p.waitForFunction(()=>document.querySelector('[aria-label="Drafting provider"]')?.innerText.includes('output limit'))
