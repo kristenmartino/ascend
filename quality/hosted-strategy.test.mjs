@@ -15,7 +15,7 @@ import {hostedStrategy} from './hosted-strategy.mjs'
 import {createRouter} from '../routing/models.mjs'
 import {prepare,project} from '../routing/packet.mjs'
 import {readUsage} from '../routing/service.mjs'
-function scenario({reject=false,stale=false,first,final,review,repair,onStage,inspect=()=>{}}={}){
+function scenario({research,openings,reject=false,stale=false,first,final,review,repair,onStage,inspect=()=>{}}={}){
  const listing={...job}
  const calls=[]
  const open=route=>({destroy(){},async prompt(input){
@@ -45,7 +45,7 @@ function scenario({reject=false,stale=false,first,final,review,repair,onStage,in
    return readUsage(spec,raw).value
  }})
  const models=createRouter({connectors:['high','medium'].map(effort=>({model:'gpt-6.3-astra',effort,open}))})
- return {calls,run:()=>hostedStrategy({profile,job:listing,models,onStage,signal:new AbortController().signal})}
+ return {calls,run:()=>hostedStrategy({profile,job:listing,research,openings,models,onStage,signal:new AbortController().signal})}
 }
 test('hosted comparison sends bounded sources and checks metered responses before local assembly',async()=>{
  const {calls,run}=scenario()
@@ -240,5 +240,37 @@ test('specific handoffs can surface adjacent employment without losing the first
    assert.deepEqual(brief.skills,[])
    const unrelated=boundedBrief({...request,role:{title,description:'Review weekly reports.'}},pool)
    assert.notEqual(unrelated.evidence[5],record)
+ }
+})
+
+test('only a coarse opening pattern persists within the batch and only after factual review',async()=>{
+ const openings=new Set()
+ const first={letter:[row('If the weekly figures differed, I would ask Sample Markets which returns to include.'),...result.letter.slice(1)]}
+ const final={letter:[row('Suppose a return arrived after the weekly report at Sample Markets.'),...result.letter.slice(1)]}
+ await assert.rejects(scenario({first,final,openings,reject:true}).run(),/Withheld/)
+ assert.equal(openings.size,0)
+ await scenario({first,final,openings}).run()
+ assert.deepEqual([...openings],['scenario'])
+ for(const prior of [openings,new Set()]){
+   await scenario({first,openings:prior,inspect(stage,input,system){
+     if(stage==='revision'){
+       assert.equal(input.checks.some(c=>c.includes('opening structure repeats')),!!prior.size)
+       assert.doesNotMatch(JSON.stringify(input),/Suppose a return/)
+     }
+     if(['writer','critic','revision'].includes(stage))assert.match(system,/change of employer/)
+     if(stage==='audit')assert.doesNotMatch(system,/change of employer/)
+   }}).run()
+ }
+})
+test('retain partner or policy context through audit without sending a page address',async()=>{
+ for(const [path,page] of [['partners/solutions','partners'],['pricing','pricing'],['refunds-policy','refund policy'],['products','']]){
+   const research={reference:{company:job.company,note:'Returns are grouped by the week in which they arrive.',checkedOn:'2026-01-01',url:'https://samplemarkets.invalid/'+path}}
+   await scenario({research,inspect(stage,input){
+     assert.doesNotMatch(JSON.stringify(input),/samplemarkets\.invalid/)
+     const source=stage==='audit'?input.units[1].source:input.brief.source
+     assert.equal(source.page||'',page)
+     if(stage==='audit')assert.equal(input.units[0].source,undefined)
+     if(stage==='writer')assert.throws(()=>prepare({task:'package',persona:'writer',input:{...input,brief:{...input.brief,source:{...source,page:'private details'}}}}))
+   }}).run()
  }
 })

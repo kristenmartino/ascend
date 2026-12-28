@@ -17,6 +17,13 @@ export function strategyRequest(profile,job,plan,research,questions=[]){
   if(!Array.isArray(questions)||questions.length>12||questions.some(q=>!professional(q)))throw Error('Only professional questions can be drafted.')
   questions=questions.map(({label,limit})=>({label,limit}))
   const brief=sourceBrief(profile,job,plan,research)
+  // The excerpt alone may hide whose product or terms it describes.
+  // Pass a closed category to the reviewer as well. Never pass the URL.
+  const url=research?.reference?.url
+  if(brief.source&&typeof url==='string'){
+    const path=url.match(/^https:\/\/[a-z0-9.-]+\/(?:en(?:-us)?\/)?(partners|pricing|refunds?-policy)(?:\/|$)/i)?.[1]?.toLowerCase()
+    if(path)brief.source.page=path.startsWith('refund')?'refund policy':path
+  }
   const eligible=new Set([...plan.selected,...plan.other].map(i=>i.id))
   return {task:strategyTask,headingTask:'Add heading, a short subject heading supported by selected employment. No company, invented title or credentials.',role:{company:job.company,title:job.title,description:clean(job.description)},
     source:brief.source,preferences:brief.style,questions,

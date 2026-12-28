@@ -73,3 +73,27 @@ test('a proposal cannot make up an incident or a policy failure even with a vali
  assert.ok(check('I would worry about an invoice being shared without their consent.'))
  assert.equal(check('If a fee changed, I would verify the effective date against the invoice.'),'')
 })
+
+test('role-specific operating details beat shopping advice and generic price lists',()=>{
+ const choose=(job,...blocks)=>pickResearch({company,...job},[{...page,blocks}])?.reference.note
+ const implementation={title:'Implementation manager',description:'Manage payer enrollment and credentialing projects. Track changes and reporting.'}
+ const advice='The most important factors are whether it monitors provider data for errors during payer enrollment.'
+ const process='Our software flags changes in provider data before they cause coverage gaps.'
+ assert.equal(choose(implementation,advice),undefined)
+ assert.equal(choose(implementation,advice,process),process)
+ const pay={title:'Sales Commissions Analyst',description:'Check contracts, billing and quota credit for sales operations.'}
+ const card='Pricing starts at $20 per person billed monthly.'
+ const term='The annual contract defines the minimum number of licenses.'
+ const credit='Sales credit is assigned only after the signed order is approved.'
+ assert.equal(choose(pay,card),undefined)
+ assert.equal(choose(pay,card,term),term)
+ assert.equal(choose(pay,card,term,credit),credit)
+ const buyer={title:'Procurement lead',description:'Review purchasing and invoice matching.'}
+ const match='Each invoice is checked against purchase orders for exceptions.'
+ assert.equal(choose(buyer,match),match)
+ for(const [job,area,path] of [[implementation,'payers','/solutions/provider-enrollment'],[pay,'commissions','/partners/deal-registration'],[buyer,'procurement','/products/purchasing']]){
+   assert.equal(researchArea(job),area)
+   assert.ok(validArea(area)&&areaPath(area,path))
+   assert.ok(!validArea(area+'/other'))
+ }
+})

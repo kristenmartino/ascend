@@ -20,17 +20,19 @@ const shape=(x,keys)=>safe(x&&typeof x==='object'&&!Array.isArray(x)&&Object.key
 const grounding=` Check each summary sentence in isolation using only its cited records. Prefer one documented action per sentence. Preserve who did what, for whom and under which limits. Never transfer a tool, result or authority between examples. Use the lead employment record to ground the heading. Write a fresh summary about the purpose of the work. Leave long lists and exact sequences of steps to the bullets. Check for twelve consecutive shared words even across punctuation. Check the letter paragraph by paragraph. Keep the documented example separate from what you would do next. Do not backfill a past decision, motive, workflow, audience or result from a job duty or company detail. Express proposed checks and their possible consequences conditionally. Keep target duties in the prospective letter unless independently documented.`
 // Keep the employer detail subordinate to a decision the job actually owns.
 const story=' Choose a decision central to the posted role. Use the company detail only if it changes that decision. Leave out price lists and peripheral policies. Distinguish a partner example from internal practice. In the opening, favor direct domain experience over an unrelated scale figure. In the letter, replace the résumé recap with one documented choice or check and why it matters here. Give the person affected a clear next step. Show how you would tell whether the change helped, when relevant. Keep proposed outcomes conditional.'
+// The factual audit stays independent of the editorial direction.
+const voice=' Write as the applicant speaking to a colleague. Find the tension in a documented task that makes this specific work worth doing. Let the applicant’s judgment come through without inventing an anecdote or a feeling. If the same argument survives a change of employer, use a more telling duty, customer consequence or verified condition. In researchEffect explain which choice the source changed, or why the posting is stronger. A partners page cannot establish internal practice. Keep public pricing separate from compensation and possible refunds separate from automatic entitlements.'
 const instructions={
  writer:strategyTask,
- critic:'Review the package against the source records.'+grounding+story+
-   ' For each real gap, name the passage, cited ID and missing support or qualification. Check every attribution, employer, constraint and figure. Flag dense openings and implied employer workflows. Check that the opening and letter make the same case. Identify stronger evidence by ID. Do not draft new content. Return a plain text critique under 150 words.',
+ critic:'Review the package against the source records.'+grounding+story+voice+
+   ' For each real gap, name the passage, cited ID and missing support or qualification. Check every attribution, employer, constraint and figure. Flag interchangeable openings, staged problems, résumé recaps and implied employer workflows. Check that the opening and letter make the same case. Identify stronger evidence by ID. Do not draft new content. Return a plain text critique under 150 words.',
  revision:strategyTask+' Revise the draft in light of the critique and any structural error. For each disputed clause, verify the specific record and correct the citation or narrow or remove the claim. Preserve all qualifications. Return the complete corrected object.',
  correction:'Return ONLY a JSON array of replacement paragraphs, one per issue, e.g. [{"paragraph":2,"text":"Complete new paragraph.","ids":["id"]}]. Numbers refer to letter paragraphs starting at 1. Keep the surrounding story coherent. For copy, restructure in your own voice without repeating twelve words from any input. For evidence issues, remove the unsupported clause or replace it with a narrower documented action. Cite only records that support every historical detail in this paragraph. Keep agency, context, conditions and limitations. Separate past work from a proposed decision at this employer. Use [] for a pure proposal. Never invent a past event, motivation, business outcome or company practice. Retain the company name and one shared opening example across the letter. No greeting, signature or editorial commentary.',
  audit:planAuditTask+' Return JSON {"rows":[{"part":"summary","supported":true,"relevant":true,"reason":"explain","quotes":{"id":"verbatim source excerpt"}}]}. Include one row per unit in order with its actual part name. Use false for unsupported or irrelevant work. For EVERY record in that unit copy at least eight characters exactly from its text into quotes under that exact record id. Use {} when there are no records. Assess all the claims, not just the cited excerpts. Do not put the prospective company name in the reason. For an unsupported letter ONLY, also include issues on that row, e.g. "issues":[{"paragraph":2,"reason":"ownership"}]. List every affected paragraph by its position in passages starting at 1, once each. Pick its primary reason from history, ownership, result, company, condition, citation. Still provide the closest exact excerpts for each cited record. Reject every unsupported claim regardless of whether a correction is possible.'
 }
-const format=grounding+story+
+const format=grounding+story+voice+
  ' Put the closest documented work for this role first in ids and in the summary. Use a large recovery or savings figure only where it helps explain that work. Prefer complementary examples. Distinguish public terms from internal practice and preserve any conditions.'+
- ' Return JSON only. Add heading, a short professional subject of 2 to 7 words describing demonstrated experience. Avoid slogans, questions and claims of work in a new industry. No digits, titles, credentials, company names or seniority in heading. Output strategy, heading, ids, skills, summary, letter, answers. Each citation must be in ids. Include the first id in the summary. Use exact skill ids, with employment evidence in ids. Do not copy long passages. Treat preferences only as style guidance. If the source concerns another team or a partner product, do not infer internal practices. Skip weak links and use a specific job detail instead. Open with a short human moment or decision. Keep the letter focused on one choice. Pricing does not establish commission rules. Prefer directly relevant employment and one independent project if it demonstrates a missing skill. Preserve all applicable independent, AI-assisted and synthetic-data qualifiers. Do not turn a proposed improvement into a guaranteed result. Make a decision, explain why, and show who would feel the difference.'
+ ' Return JSON only. Add heading, a short professional subject of 2 to 7 words describing demonstrated experience. Avoid slogans, questions and claims of work in a new industry. No digits, titles, credentials, company names or seniority in heading. Output strategy, heading, ids, skills, summary, letter, answers. Each citation must be in ids. Include the first id in the summary. Use exact skill ids, with employment evidence in ids. Do not copy long passages. Treat preferences only as style guidance. If the source concerns another team or a partner product, do not infer internal practices. Skip weak links and use a specific job detail instead. Let the strongest observation or documented experience set the opening. Avoid invented scenes and rehearsed questions. Keep the letter focused on one choice. Pricing does not establish commission rules. Prefer directly relevant employment and one independent project if it demonstrates a missing skill. Preserve all applicable independent, AI-assisted and synthetic-data qualifiers. Do not turn a proposed improvement into a guaranteed result. Make a decision, explain why, and show who would feel the difference.'
 const strings=(a,n,limit=800)=>Array.isArray(a)&&a.length<=n&&a.every(s=>text(s,limit))
 function question(q){shape(q,'label limit');safe(professional(q))}
 function passages(a,n){
@@ -47,7 +49,8 @@ function records(a){
 }
 function source(x){
  if(x==null)return
- shape(x,'note checkedOn')
+ shape(x,'note checkedOn page')
+ if(x.page!==undefined)safe(['partners','pricing','refund policy'].includes(x.page))
  safe(text(x.note,500)&&/^\d{4}-\d\d-\d\d$/.test(x.checkedOn))
 }
 export function stage(persona,x){
@@ -198,7 +201,18 @@ function summaryFeedback(brief,first){
  const location=positions.length?'summary sentence(s) '+positions.join(', '):'the summary across sentence boundaries'
  return 'Rewrite '+location+'. Twelve consecutive words match an input. Change the sentence structure while preserving the cited action, scope and qualifiers.'
 }
-export async function hostedStrategy({profile,job,research,questions=[],models,signal,onStage=(_stage)=>{},status=(_message)=>{}}){
+// Batch-local categories only. Never retain or forward another letter's prose,
+// names, evidence IDs or research. Style feedback never blocks a factual check.
+function openingType(paragraph){
+ const text=paragraph?.text
+ if(typeof text!=='string')return
+ if(/^(?:if|suppose|imagine|consider|picture|say|what if)\b/i.test(text))return 'scenario'
+ if(/^[^.!?]*\?/.test(text))return 'question'
+ if(/^at\s/i.test(text))return 'at'
+ if(/^I(?:['’]d| would)\b/i.test(text))return 'proposal'
+ if(paragraph.ids?.length)return 'example'
+}
+export async function hostedStrategy({profile,job,research,questions=[],models,signal,openings=new Set(),onStage=(_stage)=>{},status=(_message)=>{}}){
  checkProfile(profile)
  safe(descriptionKind(job)==='full')
  const base=previewPlan(profile,job)
@@ -240,6 +254,9 @@ export async function hostedStrategy({profile,job,research,questions=[],models,s
      const copies=copiedParagraphs(first.letter,[...brief.evidence.map(e=>e.text),brief.role.description,brief.source?.note||'',first.summary.map(p=>p.text).join(' ')])
      if(copies.length)checks.push('Rewrite letter paragraph(s) '+copies.map(i=>i.paragraph).join(', ')+'. Change the structure to avoid twelve consecutive shared words.')
    }
+   const pattern=openingType(first.letter?.[0])
+   if(pattern&&openings.has(pattern)&&checks.length<3)
+     checks.push('This opening structure repeats in the batch. Begin another way if the evidence allows. Preserve the strongest example and its attribution.')
    const feedback=await send('critic',{brief,first})
    revision=await send('revision',{brief,first,feedback,checks})
    return validate()
@@ -276,5 +293,7 @@ export async function hostedStrategy({profile,job,research,questions=[],models,s
    rows=undefined
    draft=await run()
  }
+ const opening=openingType(revision.letter[0])
+ if(opening)openings.add(opening)
  return {...draft,log,foundation:plan.references?.star?.label||plan.family.name}
 }

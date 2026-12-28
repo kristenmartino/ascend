@@ -27,6 +27,7 @@ export default function StrategyPreview({profile,readPosting,disabled,visible}:a
    running.current=controller
    wait(true)
    try{
+     const openings=new Set<string>()
      for(const [i,url] of links.entries()){
        signal.throwIfAborted()
        const step=(text:string)=>status('Job '+(i+1)+' of '+links.length+' · '+text)
@@ -42,7 +43,7 @@ export default function StrategyPreview({profile,readPosting,disabled,visible}:a
        const stages:string[]=[]
        const result={company:job.company,title:job.title,url,research,checkedAt:live.checkedAt}
        try{
-         const draft=await hostedStrategy({profile,job,research,models,signal,status:step,onStage:(stage:string)=>stages.push(stage)})
+         const draft=await hostedStrategy({profile,job,research,models,signal,openings,status:step,onStage:(stage:string)=>stages.push(stage)})
          signal.throwIfAborted()
          set(rows=>[...rows,{...result,draft}])
        }catch(e:any){
