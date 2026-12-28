@@ -109,7 +109,7 @@ export async function discoverCompany(company,site='',request=fetch,read=company
     }
     const vocabulary=new Set(page.blocks.join(' ').toLowerCase().match(/[a-z]{5,}/g)||[])
     const rank=l=>Number(areaPath(area,new URL(l).pathname))*10+score(l)+Number(new URL(l).pathname.split(/[\/-]/).some(x=>x.length>5&&vocabulary.has(x)&&!['products','platform','features','solutions','industries','overview'].includes(x)))
-    const links=(page.links||[]).filter(link=>link!==url&&link.startsWith(new URL(url).origin+'/')&&researchPath(link))
+    const links=(page.links||[]).filter(link=>link!==url&&link.startsWith(new URL(url).origin+'/')&&researchPath(link,area))
       .sort((a,b)=>rank(b)-rank(a)).slice(0,6)
     const extra=await Promise.all(links.map(async link=>{
       try{

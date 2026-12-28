@@ -43,7 +43,10 @@ export function publishedSite(company,links){
 }
 
 // Public product information only. Keep contact, user and application paths out.
-export function researchPath(url){
+// Public terms are eligible only for a billing or compensation role.
+export const termsPath=url=>/^https:\/\/[a-z0-9.-]+\/(?:terms|policies\/subscription-terms)\/?$/i.test(url)
+export function researchPath(url,area){
+  if(termsPath(url))return area==='billing'||area==='commissions'
   return /^https:\/\/[a-z0-9.-]+\/(?:en(?:-us)?\/)?(?:(?:about(?:-[a-z]{2,12})?(?:\.html)?|what-we-do|how-it-works|refunds?-policy|[a-z][a-z-]{2,31}\/[a-z][a-z-]{1,23}-to-hire|pricing(?:\/(?:premium|ultimate|licensing-faq))?|plans|en|netsuite)|(?:[a-z-]{3,26}-cards|partners|technology-transformation|technology-business-solutions|research|data|features|use-cases|industries|capabilities|products?|solutions|outcomes|for-businesses|platform)(?:\/[a-z][a-z-]{1,54}){0,2})?\/?$/i.test(url)&&
     !/\/(?:contact|apply|login|account|payment|demo|subscribe|register|careers?|signup|logout)(?:\/|$)/i.test(url)
 }

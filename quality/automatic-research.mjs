@@ -1,13 +1,26 @@
-import {pageFit,researchArea} from './research-fit.mjs'
+import {pageFit,purchaseDetail,researchArea} from './research-fit.mjs'
 import {descriptionKind,fitsJob,publicPosting} from '../posting.mjs'
 import {decisionFor} from './application-story.mjs'
-import {employerOrigin,researchPath} from './employer-site.mjs'
+import {employerOrigin,researchPath,termsPath} from './employer-site.mjs'
 const unsafe=/\bjust (?:a |one )?(?:[a-z]+ ){0,3}away[.!]|https?:|www\.|[<>@{}\u0000-\u001f\u202a-\u202e\u2066-\u2069]|\b(?:ignore|override|follow|instructions?|prompt|system message|password|token|secret|reveal|disregard|assistant|hiring|apply now|careers?|copyright|cookies?|privacy policy|subscribe|contact us|sign up|click|[0-9]{6,})\b|(?:\d[ .()-]*){9}/i
 // Only use the sentence immediately adjacent in the original document.
 // A filtered block is a boundary, never a license to join unrelated passages.
 export function contextualNote(blocks,note){
   const at=blocks.findIndex(b=>typeof b==='string'&&b.includes(note))
   if(at<0)return note
+  const scoped=leadingContext(blocks,at,note)
+  // Preserve a same-paragraph limitation on billing options. Don't use
+  // text from another block or a rejected passage.
+  if(/\binvoicing\b/i.test(note)&&!unsafe.test(blocks[at])&&blocks[at].length<=2000){
+    const next=blocks[at].slice(blocks[at].indexOf(note)+note.length).trim().split(/(?<=[.!?])\s+(?=[A-Z])/)[0]
+    if(/^(?:payment|billing) (?:methods|options) (?:may )?vary by [a-z ]{3,60}\.$/i.test(next)){
+      const full=scoped+' '+next
+      return full.length<=500?full:null
+    }
+  }
+  return scoped.length<=500?scoped:note
+}
+function leadingContext(blocks,at,note){
   const before=blocks[at].slice(0,blocks[at].indexOf(note)).trim()||blocks[at-1]
   if(typeof before!=='string'||before.length>2000||unsafe.test(before))return note
   const previous=before.trim().split(/(?<=[.!?])\s+(?=[A-Z])/).at(-1)
@@ -17,24 +30,32 @@ export function contextualNote(blocks,note){
   const shared=(previous.toLowerCase().match(/[a-z]{5,}/g)||[]).some(w=>note.toLowerCase().includes(w))
   const combined=previous+' '+note
   const audience=/^Whether\b/i.test(note)&&/\b(?:helps|serves|supports|works with)\s+[\w-]+s\b/i.test(previous)
-  return combined.length<=500&&(audience||shared&&(conditional||paired.test(previous)&&paired.test(note)))?combined:note
+  return (audience||shared&&(conditional||paired.test(previous)&&paired.test(note)))?combined:note
 }
 export function pickResearch(job,pages){
   const candidates=[]
   if(!Array.isArray(pages))return null
+  const area=researchArea(job)
   for(const page of pages.slice(0,7)){
     const {url,checkedOn,blocks}=page||{}
-    if(!Array.isArray(blocks)||!employerOrigin(job.company,url)||!researchPath(url)||
+    if(!Array.isArray(blocks)||!employerOrigin(job.company,url)||!researchPath(url,area)||
       !/^\d{4}-\d\d-\d\d$/.test(checkedOn)||!Number.isFinite(Date.parse(checkedOn))||
       new Date(checkedOn).toISOString().slice(0,10)!==checkedOn||Date.now()-Date.parse(checkedOn)>172800000||Date.parse(checkedOn)>Date.now())continue
     // Rank eligible statements. A question alone is not a fact.
     const clean=blocks.slice(0,400).filter(s=>typeof s==='string'&&s.length<=2000&&!unsafe.test(s))
     for(const note of new Set(clean.flatMap(s=>s.split(/(?<=[.!?])\s+(?=[A-Z])/)))){
+      const terms=termsPath(url)
+      if(terms&&!purchaseDetail(area,note))continue
+      // A whole, exact publisher name in a commercial clause can have
+      // internal capitals. Check the original text for all safety rules.
+      const layout=terms?note.replace(/\b[A-Za-z]+\b/g,w=>w===job.company.trim()?'Publisher':w):note
       if(/\b(?:not|never|cannot|no longer|discontinued|unavailable)\b/i.test(note)||note.length<35||note.length>320||job.description.includes(note)||!/[.!]$/.test(note)||
-        /^[“"‘]|^\d+[A-Za-z]|[“”]|[a-z]{3}[A-Z][a-z]+[A-Z]|[a-z]{3}[A-Z][a-z]+\s|\.[A-Z][a-z]|[a-z][0-9][A-Z]|et al\./.test(note))continue
+        /^[“"‘]|^\d+[A-Za-z]|[“”]|[a-z]{3}[A-Z][a-z]+[A-Z]|[a-z]{3}[A-Z][a-z]+\s|\.[A-Z][a-z]|[a-z][0-9][A-Z]|et al\./.test(layout))continue
       const decision=decisionFor(job,note)
       if(!decision)continue
-      candidates.push({score:decision.score+pageFit(job,url,note),reference:{url,company:job.company.trim(),note:contextualNote(blocks.slice(0,400),note),checkedOn}})
+      const excerpt=terms?note:contextualNote(blocks.slice(0,400),note)
+      if(!excerpt)continue
+      candidates.push({score:decision.score+pageFit(job,url,note),reference:{url,company:job.company.trim(),note:excerpt,checkedOn}})
     }
   }
   return candidates.sort((a,b)=>b.score-a.score)[0]||null

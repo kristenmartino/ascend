@@ -19,9 +19,9 @@ const shape=(x,keys)=>safe(x&&typeof x==='object'&&!Array.isArray(x)&&Object.key
 // before the separate factual audit. The auditor gets no drafting advice.
 const grounding=` Check each summary sentence in isolation using only its cited records. Prefer one documented action per sentence. Preserve who did what, for whom and under which limits. Never transfer a tool, result or authority between examples. Use the lead employment record to ground the heading. Write a fresh summary about the purpose of the work. Leave long lists and exact sequences of steps to the bullets. Check for twelve consecutive shared words even across punctuation. Check the letter paragraph by paragraph. Keep the documented example separate from what you would do next. Do not backfill a past decision, motive, workflow, audience or result from a job duty or company detail. Express proposed checks and their possible consequences conditionally. Keep target duties in the prospective letter unless independently documented.`
 // Keep the employer detail subordinate to a decision the job actually owns.
-const story=' Choose a decision central to the posted role. Use the company detail only if it changes that decision. Leave out price lists and peripheral policies. Distinguish a partner example from internal practice. In the opening, favor direct domain experience over an unrelated scale figure. In the letter, replace the résumé recap with one documented choice or check and why it matters here. Give the person affected a clear next step. Show how you would tell whether the change helped, when relevant. Keep proposed outcomes conditional.'
+const story=' Choose one decision central to the posted role and stay with it through the close. Use the company detail only if it changes that decision. If it leads into a secondary workflow, use the posting instead. Leave out price lists and peripheral policies. Distinguish a partner example from internal practice. Open the résumé with the clearest proof of fit for the core duty. Foreground the relevant system or business process before general accomplishments. In the letter, replace the résumé recap with one documented choice or check and why it matters here. Connect past and proposed work through the problem itself. Skip stock transitions like “that distinction” and procedural lists. Show what the choice changes for a person, with a measure only if it tests the decision. Keep proposed outcomes conditional.'
 // The factual audit stays independent of the editorial direction.
-const voice=' Write as the applicant speaking to a colleague. Find the tension in a documented task that makes this specific work worth doing. Let the applicant’s judgment come through without inventing an anecdote or a feeling. If the same argument survives a change of employer, use a more telling duty, customer consequence or verified condition. In researchEffect explain which choice the source changed, or why the posting is stronger. A partners page cannot establish internal practice. Keep public pricing separate from compensation and possible refunds separate from automatic entitlements. Keep the proposed action with the applicant. Do not advise a customer to delay payment or assume an exception is authorized. When responsible for client delivery, show how you would agree on an owner or deadline with the customer.'
+const voice=' Write as the applicant speaking to a colleague. Name what draws you to a specific responsibility through a choice you can support from your own work. Show why that choice matters to the person affected here. Use the posting to identify a decision the team owns when customer terms alone cannot explain it. Let the applicant’s judgment come through without inventing an anecdote or a feeling. If the same argument survives a change of employer, use a more telling duty, customer consequence or verified condition. In researchEffect explain which choice the source changed, or why the posting is stronger. A partners page cannot establish internal practice. Treat customer terms as public purchase conditions only. Keep public pricing separate from compensation and possible refunds separate from automatic entitlements. Keep the proposed action with the applicant. Do not advise a customer to delay payment or assume an exception is authorized. When responsible for client delivery, show how you would agree on an owner or deadline with the customer.'
 const instructions={
  writer:strategyTask,
  critic:'Review the package against the source records.'+grounding+story+voice+
@@ -50,7 +50,7 @@ function records(a){
 function source(x){
  if(x==null)return
  shape(x,'note checkedOn page')
- if(x.page!==undefined)safe(['partners','pricing','refund policy'].includes(x.page))
+ if(x.page!==undefined)safe(['partners','pricing','refund policy','customer terms'].includes(x.page))
  safe(text(x.note,500)&&/^\d{4}-\d\d-\d\d$/.test(x.checkedOn))
 }
 const summaryEdit='Return ONLY a JSON array of replacement summary sentences, each {"paragraph":1,"text":"Complete new sentence.","ids":["id"]}. The paragraph number indexes opening starting at 1. Rewrite only the numbered sentences. Preserve the exact citation IDs in order for each sentence. Use a different structure, avoid twelve consecutive words from the inputs, and retain the original meaning, attribution, limits and qualifications. No first person. Never add claims, transfer results, use the target job as career evidence or change the letter.'
@@ -131,13 +131,28 @@ const handoffs=[
    [/synchronization errors.*(?:salesforce|crm)|(?:crm|salesforce).*synchronization errors/i,
     /reporting requests.*(?:salesforce|crm)/i]]
 ]
+// A product story is stronger when one employment record documents both
+// the evidence gathered and the decision it informed. Never join two records
+// to supply the missing half. Keep this behind core domain and handoff work.
+function productDecision(examples,role){
+ if(!/\bproduct (?:manager|owner)\b/i.test(role.title))return
+ const duties=responsibilities(role).slice(role.title.length)
+ if(/\bdiscovery\b/i.test(duties)&&/\bprioriti[sz]\w*/i.test(duties)){
+   const discovery=examples.find(e=>/\b(?:interviewed|discovery (?:conversations|sessions)|gathered feedback)\b/i.test(e.text)&&
+     /\bprioriti[sz]\w*/i.test(e.text))
+   if(discovery)return discovery
+ }
+ if(/\b(?:root causes?|troubleshoot\w*|investigat\w+)\b/i.test(duties)&&/\b(?:releases?|QA|acceptance criteria)\b/i.test(duties))
+   return examples.find(e=>/\b(?:investigated|diagnosed|traced)\b/i.test(e.text)&&
+     /\b(?:acceptance criteria|release readiness)\b/i.test(e.text))
+}
 function relevantWork(pool,role){
  const topic=duties.find(([match])=>match.test(role.title))
  const examples=pool.filter(e=>e.job!=='EMP-INDEPENDENT')
  const core=(topic?.[1]||[]).map(pattern=>examples.find(e=>pattern.test(e.text+' '+e.topics.join(' '))))
  const focus=handoffs.find(([title,duty])=>title.test(role.title)&&duty.test(role.description))
  const extra=focus?focus[2].map(pattern=>examples.find(e=>pattern.test(e.text))):[]
- return [...core,...extra].filter(Boolean)
+ return [...core,...extra,productDecision(examples,role)].filter(Boolean)
 }
 
 // Avoid padding an experienced applicant's résumé with a capstone selected
@@ -150,6 +165,26 @@ export function previewLearning(base){
    item.selected=item.selected&&signals.length>0
  }
  return learning
+}
+
+// A general skill can link to related work for context. Investigating a
+// failure does not establish development if the source disclaims it.
+function excludesApiWork(limit){
+ // Keep a negation attached to its own clause and action. An unrelated
+ // limit on deployment, support or authority cannot undo documented work.
+ const negative=/\b(?:did not|didn['’]t|never)\s+(?:(?:write|maintain|test|design|own)\s+(?:or|and)\s+)?(?:implement(?:ed)?|develop(?:ed)?|build|built|write|wrote)\b/i
+ for(const clause of limit.split(/[.;,\n]|\b(?:but|however)\b/i)){
+   const action=negative.exec(clause)
+   if(action&&/^[^.;]{0,60}\bAPIs?\b/i.test(clause.slice(action.index+action[0].length)))return true
+   if(/\bno (?:direct |personal )?API (?:implementation|development)\b/i.test(clause)||
+      /\bAPI (?:implementation|development) (?:was |is )?(?:out of scope|outside (?:my |the )?scope|handled by others)\b/i.test(clause))return true
+ }
+ return false
+}
+function usableLink(skill,record){
+ if(!record)return false
+ if(!/\bAPI (?:development|implementation)\b/i.test(skill.label))return true
+ return !record.limits?.some(excludesApiWork)
 }
 
 export function boundedBrief(request,base){
@@ -197,7 +232,7 @@ export function boundedBrief(request,base){
    if(ids.length===12)break
  }
  const evidence=ids.map(id=>request.evidence.find(e=>e.id===id)).filter(Boolean)
- const skills=request.skills.map(s=>({...s,links:s.links.filter(id=>ids.includes(id))}))
+ const skills=request.skills.map(s=>({...s,links:s.links.filter(id=>usableLink(s,evidence.find(e=>e.id===id)))}))
    .filter(s=>s.links.some(id=>evidence.some(e=>e.id===id&&!e.independent)))
    .sort((a,b)=>Number(base.skills.some(s=>s.id===b.id))-Number(base.skills.some(s=>s.id===a.id))).slice(0,24)
  return {role:{...role,description},source,preferences,questions,evidence,skills}
@@ -280,6 +315,11 @@ export async function hostedStrategy({profile,job,research,questions=[],models,s
      const advice=avoid.length?'Where natural, avoid starting the letter with '+avoid.join(' or ')+'. ':''
      checks.push(warning+advice+'Preserve the strongest example and its attribution.')
    }
+   // Uncited paragraphs can be entirely appropriate proposals. Flag a
+   // long sequence for editing only, after every safety and copy notice.
+   if(checks.length<3&&Array.isArray(first.letter)&&first.letter.length>=4&&
+       first.letter.every(p=>Array.isArray(p?.ids))&&first.letter.filter(p=>p.ids.length).length===1)
+     checks.push('Shorten the proposed workflow. Give the reader a concrete reason to trust your judgment from the cited work. If documented, show what you weighed or checked and what it changed. Otherwise keep the outcome prospective. Preserve shared credit and all limits. Never add citations to hypothetical steps.')
    const feedback=await send('critic',{brief,first})
    revision=await send('revision',{brief,first,feedback,checks})
    return validate()
