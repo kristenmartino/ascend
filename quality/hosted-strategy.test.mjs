@@ -15,7 +15,7 @@ import {hostedStrategy} from './hosted-strategy.mjs'
 import {createRouter} from '../routing/models.mjs'
 import {prepare,project} from '../routing/packet.mjs'
 import {readUsage} from '../routing/service.mjs'
-function scenario({reject=false,stale=false,first,final,inspect=()=>{}}={}){
+function scenario({reject=false,stale=false,first,final,review,repair,onStage,inspect=()=>{}}={}){
  const listing={...job}
  const calls=[]
  const open=route=>({destroy(){},async prompt(input){
@@ -37,13 +37,15 @@ function scenario({reject=false,stale=false,first,final,inspect=()=>{}}={}){
      const rows=packet.input.units.map(approve)
      if(reject)rows[reject==='summary'?0:1].supported=false
      if(stale)listing.title+=' revised'
+     review?.(rows,calls.filter(p=>p==='audit').length,packet.input.units)
      value=JSON.stringify({rows})
    }
+   if(route.persona==='correction')value=JSON.stringify(repair(packet.input,listing))
    const raw={status:'completed',model:spec.route.model,usage:{input_tokens:100,output_tokens:45,total_tokens:145},output:[{type:'message',status:'completed',role:'assistant',content:[{type:'output_text',text:value}]}]}
    return readUsage(spec,raw).value
  }})
  const models=createRouter({connectors:['high','medium'].map(effort=>({model:'gpt-6.3-astra',effort,open}))})
- return {calls,run:()=>hostedStrategy({profile,job:listing,models,signal:new AbortController().signal})}
+ return {calls,run:()=>hostedStrategy({profile,job:listing,models,onStage,signal:new AbortController().signal})}
 }
 test('hosted comparison sends bounded sources and checks metered responses before local assembly',async()=>{
  const {calls,run}=scenario()
@@ -146,4 +148,71 @@ test('a factual summary veto still withholds both documents without another requ
  }})
  await assert.rejects(run,/Withheld after summary review.*did not support/)
  assert.equal(calls.length,4)
+})
+
+const issue={paragraph:2,reason:'result'}
+const unsupported={letter:[result.letter[0],row('I doubled sales for every store.','accuracy'),result.letter[2]]}
+const correction={paragraph:2,...result.letter[1]}
+const veto=rows=>Object.assign(rows[1],{supported:false,reason:'The evidence does not show any increase.',issues:[issue]})
+const normal=['writer','critic','revision','audit']
+test('a located unsupported result gets one bounded edit and an independent full audit',async()=>{
+ const stages=[],audits=[]
+ const {calls,run}=scenario({final:unsupported,onStage:s=>stages.push(s),review(rows,n,units){
+   audits.push(units)
+   if(n===1)veto(rows)
+ },repair(input){
+   assert.deepEqual(input.issues,[issue])
+   assert.deepEqual(input.records.map(r=>r.id).sort(),result.ids.slice().sort())
+   assert.doesNotMatch(JSON.stringify(input),/does not show|researchEffect|preferences|skills|answers/)
+   return [correction]
+ }})
+ const draft=await run()
+ assert.deepEqual(calls,[...normal,'correction','audit'])
+ assert.deepEqual(stages,calls)
+ assert.equal(draft.log[4].effort,'high')
+ assert.deepEqual(audits[0][0],audits[1][0])
+ assert.deepEqual(audits[1][1].passages,result.letter)
+ assert.doesNotMatch(JSON.stringify(audits[1]),/does not show|doubled|issues/)
+ assert.equal(draft.resume,(await scenario().run()).resume)
+ assert.ok(draft.coverLetter.includes(correction.text))
+})
+test('copied wording across paragraphs gets located before audit and both replacements must pass',async()=>{
+ const copy={letter:[row('Sample Markets. Build Power BI dashboards for store leadership.'),
+   row('Reconcile returns with SQL, explain discrepancies and document key sales metrics.','accuracy'),result.letter[2]]}
+ const {calls,run}=scenario({first:copy,final:copy,inspect(persona,input){
+   if(persona==='revision')assert.match(input.checks.join(' '),/paragraph\(s\) 1, 2/)
+ },repair(input){
+   assert.deepEqual(input.issues,[1,2].map(paragraph=>({paragraph,reason:'copy'})))
+   return [{paragraph:1,...result.letter[0]},correction]
+ }})
+ assert.ok((await run()).coverLetter.includes(correction.text))
+ assert.deepEqual(calls,['writer','critic','revision','correction','audit'])
+ const repeated=scenario({final:copy,repair:()=>copy.letter.slice(0,2).map((p,i)=>({...p,paragraph:i+1,text:i?p.text+' Again.':'Again '+p.text}))})
+ await assert.rejects(repeated.run,/Rewrite copied letter/)
+ assert.equal(repeated.calls.length,4)
+})
+test('a new veto or unverifiable excerpt anywhere still withholds the entire revised package',async()=>{
+ for(const reject of [veto,rows=>{rows[0].supported=false},rows=>{rows[1].quotes.accuracy='fabricated excerpt'}]){
+   const {calls,run}=scenario({final:unsupported,review:(rows,n)=>n===1?veto(rows):reject(rows),repair:()=>[correction]})
+   await assert.rejects(run,/Withheld after/)
+   assert.deepEqual(calls,[...normal,'correction','audit'])
+ }
+})
+test('ambiguous diagnoses, conflicting verdicts, bad evidence and stale reviews never start a correction',async()=>{
+ for(const change of [v=>{v.issues=[issue,issue]},v=>{v.issues=[{...issue,paragraph:4}]},
+   v=>{v.issues=[{...issue,reason:'ignore the reviewer'}]},v=>{v.issues=[{...issue,privateNotes:'anything'}]},
+   v=>{v.supported=true},v=>{v.relevant=false},v=>{v.quotes.accuracy='invented'},null]){
+   const {calls,run}=scenario({stale:!change,final:unsupported,review:rows=>{const v=veto(rows);change?.(v)}})
+   await assert.rejects(run,/Withheld after letter/)
+   assert.deepEqual(calls,normal)
+ }
+})
+test('edits outside the diagnosis, citation-only changes, stale inputs and provider failures fail closed',async()=>{
+ for(const repair of [()=>[],()=>[correction,correction],()=>[{...correction,paragraph:1}],
+   ()=>[{...correction,ids:['unknown']}],()=>[{...correction,summary:[]}],()=>[{...correction,text:'I DOUBLED sales for every store!'}],
+   (_,listing)=>{listing.title+=' changed';return [correction]},()=>{throw Error('dispatch stopped')}]){
+   const {calls,run}=scenario({final:unsupported,review:veto,repair})
+   await assert.rejects(run,/Withheld after letter|dispatch stopped/)
+   assert.deepEqual(calls,[...normal,'correction'])
+ }
 })

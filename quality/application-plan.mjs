@@ -1,5 +1,6 @@
 // Operator-only preview. Never project the entire library into a hosted request.
 import {compose,evidenceGroup} from '../tailor.mjs'
+import {copiedParagraphs} from './letter-recheck.mjs'
 import {repeatedProse} from './editorial.mjs'
 import {supportingWork} from './timeline.mjs'
 import {professional} from './package.mjs'
@@ -31,8 +32,12 @@ class PlanReviewError extends Error {}
 export function planReviewMessage(error){
   return error instanceof PlanReviewError?error.message:''
 }
-function requireValue(ok,reason){
-  if(!ok)throw new PlanReviewError('Application plan needs review. '+reason)
+function requireValue(ok,reason,letterIssue){
+  if(!ok)throw Object.assign(new PlanReviewError('Application plan needs review. '+reason),{letterIssue})
+}
+function originalProse(name,parts,text,inputs){
+  if(inputs.some(input=>repeatedProse(text,input)))
+    requireValue(false,'Rewrite copied '+name+' wording.',name==='letter'?copiedParagraphs(parts,inputs):undefined)
 }
 export function requireHeading(heading){
   requireValue(valid(heading)&&heading.length<=74,'Check the subject heading.')
@@ -70,8 +75,7 @@ export function reviewPlan(request,result){
     }
     if(!parts.length)continue
     const records=cited(parts).map(id=>pool.get(id))
-    requireValue(!records.some(r=>repeatedProse(text,r.text))&&!units.some(u=>repeatedProse(text,u.text))&&
-      !repeatedProse(text,request.role.description)&&!repeatedProse(text,request.source?.note||''),'Rewrite copied '+name+' wording.')
+    originalProse(name,parts,text,[...records.map(r=>r.text),...units.map(u=>u.text),request.role.description,request.source?.note||''])
     const bundles=name==='answers'?parts.map(p=>[p]):[parts]
     for(const [i,rows] of bundles.entries()){
       const context=name==='summary'?{heading:result.heading}:{company:request.role.company,title:request.role.title,source:request.source}
@@ -100,6 +104,7 @@ function reviewProblem(unit,verdict){
   if(!verdict||verdict.part!==unit.part||typeof verdict.supported!=='boolean'||typeof verdict.relevant!=='boolean')
     return 'The reviewer did not return a complete decision for this section.'
   if(!verdict.supported)return 'The reviewer found a claim that the cited career evidence did not support.'
+  if(verdict.issues!==undefined)return 'The reviewer returned conflicting decisions.'
   if(!verdict.relevant)return 'The reviewer flagged a mismatch between the passage and its purpose.'
   if(!valid(verdict.reason)||verdict.reason.length>1200||
     /\b(?:unsupported|fabricated|not supported|unverified|invented|not relevant)\b/i.test(verdict.reason)||
@@ -145,7 +150,7 @@ export async function coordinatedDraft(profile,job,plan,research,{write,audit,qu
     signal?.throwIfAborted()
     const verdict=await audit(structuredClone(unit),signal)
     const problem=reviewProblem(unit,verdict)
-    requireValue(!problem,'Withheld after '+unit.part+' review. '+problem)
+    requireValue(!problem,'Withheld after '+unit.part+' review. '+problem,unit.part==='letter'&&verdict?.supported===false?'evidence':undefined)
   }
   signal?.throwIfAborted()
   requireValue(stamp===JSON.stringify([profile,job,plan,research,questions]),'Inputs changed during review.')
@@ -160,7 +165,8 @@ export async function coordinatedDraft(profile,job,plan,research,{write,audit,qu
     ids:cited(summary),summary:units[0].text,paragraphs,coverLetter,rank:e=>-ids.indexOf(e.id),skill:s=>skills.includes(s.id),skillOrder:skills}
   const extra=supportingWork(profile,plan,selected,evidenceGroup,job)
   const draft=compose(profile,job,{...plan,selected:[...selected,...extra]},null,'Coordinated preview',research,writing)
-  requireValue(!repeatedProse(coverLetter,draft.resume),'Repeated résumé prose in the letter.')
+  if(repeatedProse(coverLetter,draft.resume))
+    requireValue(false,'Repeated résumé prose in the letter.',copiedParagraphs(letter,[draft.resume]))
   draft.trace.letter=letter.map(p=>p.ids)
   draft.trace.checks.push('Review the combined examples and attribution in the opening before use.')
   return {...draft,answers:answers.map(a=>a.text),strategy:result.strategy}
