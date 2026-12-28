@@ -149,7 +149,10 @@ export async function handle(req,host){
       demand(result,409)
       return result
     }
-    if(b?.action==='status')return [200,{...mode,spending:spending(await ledger('usage'))}]
+    if(b?.action==='status'){
+      const enabled=automatic||host.automaticMembers?.has(actor)
+      return [200,{...(enabled?{automatic:true}:{}),spending:spending(await ledger('usage'))}]
+    }
     if(b?.action==='ack'){
       demand(Number.isSafeInteger(b.step)&&b.step>0&&b.step<=2147483647)
       return [200,{spending:spending(await ledger('ack',null,b.step))}]
@@ -223,6 +226,8 @@ export function production(env=process.env,send=fetch){
   const secret=env.ASCEND_AI_SIGNING_KEY
   const keys={openai:env.ASCEND_AI_OPENAI,google:env.ASCEND_AI_GEMINI}
   const actors=(env.ASCEND_AI_MEMBERS||'').split(',').filter(uuid)
+  // Additional drafting access never changes applicant identity or workspace roles.
+  const automaticMembers=new Set((env.ASCEND_AI_AUTOMATIC_MEMBERS||'').split(',').filter(id=>actors.includes(id)))
   async function internal(path,authorization,body){
     const r=await send(base+path,{method:body?'POST':'GET',headers:{apikey:key,Authorization:authorization,'Content-Type':'application/json'},
       body:body?JSON.stringify(body):undefined,cache:'no-store',redirect:'error',signal:AbortSignal.timeout(6000)})
@@ -237,11 +242,11 @@ export function production(env=process.env,send=fetch){
   return {
     enabled:env.VERCEL_ENV==='production'&&env.ASCEND_AI_ENABLED==='1'&&/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(base)&&
       !!key&&actors.length>0&&Object.values(keys).every(k=>typeof k==='string'&&/^[!-~]{32,1024}$/.test(k)),
-    origin:'https://ascend.kristenmartino.ai',actors,secret,now:Date.now,
+    origin:'https://ascend.kristenmartino.ai',actors,automaticMembers,secret,now:Date.now,
     async account(auth){return (await verified(auth)).id},
     async automaticAccount(auth){
       const user=await verified(auth)
-      return await matchesRecipient(user.email)?user.id:null
+      return automaticMembers.has(user.id)||await matchesRecipient(user.email)?user.id:null
     },
     async ledger(auth,actor,action,id,amount,model){
       const proof=createHmac('sha256',secret).update('ascend-ledger-v1').digest('hex')

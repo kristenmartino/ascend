@@ -24,7 +24,7 @@ A separate connection can only read or focus an existing attended worker for the
 
 ## Optional hosted drafting
 
-Hosted drafting starts for the designated applicant after the server confirms access. Choose **Use on-device AI** to turn it off in this tab. Ask AI, application chat and automatic package review send eligible requests without further prompts for that applicant. One package review can incur several charges, including a separate hosted factual check. No browser model is required for hosted review. Other members still start on device and must approve each paid request. There is no cumulative Ascend spending limit. [Routing and consent](routing/README.md) explain the shared usage ledger and persistent $10 alerts. Drafting does not change the submission pause.
+Hosted drafting starts for the designated applicant and individually authorized automatic members after the server confirms access. Choose **Use on-device AI** to turn it off in this tab. Ask AI, application chat and automatic package review send eligible requests without further prompts for these accounts. One package review can incur several charges, including a separate hosted factual check. No browser model is required for hosted review. Other members still start on device and must approve each paid request. There is no cumulative Ascend spending limit. [Routing and consent](routing/README.md) explain the shared usage ledger and persistent $10 alerts. Drafting does not change the submission pause.
 
 ## Shared workspace
 
@@ -186,7 +186,7 @@ Hybrid batch preparation requests a complete posting and leaves an incomplete jo
 
 In application chat use **Add AI projects** or type “Add all relevant AI projects to my résumé.” Check the proposed independent and course projects before inserting them. Review-only records stay in your private profile and cannot be inserted. Saving in Materials creates a new version. To compare instead, use **Evaluate project selection**. The browser can fall back to local matching if a model cannot rank the alternatives.
 
-Expand **Career evidence** to inspect the matches before asking. A refreshed posting may change the selection. Hosted résumé and letter editing and application chat can receive approved examples, scope limits, skills, education and selected style instructions. The designated applicant's hosted requests run automatically and may incur charges. Choose **Use on-device AI** to keep model review local. No raw library, other applications, screening answers or prior chat turns enter hosted application chat.
+Expand **Career evidence** to inspect the matches before asking. A refreshed posting may change the selection. Hosted résumé and letter editing and application chat can receive approved examples, scope limits, skills, education and selected style instructions. When hosted AI is automatic, requests can incur charges without a separate confirmation. Choose **Use on-device AI** to keep model review local. No raw library, other applications, screening answers or prior chat turns enter hosted application chat.
 
 To test without an account, open `/sample`. The two fictional jobs use the same preview as the private workspace. The sample has no access to workspace data and cannot save a draft.
 

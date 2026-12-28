@@ -12,6 +12,7 @@ import {submissionHold,workspacePaused} from '../submission-pause.mjs'
 const origin='https://ascend-test.invalid',actor='mock',email='fixture@example.org'
 // Only the intercepted fixture assets use the synthetic applicant identity.
 const applicant=process.env.ASCEND_AUTO_FIXTURE==='1'
+const automatic=applicant||process.env.ASCEND_MEMBER_AUTO_FIXTURE==='1'
 const match=createHash('sha256').update(JSON.stringify(['recipient.v1',pin,email])).digest('hex')
 const original=(await readFile('signed-materials.mjs','utf8')).match(/const recipient='([0-9a-f]{64})'/)[1]
 const overlap=process.env.ASCEND_OVERLAP_FIXTURE==='1'
@@ -81,7 +82,7 @@ try{
    const spending={spent:sends.length?'300000000':'299999999',seen,unverified:'1000000'}
    if(b.action==='status'){
     assert.equal(b.automatic,applicant&&!deviceOnly?true:undefined)
-    return json({spending,automatic:applicant&&!deviceOnly})
+    return json({spending,automatic:automatic&&(!applicant||!deviceOnly)})
    }
    if(b.action==='ack'){
     assert.equal(b.step,3)
@@ -89,12 +90,12 @@ try{
     return json({spending:{...spending,seen}})
    }
    if(b.action==='quote'){
-    assert.equal(b.automatic,applicant?true:undefined)
+    assert.equal(b.automatic,automatic?true:undefined)
     const n=quotes.push(b)
     return json({ticket:{...b,id:'test'+n,actor,expires:Date.now()+(n===2?850:120000)},spending})
    }
    if(b.action==='dispatch'){
-    assert.equal(b.automatic,applicant?true:undefined)
+    assert.equal(b.automatic,automatic?true:undefined)
     sends.push([b.ticket.id,b.packet.persona,b.consent])
     spending.spent=String(299999999+sends.length)
     if(comparison){
@@ -138,7 +139,7 @@ try{
        {reviewId,part:'letter',reason:veto?reason:'Checked the example.',supported:!veto,complete:true,references:{P1E1:true}}
      ]})})
     }
-    if(!audit&&applicant&&b.packet.persona==='revision'){
+    if(!audit&&automatic&&b.packet.persona==='revision'){
      // A metered failure must stop the workflow without another paid call.
      return req.respond({status:422,contentType:'application/json',body:JSON.stringify({
       id:b.ticket.id,charge:1,settled:true,discard:'output-limit',spending})})
@@ -181,12 +182,13 @@ try{
  await p.type('input[name=password]','fixture')
  await click('Sign in')
  await click('Daily applications')
- if(!applicant){
+ if(!automatic){
   await p.waitForFunction(()=>document.querySelector('[aria-label="Drafting provider"]')?.innerText.includes('Next alert at $30'))
   assert.ok(await p.$('[aria-label="Drafting provider"] button[aria-pressed=false]'))
   await click('Enable hosted drafting')
  }
  await p.waitForSelector('[aria-label="Drafting provider"] button[aria-pressed=true]')
+ if(automatic)assert.match(await p.$eval('[aria-label="Drafting provider"]',el=>el.innerText),/Hosted AI is automatic/)
  if(letters){
   await p.click('button[aria-label="Career profile"]')
   await click('Foundational cover letters','dialog')
@@ -240,7 +242,7 @@ try{
   }
   await send('Revise my résumé with my Orbit project')
   const preview='dialog[aria-labelledby="draft-consent"][open]'
-  if(applicant){
+  if(automatic){
    await p.waitForFunction(()=>document.querySelector('dialog').innerText.includes('Mock career review'))
    assert.equal(await p.$(preview),null)
   }else{
@@ -258,14 +260,14 @@ try{
   const after=await p.$eval('dialog textarea[aria-label="Résumé"]',e=>e.value)
   assert.ok(after.includes('SELECTED INDEPENDENT PROJECTS')&&after.includes(example))
   assert.doesNotMatch(after,/PrivateOrbit/)
-  assert.equal(sends.length,applicant?1:0)
+  assert.equal(sends.length,automatic?1:0)
   assert.equal(quotes.length,1)
   assert.deepEqual(errors,[])
   console.log('Starred the draft, verified the career preview, and inserted one approved project. No live calls.')
  }else{
  await click('Plan the full application')
- if(direct)assert.ok(applicant&&audit)
- if(!applicant)assert.equal(await p.$eval('dialog[open]',el=>el.textContent.includes('Start hosted review')),false)
+ if(direct)assert.ok(automatic&&audit)
+ if(!automatic)assert.equal(await p.$eval('dialog[open]',el=>el.textContent.includes('Start hosted review')),false)
  if(!direct)await click('Preview package')
  assert.equal(sends.length,0)
  assert.equal(quotes.length,0)
@@ -279,7 +281,7 @@ try{
   assert.equal(await p.$(modal),null)
   console.log('Oversize is identified at revision before a quote. No retry or audit call.')
  }else if(audit){
-  assert.ok(applicant)
+  assert.ok(automatic)
   await p.waitForFunction(()=>document.querySelector('dialog[open]')?.textContent.includes('Final factual review · Astra Medium'))
   assert.equal(await p.$(modal),null)
   const expected=['writer','critic','revision','audit']
@@ -294,7 +296,7 @@ try{
   if(direct)console.log('Single hosted start with no preliminary local draft.')
   if(recheck)console.log('Fresh factual check passed after a scoped correction. Six automatic stages and zero application writes.')
   else console.log('Four automatic stages including a revision above 32,000 bytes and the hosted audit. No browser model, Send once or application writes.')
- }else if(applicant){
+ }else if(automatic){
   await p.waitForFunction(()=>document.querySelector('[aria-label="Drafting provider"]')?.innerText.includes('output limit'))
   assert.equal(await p.$(modal),null)
   assert.deepEqual(sends,[['test1','writer',undefined],['test2','critic',undefined],['test3','revision',undefined]])
@@ -331,7 +333,12 @@ try{
   assert.equal(quotes.length,3)
   assert.equal(sends.length,3)
   assert.equal(seen,3)
-  console.log('Applicant started a package with three automatic calls. No approval or retry. Alert visible in editor, on next login and after signing in with hosted AI off. Dismissal and local switch incurred no calls.')
+  deviceOnly=false
+  await click('Enable hosted drafting',bar)
+  await p.waitForSelector(bar+' button[aria-pressed=true]')
+  assert.match(await p.$eval(bar,e=>e.innerText),/Hosted AI is automatic/)
+  assert.equal(sends.length,3)
+  console.log(applicant?'Applicant':'Additional member','started a package with three automatic calls. No approval or retry. Alert visible in editor, on next login and after signing in with hosted AI off. Dismissal and local switch incurred no calls.')
  }else{
   await p.waitForSelector(modal)
   assert.match(await p.$eval(modal,e=>e.innerText),/Next alert at \$30/)
