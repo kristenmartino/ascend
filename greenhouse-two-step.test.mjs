@@ -378,29 +378,50 @@ test('upload status is bound to the original unredirected POST and configured su
   }
 })
 
+function simulatedPointer(onClick,observed='observed',step='monitoring'){
+  let moved=false,pressed=false,armed=false
+  return {
+    evaluate:async()=>step,
+    evaluateHandle:async()=>({evaluate:async(fn,p)=>fn(command=>{
+      if(command==='sample')return {x:10,y:20}
+      if(command==='arm'){
+        assert(moved&&!armed)
+        armed=true
+        return 'armed'
+      }
+      return observed
+    },p)}),
+    mouse:{
+      move:async(x,y)=>{assert.deepEqual([x,y],[10,20]);moved=true},
+      down:async()=>{assert(armed&&!pressed);pressed=true},
+      up:async()=>{assert(pressed);onClick()}
+    }
+  }
+}
 test('one observed button click can await a delayed request without a native submit event',async()=>{
   const gate={allowed:()=>true,expected:true}
   let clicks=0
-  const page={evaluate:async()=>'monitoring',evaluateHandle:async()=>({evaluate:async()=> 'observed'}),async click(){
+  const page=simulatedPointer(()=>{
     clicks++
     setTimeout(()=>{gate.post={};gate.postSent=true},140)
-  }}
+  })
   assert.equal(await clickOnce(page,gate),true)
   assert.equal(clicks,1)
 })
 test('failed or misdirected click, validation and expiry never trigger another click',async()=>{
-  for(const [state,reason] of [['click','application_click_missed'],['invalid','application_invalid'],
+  for(const [state,reason] of [['click','application_click_missed'],['off_target','application_click_off_target'],
+    ['multiple','application_click_multiple'],['invalid','application_invalid'],
     ['exception','application_click_failed'],['changed','application_form_changed'],
     ['expired','application_expired'],['timeout','application_request_timeout'],
     ['preflight','application_preflight_timeout']]){
     let clicks=0
     const gate={allowed:()=>state!=='expired'||clicks===0,expected:true}
-    const page={evaluate:async()=>'monitoring',evaluateHandle:async()=>({evaluate:async()=>state}),async click(){
+    const page=simulatedPointer(()=>{
       clicks++
       if(state==='exception')throw Error('never log this')
       if(state==='timeout'||state==='preflight')gate.requestDeadline=0
       if(state==='preflight')gate.preflight={}
-    }}
+    },state)
     assert.equal(await clickOnce(page,gate),false)
     assert.equal(stopStage(gate),reason)
     assert.equal(clicks,1)
@@ -412,11 +433,11 @@ test('a visible verification request stops observation without further interacti
   for(const [step,reason] of [['human','application_verification'],['login','application_login'],['email','application_email']]){
     let clicks=0
     const gate={allowed:()=>true,expected:true}
-    const page={evaluate:async()=>step,evaluateHandle:async()=>({evaluate:async()=> 'observed'}),async click(){clicks++}}
+    const page=simulatedPointer(()=>{clicks++},'observed',step)
     assert.equal(await clickOnce(page,gate),false)
     assert.equal(stopStage(gate),reason)
     assert.equal(await clickOnce(page,gate),false)
-    assert.equal(clicks,1)
+    assert.equal(clicks,0)
   }
 })
 
@@ -498,15 +519,91 @@ test('an intercepted application waits for authorization under the original dead
   for(const mode of ['accepted','rejected','expired']){
     let clicks=0
     const g={allowed:()=>true,expected:true}
-    const page={evaluateHandle:async()=>({}),async click(){
+    const page=simulatedPointer(()=>{
       clicks++
       g.post={}
       if(mode==='expired')g.requestDeadline=performance.now()-1
       else setTimeout(()=>{if(mode==='accepted')g.postSent=true;else g.bad=true},160)
-    }}
+    })
     assert.equal(await clickOnce(page,g),mode==='accepted')
     if(mode==='expired')assert.equal(stopStage(g),'application_authorization_timeout')
     assert.equal(await clickOnce(page,g),false)
     assert.equal(clicks,1)
   }
+})
+
+test('native pointer follows only the retained form and a stable, unobstructed control',
+  {skip:!process.env.ASCEND_TEST_CHROME},async t=>{
+  const {default:puppeteer}=await import('puppeteer-core')
+  const browser=await puppeteer.launch({executablePath:process.env.ASCEND_TEST_CHROME,headless:true,
+    pipe:true,args:['--disable-background-networking','--disable-sync','--host-resolver-rules=MAP * ~NOTFOUND']})
+  t.after(()=>browser.close())
+  const cases={
+    delegated:null,hover:null,scroll:null,'short cover':null,
+    disabled:'application_button_disabled',covered:'application_button_blocked',
+    replaced:'application_form_changed',swapped:'application_form_changed',
+    duplicate:'application_form_changed',revoked:'application_expired',edited:'application_form_changed',
+    moving:'application_button_moving',prompt:'application_verification'
+  }
+  for(const [mode,reason] of Object.entries(cases))await t.test(mode,async t=>{
+    const page=await browser.newPage()
+    t.after(()=>page.close())
+    await page.setViewport({width:1280,height:800,deviceScaleFactor:.75})
+    let requests=0,live=true
+    await page.setRequestInterception(true)
+    page.on('request',r=>{requests++;return r.abort()})
+    const g={allowed:()=>live&&!g.bad,expected:true}
+    await page.setContent('<!doctype html><style>body{margin:0}button{width:240px;height:48px;margin-left:100px}</style>'+
+      '<form id="application-form"><button type="submit"><span>Submit application</span></button></form>')
+    g.original=await page.evaluateHandle(()=>[document,document.querySelector('form')])
+    await page.evaluate(mode=>{
+      const button=document.querySelector('button'),form=button.form
+      if(mode==='scroll'){form.style.paddingTop='1750px';document.body.style.scrollBehavior='smooth'}
+      if(mode==='disabled')button.disabled=true
+      if(mode==='duplicate')form.append(button.cloneNode(true))
+      if(mode==='swapped')form.replaceWith(form.cloneNode(true))
+      if(mode==='covered'||mode==='short cover'){
+        const cover=document.createElement('aside')
+        cover.style.cssText='position:fixed;inset:0;background:white'
+        document.body.append(cover)
+        if(mode==='short cover')setTimeout(()=>cover.remove(),150)
+      }
+      button.onpointerover=()=>{
+        if(mode==='hover')button.style.marginLeft='550px'
+        if(mode==='replaced')button.replaceWith(button.cloneNode(true))
+        if(mode==='prompt')document.body.insertAdjacentHTML('beforeend',
+          '<div role="dialog">Verify you are human<button type="button">Test</button></div>')
+      }
+      window.counts={button:0,other:0,submit:0}
+      document.addEventListener('click',event=>{
+        event.preventDefault()
+        if(event.isTrusted)window.counts[event.composedPath().includes(button)?'button':'other']++
+        if(mode==='delegated')event.stopImmediatePropagation()
+      },true)
+      form.onsubmit=event=>{window.counts.submit++;event.preventDefault()}
+    },mode)
+    // Simulate a delayed request only after a genuine observed button click.
+    // No submit event, application request, or employer response is generated.
+    let pending
+    const up=page.mouse.up.bind(page.mouse)
+    t.mock.method(page.mouse,'up',async()=>{
+      await up()
+      if(await page.evaluate(()=>window.counts.button===1))
+        pending=setTimeout(()=>{g.post={};g.postSent=true},160)
+      else g.bad=true
+    })
+    t.after(()=>clearTimeout(pending))
+    const review=async()=>{
+      if(mode==='revoked')live=false
+      if(mode==='moving')await page.evaluate(()=>document.querySelector('button').style.marginLeft='500px')
+      return mode!=='edited'
+    }
+    const first=clickOnce(page,g,review)
+    assert.equal(await clickOnce(page,g,review),false)
+    assert.equal(await first,!reason)
+    if(reason)assert.equal(stopStage(g),reason)
+    assert.equal(await clickOnce(page,g,review),false)
+    assert.deepEqual(await page.evaluate(()=>window.counts),{button:reason?0:1,other:0,submit:0})
+    assert.equal(requests,0)
+  })
 })

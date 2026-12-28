@@ -74,7 +74,7 @@ export default function ReleaseWindow({row,action,busy,done}:any){
   return <div className={s.posting}>
     <b>One application only · {row.job.company} · Version 2</b>
     {!armed?<button className={s.btn} disabled={busy||waiting||spent.current} onClick={()=>invoke(false)}>Check prior attempts</button>:
-      <><p>Only this reviewed application can be sent. Link this review to the six prior attempts only if you found no receipt. Stay on this tab for the private browser. Greenhouse may ask you to complete a visual check. Approval covers one send only.</p>
+      <><p>Only this reviewed application can be sent. Link this review to the seven prior attempts only if you found no receipt. Stay on this tab for the private browser. Greenhouse may ask you to complete a visual check. Approval covers one send only.</p>
         <label><input type="checkbox" checked={selected} disabled={waiting||busy||spent.current} onChange={e=>select(e.target.checked)}/>I reviewed this exact version and authorize one submission.</label>
         <button className={s.primary} disabled={!selected||waiting||busy||spent.current} onClick={()=>invoke(true)}>Submit this application once</button></>}
     {waiting&&!step&&<p role="status">Checking the reviewed application and prior submissions…</p>}

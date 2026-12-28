@@ -1,4 +1,4 @@
-import {afterSix} from './release-window.mjs'
+import {afterSeven} from './release-window.mjs'
 import {boundaryReview,reviewedPacket} from './boundary-review.mjs'
 import {matchingReview} from './release-window.mjs'
 import {boardMatches} from './greenhouse-menus.mjs'
@@ -12,7 +12,7 @@ import {bindHistory,requireClear} from './history-check.mjs'
 const deny=()=>{throw Error('Permission closed')}
 export function windowRequest(input,phase){
   return !submissionHold&&receiptSyncHold&&['check','send'].includes(phase)&&
-    input?.scope==='single'&&afterSix(input.revision)&&matchingReview(input)&&boardMatches(input.destination)&&
+    input?.scope==='single'&&afterSeven(input.revision)&&matchingReview(input)&&boardMatches(input.destination)&&
     typeof input.id==='string'&&input.id.length>0&&input.id.length<=128&&
     typeof input.email==='string'&&typeof input.reviewDigest==='string'&&/^[0-9a-f]{64}$/.test(input.reviewDigest)&&
     Object.keys(input).length===10&&Object.keys(input.screen).length===4&&
@@ -23,12 +23,12 @@ export async function releaseStore(store,input,phase,actor,channel,budget){
      channel.expires<=Date.now()+135000||!windowRequest(input,phase)||actor!==input.email)deny()
   const member_id=store.owner()
   if(!member_id||!store.candidate(member_id)||await store.account()!==actor)deny()
-  const control=action=>channel.call('sixth_window',{member_id,job_key:input.id,expected:input.revision,
+  const control=action=>channel.call('seventh_window',{member_id,job_key:input.id,expected:input.revision,
     commitment:input.reviewDigest,action,screen_at:input.screen.at},budget.timeout(4000))
   const row=await store.read()
   const job=row?.data?.jobs?.find(j=>j.id===input.id)
   if(row?.revision!==input.revision||row.data.automatedSubmissionsPaused!==false||
-    !boundaryReview(job,actor,input.revision)||job.attemptIds.length!==6)deny()
+    !boundaryReview(job,actor,input.revision)||job.attemptIds.length!==7)deny()
   const items=await store.history()
   bindHistory(row.data,{owner:member_id,session:'check',revision:row.revision,items,complete:true,current:()=>store.candidate(member_id)})
   const {view,packet}=reviewedPacket(row.data,job,actor,input.revision)
@@ -42,9 +42,9 @@ export async function releaseStore(store,input,phase,actor,channel,budget){
   const bounded={mode:'delivery',expires:channel.expires,async call(op,args,ms){
     if(member_id!==args.member_id)deny()
     if(op==='deferred_start'&&args.expected===input.revision&&args.entry.payload.reviewDigest===input.reviewDigest&&
-       args.entry.payload.id===input.id)return channel.call('sixth_start',args,ms)
-    if(op==='delivery_result')return channel.call('sixth_result',args,ms)
-    if(op==='project_reserved')return channel.call('project_sixth',args,ms)
+       args.entry.payload.id===input.id)return channel.call('seventh_start',args,ms)
+    if(op==='delivery_result')return channel.call('seventh_result',args,ms)
+    if(op==='project_reserved')return channel.call('project_seventh',args,ms)
     if(['delivery_head','delivery_start'].includes(op))return channel.call(op,args,ms)
     deny()
   }}
