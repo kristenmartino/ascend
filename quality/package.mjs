@@ -57,6 +57,8 @@ export function prepare({profile,job,questions=[],stories,preferences,libraryPro
   profile={...profile,items,contact,...(profile.library?{library:{...profile.library,
     stars:profile.library.stars.map(x=>({...x,...(x.exact?{exact:x.exact.filter(id=>items.some(i=>i.id===id))}:{}),ids:x.ids.filter(id=>items.some(i=>i.id===id))}))}}:{})}
   const plan=previewPlan(profile,role,family,focus)
+  // Never restore a position deliberately excluded from the working set.
+  if(allowedIds&&profile.jobs.some(j=>!items.some(i=>i.job===j.id)))plan.fullTimeline=false
   // A manually included second example can rank below the automatic
   // cutoff. Retain it for résumé coverage, never as an answer citation.
   if(allowedIds&&plan.selected.length===1&&plan.other.length){
@@ -147,7 +149,7 @@ export function renderPackage(ctx,choice=null){
   // Avoid reintroducing a generic opening when the selected scope has changed.
   picked.family=leadFamily(picked.family,picked.selected[0])
   const prose=choice?validateProse({lead,support,approach:choice.approach},writingInput(role,picked)):null
-  const doc=compose(profile,role,picked,prose,'Application quality preview')
+  const doc=compose(profile,role,{...picked,fullTimeline:plan.fullTimeline},prose,'Application quality preview')
   const exercise=decisionScenario(role)
   const line=(id,continuation=false)=>{
     const item=index.get(id)
@@ -191,7 +193,7 @@ export function renderPackage(ctx,choice=null){
   // Keep the selected work in its dated role, without repeating the
   // leading accomplishment as a detached summary.
   const feature=focusOf(role)&&index.get(lead).job!=='EMP-INDEPENDENT'
-  const resume=feature?verifiedResume(ctx,picked.selected.map(i=>i.id)):doc.resume
+  const resume=feature?verifiedResume(ctx,picked.selected.map(i=>i.id),plan.fullTimeline):doc.resume
   return {resume,coverLetter,answers,checks,letterEvidence,letterIds:[lead,support].filter(Boolean),
     resumeSources:doc.trace.sources,summaryIds:feature?[]:picked.family.opening?[lead]:doc.trace.summary}
 }

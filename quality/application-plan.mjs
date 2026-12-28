@@ -1,7 +1,7 @@
 // Operator-only preview. Never project the entire library into a hosted request.
 import {compose,evidenceGroup} from '../tailor.mjs'
 import {repeatedProse} from './editorial.mjs'
-import {internalAudience} from './finish.mjs'
+import {supportingWork} from './timeline.mjs'
 import {professional} from './package.mjs'
 import {contact} from '../review-ai.mjs'
 import {guideFor} from './letter-guide.mjs'
@@ -158,8 +158,8 @@ export async function coordinatedDraft(profile,job,plan,research,{write,audit,qu
   // prospective duty from the target industry.
   const writing={lead:selected[0],name:ids[0],heading:'Professional summary',
     ids:cited(summary),summary:units[0].text,paragraphs,coverLetter,rank:e=>-ids.indexOf(e.id),skill:s=>skills.includes(s.id),skillOrder:skills}
-  const scoped=selected.map(e=>internalAudience(e)?{...e,text:'Internal customers — '+e.text}:e)
-  const draft=compose(profile,job,{...plan,selected:scoped},null,'Coordinated preview',research,writing)
+  const extra=supportingWork(profile,plan,selected,evidenceGroup,job)
+  const draft=compose(profile,job,{...plan,selected:[...selected,...extra]},null,'Coordinated preview',research,writing)
   requireValue(!repeatedProse(coverLetter,draft.resume),'Repeated résumé prose in the letter.')
   draft.trace.letter=letter.map(p=>p.ids)
   draft.trace.checks.push('Review the combined examples and attribution in the opening before use.')

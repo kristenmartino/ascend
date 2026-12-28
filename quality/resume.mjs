@@ -1,9 +1,9 @@
+import {chronology,datedTitle,scopedBullet} from './timeline.mjs'
 import {internalAudience} from './finish.mjs'
 import {evidenceGroup} from '../tailor.mjs'
 import {leadFamily} from './lead.mjs'
 
-const datePart=value=>!value?'Present':/^\d{4}-\d{2}$/.test(value)?value.slice(5)+'/'+value.slice(0,4):value
-export const datedTitle=job=>job.title+'  |  '+datePart(job.start)+' – '+datePart(job.end)
+export {datedTitle}
 const words=text=>' '+text.toLowerCase().replace(/[^\p{L}\p{N}+#]+/gu,' ').trim()+' '
 
 function skillLines({plan,role},selected){
@@ -47,7 +47,7 @@ export function interveningExample({evidence,profile,plan},ids){
 
 // Rebuild from reviewed IDs only. Preserve the profile timeline and use the
 // writer's ordering within each job. A preference never adds a missing source.
-export function verifiedResume(ctx,ids){
+export function verifiedResume(ctx,ids,fullTimeline=false){
   const {profile,plan,strategy}=ctx
   const selected=ids.map(id=>profile.items.find(i=>i.id===id))
   // Relevance outranks the order in which the reviewer listed the jobs.
@@ -78,13 +78,17 @@ export function verifiedResume(ctx,ids){
     return [job.name,datedTitle(job),
       ...(intro?[intro]:[]),...rows.map(i=>'• '+(internalAudience(i)?'Internal customers — ':'')+i.text)].join('\n')
   }
-  if(opening)sections.push(entry(featured,opening))
+  const timeline=fullTimeline&&profile.jobs.length>=3?chronology(profile.jobs):null
+  if(opening)sections.push(entry(featured,timeline?'Independent project — '+scopedBullet(lead):opening))
   const skills=skillLines(ctx,selected)
   if(skills.length)sections.push('SKILLS\n'+skills.join('\n'))
   const older=!opening&&jobs[0]!==featured
-  if(older)sections.push('RELEVANT EXPERIENCE',entry(featured))
+  if(timeline){
+    sections.push('PROFESSIONAL EXPERIENCE',...timeline.filter(job=>!opening||job!==featured).map(job=>
+      [job.name,datedTitle(job),...selected.filter(i=>i.job===job.id).map(i=>'• '+scopedBullet(i))].join('\n')))
+  }else if(older)sections.push('RELEVANT EXPERIENCE',entry(featured))
   const remaining=jobs.filter(j=>j!==featured||(!opening&&!older))
-  if(remaining.length)sections.push(older?'ADDITIONAL EXPERIENCE':'EXPERIENCE',...remaining.map(j=>entry(j)))
+  if(!timeline&&remaining.length)sections.push(older?'ADDITIONAL EXPERIENCE':'EXPERIENCE',...remaining.map(j=>entry(j)))
   const projects=plan.learning?.projects.filter(x=>x.selected)||[]
   if(projects.length)sections.push('SELECTED COURSE PROJECTS\n'+projects.map(x=>'• '+x.name+' — '+x.text).join('\n'))
   const education=profile.education.filter(line=>!plan.learning?.credentials.some(c=>c.label===line&&!c.selected))

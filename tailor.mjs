@@ -1,3 +1,4 @@
+import {chronology,datedTitle,scopedBullet} from './quality/timeline.mjs'
 import {dutyEvidence,selectExamples} from './duty-evidence.mjs'
 import {applicationStory} from './quality/application-story.mjs'
 import {validateLibrary,matchReferences,inventory} from './career-context.mjs'
@@ -154,10 +155,9 @@ export function planDraft(profile,job,override='',focus='',{review=false,priorit
     const courses=projects.filter(x=>x.kind==='course'&&x.score>=6&&x.matches.length>0).slice(0,2)
     for(const x of learning.projects)x.selected=courses.some(y=>y.id===x.id)
   }
-  return {family,selected,skills,checks,learning,references:{star:references.star,prior:references.prior,support:references.support,mode:references.mode},other:scores.filter(i=>!selected.includes(i))}
+  return {family,selected,skills,checks,learning,fullTimeline:true,references:{star:references.star,prior:references.prior,support:references.support,mode:references.mode},other:scores.filter(i=>!selected.includes(i))}
 }
 
-const datePart=s=>!s?'Present':s.length===7?s.slice(5)+'/'+s.slice(0,4):s
 export function compose(p,job,plan,ai=null,method='Evidence match',research=null,writing=null){
   const {family,checks}=plan
   if(ai)ai=validateProse(ai,writingInput(job,plan))
@@ -188,18 +188,19 @@ export function compose(p,job,plan,ai=null,method='Evidence match',research=null
     const positions=new Map(ids.map((id,i)=>[id,i]))
     return [...rows].sort((a,b)=>(score?score(b)-score(a):0)||(positions.get(a.id)??ids.length)-(positions.get(b.id)??ids.length))
   }
-  const resume=[p.contact,(writing?.heading||family.name).toUpperCase(),summary,skills.length?'SKILLS\n'+[group(false).join('  •  '),group(true).length?'Portfolio projects — '+group(true).join('  •  '):''].filter(Boolean).join('\n'):'',story?'RELEVANT EXPERIENCE':'EXPERIENCE']
+  const timeline=plan.fullTimeline?chronology(p.jobs):null
+  const resume=[p.contact,(writing?.heading||family.name).toUpperCase(),summary,skills.length?'SKILLS\n'+[group(false).join('  •  '),group(true).length?'Portfolio projects — '+group(true).join('  •  '):''].filter(Boolean).join('\n'):'',timeline?'PROFESSIONAL EXPERIENCE':story?'RELEVANT EXPERIENCE':'EXPERIENCE']
   const later=base?.skillsLast&&!story?resume.splice(3,1):[]
-  // Feature the complete position. Preserve the rest of the timeline.
+  // Default to a dated history. A custom subset stays selection-only.
   const jobs=story?[...p.jobs].sort((a,b)=>Number(b.id===highlighted.job)-Number(a.id===highlighted.job)):p.jobs
   let additional=false
-  for(const j of jobs){
+  for(const j of timeline||jobs){
     const rows=ordered(selected.filter(i=>i.job===j.id),base?.ids,story?.rank)
-    if(rows.length&&story&&j.id!==highlighted.job&&!additional){
+    if(!timeline&&rows.length&&story&&j.id!==highlighted.job&&!additional){
       resume.push('ADDITIONAL EXPERIENCE')
       additional=true
     }
-    if(rows.length)resume.push([j.name,j.title+'  |  '+datePart(j.start)+' – '+datePart(j.end),...rows.map(i=>'• '+i.text)].join('\n'))
+    if(timeline||rows.length)resume.push([j.name,datedTitle(j),...rows.map(i=>'• '+scopedBullet(i))].join('\n'))
   }
   resume.push(...later)
   if(coursework.length)resume.push('SELECTED COURSE PROJECTS\n'+coursework.map(x=>'• '+x.name+' — '+x.text).join('\n'))
@@ -209,12 +210,12 @@ export function compose(p,job,plan,ai=null,method='Evidence match',research=null
   const proofIds=writing?.ids||[highlighted.id]
   const ref=plan.references?.star
   const matched=ref?.ids.filter(id=>selected.some(i=>i.id===id)).length||0
-  const trace={...(ref?.key?{foundation:{mode:plan.references.mode,matched,added:selected.length-matched,
+  const trace={...(timeline?{resumeLayout:'career-v1'}:{}),...(ref?.key?{foundation:{mode:plan.references.mode,matched,added:selected.length-matched,
     omitted:ref.ids.length-matched,other:plan.references.support.length}}:{}),version:p.version,descriptionKind:descriptionKind(job),postingDate:job.postingInfo?.checkedAt,family:family.name,familyId:family.id,method,
     ...(plan.learning?{credentials:credentials.filter(c=>c.selected).map(c=>c.id),courseProjects:coursework.map(x=>x.variant),subjects:topics.map(x=>x.id)}:{}),
     sources:selected.map(i=>({id:i.id,variant:i.variant})),skills:skills.map(s=>s.id),
     summary:!summary||!story&&validatedOpening?[]:proofIds,letter:writing?.paragraphs.map(()=>proofIds)||[],
-    checks:[...checks,...(story?['Résumé focus · '+story.name]:[]),research?.message||'Posting only.',
+    checks:[...checks,...(plan.fullTimeline&&!timeline?['Check missing or inconsistent role dates before using this résumé.']:[]),...(story?['Résumé focus · '+story.name]:[]),research?.message||'Posting only.',
       letter?'Check the generated summary, personal interpretation and letter against the cited examples before use.':'Résumé only. No generated letter is available.',
       ...(coursework.length?['Review the proposed course project wording and keep the academic context.']:[])]}
   return {resume:resume.filter(Boolean).join('\n\n'),coverLetter:letter,trace}
@@ -271,5 +272,5 @@ export function subset(plan,ids){
   const custom=selected.length!==plan.selected.length||selected.some(x=>!plan.selected.includes(x))
   const skills=custom?plan.skills.filter(s=>s.links.some(id=>selected.some(i=>i.id===id))):plan.skills
   const family=custom?{...plan.family,opening:undefined,theme:undefined}:plan.family
-  return {...plan,selected,skills,family}
+  return {...plan,selected,skills,family,fullTimeline:plan.fullTimeline&&!custom}
 }

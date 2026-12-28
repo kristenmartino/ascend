@@ -62,7 +62,7 @@ export default function StrategyPreview({profile,readPosting,disabled,visible}:a
  return <div hidden={!visible}><details className={s.panel}>
    <summary>Compare tailored drafts</summary>
    <p>Paste up to five public job links. Ascend checks each posting and looks for a company source. If none matches, it uses the posting alone.</p>
-   <p>Astra High writes and revises both documents. Separate critique and factual review bring the total to four paid requests per job. OpenAI receives job text, a research note when available, writing preferences, relevant skills and up to twelve career examples with scope limits. Contact details are added locally.</p>
+   <p>Astra High writes and revises both documents. Separate critique and factual review bring the total to four paid requests per job. OpenAI receives job text, a research note when available, writing preferences, relevant skills and up to twelve career examples with scope limits. Ascend adds contact details and your career timeline locally. The résumé targets two pages and keeps each position with its dates.</p>
    <label>Public job links<textarea rows={5} value={input} onChange={e=>edit(e.target.value)} disabled={busy}/></label>
    {!profile&&<p>Connect a career profile to prepare drafts.</p>}
    {!automatic&&<p>Enable hosted drafting to use this preview.</p>}
@@ -80,7 +80,20 @@ export default function StrategyPreview({profile,readPosting,disabled,visible}:a
       <p>{draft.strategy.researchEffect}</p>
       <p>Check before use · {draft.strategy.gap}</p>
       <details><summary>Cover letter</summary><pre>{draft.coverLetter}</pre></details>
-      <details><summary>Résumé</summary><pre>{draft.resume}</pre></details>
+      <details><summary>Résumé</summary><pre>{draft.resume}</pre>
+       <button type="button" onClick={async()=>{
+         try{
+           const {makePdf}=await import('../application-pdf.mjs')
+           const bytes=await makePdf({resume:draft.resume,first:draft.resume.split('\n')[0],last:'',company})
+           const href=URL.createObjectURL(new Blob([new Uint8Array(bytes)],{type:'application/pdf'}))
+           const link=document.createElement('a')
+           link.href=href
+           link.download='Resume_'+company.replace(/[^a-z0-9]+/gi,'_')+'_preview.pdf'
+           link.click()
+           setTimeout(()=>URL.revokeObjectURL(href),30000)
+         }catch{status('Could not create the résumé PDF. Check the text and length.')}
+       }}>Download résumé preview PDF</button>
+      </details>
     </>}
    </article>)}
    {!!results.length&&<details><summary>Copy comparison data</summary>
