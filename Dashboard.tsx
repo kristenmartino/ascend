@@ -1,4 +1,4 @@
-import {afterSix} from './release-window.mjs'
+import {afterSeven} from './release-window.mjs'
 import {deliveryLink} from './delivery-link.mjs'
 import {focusAction} from './attended-state.mjs'
 import {viewCommand} from './reading-state.mjs'
@@ -205,7 +205,7 @@ export default function Home() {
     const auth=await activeSession()
     if(!snapshot||snapshot.preview||session.current!==auth)throw Error('Sign in first.')
     const job=snapshot.data.jobs.find(j=>j.id===id)
-    const boundary=!submissionsPaused(snapshot.data)&&!once&&!privateTab&&role==='applicant'&&afterSix(snapshot.revision)&&version===2&&boundaryReview(job,auth.user.email,snapshot.revision)
+    const boundary=!submissionsPaused(snapshot.data)&&!once&&!privateTab&&role==='applicant'&&afterSeven(snapshot.revision)&&version===2&&boundaryReview(job,auth.user.email,snapshot.revision)
     const fresh=boundary?await renew():null
     const check=()=>{
       if(boundary){
@@ -304,7 +304,7 @@ export default function Home() {
     const current=session.current,start=generation.current
     const active=()=>!!current&&current===session.current&&current.user.id===reviewOwner&&
       generation.current===start&&!writing.current
-    if(!snapshot||snapshot.preview||!afterSix(snapshot.revision)||role!=='applicant'||
+    if(!snapshot||snapshot.preview||!afterSeven(snapshot.revision)||role!=='applicant'||
       submissionsPaused(snapshot.data)||!active()||await activeSession()!==current)throw Error(pauseMessage)
     return prior.recheck(snapshot,current,active,auth=>shared(auth,undefined,true),input)
   }
@@ -484,7 +484,7 @@ export default function Home() {
   const workspaceView=snapshot?<Workspace reviewRole={snapshot.preview?'applicant':role} key={refreshId} data={snapshot.data} actor={snapshot.actor} preview={snapshot.preview}
       practice={submissionHold&&!snapshot.preview&&role==='applicant'&&reviewOwner&&session.current?.user.id===reviewOwner?practice:undefined}
       supervisedStatus={submissionHold&&!snapshot.preview&&role==='applicant'&&reviewOwner&&session.current?.user.id===reviewOwner?supervisedStatus:undefined}
-      oneReview={!snapshot.preview&&role==='applicant'&&afterSix(snapshot.revision)&&!submissionsPaused(snapshot.data)?{action:oneReview,renew,revision:snapshot.revision}:undefined}
+      oneReview={!snapshot.preview&&role==='applicant'&&afterSeven(snapshot.revision)&&!submissionsPaused(snapshot.data)?{action:oneReview,renew,revision:snapshot.revision}:undefined}
       privatePanel={!snapshot.preview&&reviewOwner&&session.current?.user.id===reviewOwner?
         (props:any)=><SignedMaterials {...props} key={reviewOwner} access={materialsAccess} issue={importIssue}/>:null}
       profileAccess={profileAccess} careerAccess={careerAccess} studyLinks={studyLinks} planHistory={planHistory} owner={session.current?.user.id||"preview"}

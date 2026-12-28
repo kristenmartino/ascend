@@ -73,6 +73,8 @@ test('only a fixed stop code reaches the service log and no diagnostics go to th
   const records=[]
   t.mock.method(console,'warn',(...args)=>records.push(args))
   for(const stop of ['attachment_network','resource_timeout','application_authorization_timeout',
+    'application_button_moving','application_button_blocked','application_button_disabled',
+    'application_click_off_target','application_click_multiple',
     'unknown private data',{raw:'sensitive'},['attachment_network'],null]){
     const result=await play(normal.slice(0,6),'ok',[],{reason:'uncertain',stop})
     assert.deepEqual(result,{reason:'uncertain'})
@@ -80,6 +82,8 @@ test('only a fixed stop code reaches the service log and no diagnostics go to th
   await assert.rejects(play(normal,'lost',[]))
   assert.deepEqual(records,[
     'attachment_network','resource_timeout','application_authorization_timeout',
+    'application_button_moving','application_button_blocked','application_button_disabled',
+    'application_click_off_target','application_click_multiple',
     'channel_after_upload','channel_after_upload','channel_after_upload','channel_after_upload',
     'channel_upload_reply'
   ].map(s=>['Greenhouse delivery stopped',s]))

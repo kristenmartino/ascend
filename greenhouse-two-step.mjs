@@ -233,17 +233,50 @@ export function twoStepShape(pair=null,probe=false,uploading=false){
   if(boxes.length===3)return probe?'phone_pending':false
   return boxes.length===4&&boxes[1].type==='search'&&/^iti-\d+__search-input$/.test(boxes[1].id)
 }
-// Observe the one native button click. A JavaScript form may consume it
-// without ever raising a submit event. Never synthesize or repeat the click.
-function observeButton(){
+// Observe the exact control on the original form. A delegated handler can
+// consume the click before it reaches the button or a native submit event.
+function observeButton(original){
   const form=document.querySelector('form#application-form')
   const button=form?.querySelector('button[type=submit]')
-  if(!button||button.form!==form)throw Error('Button unavailable')
-  let clicks=0,invalid=false
-  button.addEventListener('click',event=>{if(event.isTrusted)clicks++},{capture:true,passive:true})
-  form.addEventListener('invalid',()=>{invalid=true},{capture:true,passive:true})
-  return ()=>{
-    if(clicks!==1)return 'click'
+  let armed=false,clicks=0,wrong=false,invalid=false
+  const current=()=>!!button&&form.isConnected&&button.isConnected&&button.form===form&&
+    (!original||original[0]===document&&original[1]===form)&&
+    document.querySelectorAll('#application-form').length===1&&
+    form.querySelectorAll('button[type=submit]').length===1&&form.querySelector('button[type=submit]')===button
+  const listen=event=>{
+    if(!event.isTrusted)return
+    if(!armed||!current()||!event.composedPath().includes(button))wrong=true
+    else clicks++
+  }
+  const reject=()=>{invalid=true}
+  if(current()){
+    window.addEventListener('click',listen,{capture:true,passive:true})
+    form.addEventListener('invalid',reject,{capture:true,passive:true})
+    button.scrollIntoView({behavior:'instant',block:'center',inline:'nearest'})
+  }
+  return (action,point)=>{
+    if(action==='dispose'){
+      window.removeEventListener('click',listen,true)
+      form?.removeEventListener('invalid',reject,true)
+      return
+    }
+    if(wrong)return 'off_target'
+    if(clicks>1)return 'multiple'
+    if(action==='sample'||action==='arm'){
+      if(!current()||armed||clicks)return 'changed'
+      if(button.matches(':disabled')||button.closest('[aria-disabled=true],[inert],[hidden]'))return 'disabled'
+      if(!button.checkVisibility({visibilityProperty:true,opacityProperty:true}))return 'blocked'
+      const rect=button.getBoundingClientRect()
+      const x=Math.floor(rect.left+rect.width/2),y=Math.floor(rect.top+rect.height/2)
+      if(x<0||y<0||x>=innerWidth||y>=innerHeight||rect.width<4||rect.height<4)return 'blocked'
+      const hit=document.elementFromPoint(x,y)
+      if(!hit||!button.contains(hit)||hit.closest('a,input,select,textarea,iframe,[contenteditable=true]'))return 'blocked'
+      if(action==='sample')return {x,y}
+      if(x!==point.x||y!==point.y||!button.matches(':hover'))return 'moving'
+      armed=true
+      return 'armed'
+    }
+    if(clicks!==1)return current()?'click':'changed'
     if(invalid||form.querySelector('[aria-invalid=true],:invalid:not(fieldset):not(input[type=checkbox])'))return 'invalid'
     if(!form.isConnected)return 'changed'
     return 'observed'
@@ -276,30 +309,91 @@ export async function applicantStep(page,g){
   g.prompt=waitForStep()
   try{return await g.prompt}finally{g.prompt=null}
 }
+function clickProblem(state){
+  switch(state){
+    case 'invalid':return 'application_invalid'
+    case 'changed':return 'application_form_changed'
+    case 'disabled':return 'application_button_disabled'
+    case 'moving':return 'application_button_moving'
+    case 'blocked':return 'application_button_blocked'
+    case 'multiple':return 'application_click_multiple'
+    case 'off_target':return 'application_click_off_target'
+    default:return 'application_click_missed'
+  }
+}
+function stepProblem(step){
+  return step==='validation'?'application_invalid':
+    step==='email'?'application_email':step==='login'?'application_login':'application_verification'
+}
+// Wait for the center to settle after scrolling and again after hover.
+// Do not dismiss an overlay, force a click, or pick a different control.
+async function prepareClick(page,g,review){
+  const until=Math.min(g.requestDeadline,performance.now()+1800)
+  const live=()=>!g.bad&&g.allowed()&&performance.now()<until
+  let last,hover,issue='moving'
+  const same=(a,b)=>a&&a.x===b.x&&a.y===b.y
+  while(live()){
+    const step=await page.evaluate(visibleStep)
+    if(step!=='monitoring')return stepProblem(step)
+    const point=await g.button.evaluate(read=>read('sample'))
+    if(typeof point==='string'){
+      if(point!=='blocked'&&point!=='disabled')return clickProblem(point)
+      issue=point
+      last=undefined
+    }else if(!Number.isFinite(point?.x)||!Number.isFinite(point?.y))return 'application_button_blocked'
+    else{
+      issue='moving'
+      if(same(last,point)){
+        if(!same(hover,point)){
+          if(!live())break
+          await page.mouse.move(point.x,point.y)
+          hover=point
+          last=undefined
+        }else{
+          if(await review()!==true)return 'application_form_changed'
+          const ready=await page.evaluate(visibleStep)
+          if(ready!=='monitoring')return stepProblem(ready)
+          if(!live())break
+          const status=await g.button.evaluate((read,p)=>read('arm',p),point)
+          return status==='armed'?null:clickProblem(status)
+        }
+      }else last=point
+    }
+    await wait(35)
+  }
+  return g.allowed()?clickProblem(issue):'application_expired'
+}
 async function clickObserved(page,g){
   const visible=await applicantStep(page,g)
   if(visible!=='monitoring'){
-    g.clickIssue=visible==='validation'?'application_invalid':
-      visible==='email'?'application_email':visible==='login'?'application_login':'application_verification'
+    g.clickIssue=stepProblem(visible)
     return false
   }
   const state=await g.button.evaluate(read=>read())
   if(state==='observed')return true
-  g.clickIssue=state==='invalid'?'application_invalid':
-    state==='changed'?'application_form_changed':'application_click_missed'
+  g.clickIssue=clickProblem(state)
   return false
 }
 // The first request and the response are separate waits. Neither extends
 // the request budget, the journal authorization or the reviewed proof.
 const requestWaitMs=12000
-export async function clickOnce(page,g){
+export async function clickOnce(page,g,review=async()=>true){
+  if(g.clickStarted||g.clicked||g.button||!g.allowed())return false
+  g.clickStarted=true
   try{
-    if(g.clicked||g.button||!g.allowed())return false
-    g.button=await page.evaluateHandle(observeButton)
-    if(!g.allowed())return false
     g.requestDeadline=performance.now()+requestWaitMs
+    g.button=await page.evaluateHandle(observeButton,g.original)
+    const issue=await prepareClick(page,g,review)
+    if(issue||g.bad||!g.allowed()||performance.now()>=g.requestDeadline){
+      g.clickIssue=issue||'application_expired'
+      g.bad=true
+      return false
+    }
+    // Use the already verified pointer position. A second selector lookup
+    // or automatic scroll here could direct the click at a different node.
     g.clicked=true
-    await page.click('#application-form button[type=submit]')
+    await page.mouse.down()
+    await page.mouse.up()
     // Seeing the request only means it was intercepted. Keep the viewer
     // and form alive until the one authorization finishes. The request
     // handler independently enforces the same deadline before forwarding.
@@ -801,7 +895,12 @@ export async function driveTwoStep(page,g,meta,docs,guard,inspectForm,progress){
       if(automatic)await automatic.check()
       if(progress&&!await progress('checking'))return held
       if(progress&&guard.beforeUpload&&!paired){
-        if(!await clickOnce(page,g))return held
+        if(!await clickOnce(page,g,async()=>{
+          if(!await unchanged())return false
+          await automatic.check()
+          const final=await page.evaluate(inspectForm,{...view,uploadedName:resume.name})
+          return !final.reason&&final.letter===false&&await page.evaluate(readyToClick,range)&&g.allowed()
+        }))return held
       }else{
         g.clicked=true
         await page.click('#application-form button[type=submit]')
@@ -816,7 +915,7 @@ export async function driveTwoStep(page,g,meta,docs,guard,inspectForm,progress){
   finally{
     g.active=null
     await automatic?.dispose()
-    if(g.button)void g.button.dispose().catch(()=>{})
+    if(g.button)void g.button.evaluate(read=>read('dispose')).catch(()=>{}).finally(()=>g.button.dispose().catch(()=>{}))
     if((dispatched||guard.beforeUpload)&&!confirmed){
       g.stoppedAt=stopStage(g)
       console.warn('Greenhouse delivery stopped',g.stoppedAt)
