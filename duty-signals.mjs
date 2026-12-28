@@ -17,8 +17,24 @@ export function responsibilities(description='',heading=''){
   const has=re=>re.test(heading+' '+text)
   const owns=(action,topic)=>sentences.some(s=>action.test(s)&&topic.test(s))
   const build=/\b(?:driv\w*|defin\w*|develop\w*|design\w*|own\w*|creat\w*|build\w*|deliver\w*|maintain\w*|implement\w*|automat\w*|optimiz\w*|moderniz\w*|manag\w*)\b/
-  const aiProduct=sentences.some(s=>!/^partner with|\bai product team\b/.test(s)&&build.test(s)&&/\b(?:(?:ai|ml) (?:products?|features?|roadmaps?|platforms?|agents?)|ai infrastructure|ai models?|model (?:evaluation|performance|launch|quality)|model behavior|coding agents?|llms?|generative ai|machine learning|agentic (?:systems?|capabilities))\b/.test(s))
-  const solutions=owns(/\b(?:deliver\w*|configur\w*|deploy\w*|implement\w*)\b/,/\b(?:ai agents?|agent workflows?|ai solutions?)\b/)&&has(/\b(?:clients?|customers?)\b/)
+  // Exclude modifiers such as "LLM-driven analysis" and "your own work"
+  // when looking for an action that assigns AI product responsibility.
+  const actions=s=>s.replace(/\b(?:driven|(?:your|their|our) own)\b/g,' ')
+  const aiProduct=sentences.some(s=>!/^partner with|\bai product team\b/.test(s)&&build.test(actions(s))&&
+    !/^(?:use|using|leverage) (?:an? |the )?(?:llms?|generative ai|ai tools?) (?:for|to) (?:\w+ ){0,5}(?:your own|day to day|internal reports?)\b/.test(s)&&
+    /\b(?:(?:ai|ml) (?:products?|features?|roadmaps?|platforms?|agents?)|ai infrastructure|ai models?|model (?:evaluation|performance|launch|quality)|model behavior|coding agents?|llms?|generative ai|machine learning|agentic (?:systems?|capabilities))\b/.test(s))
+  // Client work can span neighboring bullets, but an internal rollout
+  // cannot inherit the audience of another team's demo or a comparison.
+  const client=/\b(?:clients?|customers?)\b/
+  const clientDiscovery=s=>client.test(s)&&/\b(?:technical discovery|presales|pre sales|technical demos?|workshops?|integration requirements)\b/.test(s)&&
+    /\b(?:run|lead|conduct|facilitate|host|present|perform|gather|define|deliver|support)\b/.test(s)
+  const solutions=sentences.some((s,i)=>{
+    if(!/\b(?:deliver\w*|configur\w*|deploy\w*|implement\w*)\b/.test(s)||
+       !/\b(?:ai agents?|agent workflows?|ai solutions?)\b/.test(s))return false
+    if(/\b(?:for|across|to|within|into) (?:our |the )?internal\b/.test(s))return false
+    const task=s.split(/\b(?:same (?:standard|rigor)|comparable to|as good as|like customer facing)\b/)[0]
+    return client.test(task)||i>0&&clientDiscovery(sentences[i-1])
+  })
   const delivery=has(/\b(?:project management|project manager|program management)\b/)&&
     has(/\b(?:milestones?|project plans?|work plans?|schedules?|timelines?|workstreams?|project pipeline|resource plans?)\b/)
   const analyticsOwner=has(/\b(?:analytics|data) product (?:ownership|roadmaps?|strategy|development)\b/)||

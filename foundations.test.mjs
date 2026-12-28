@@ -1,3 +1,4 @@
+import {responsibilities} from './duty-signals.mjs'
 import {dutyEvidence,selectExamples} from './duty-evidence.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -188,4 +189,27 @@ test('prefer complementary tasks within a cap and honor group exclusions',()=>{
   const key=id=>id.split('-')[0]
   assert.deepEqual(selectExamples([a,b,c],2,groups,key),[a,c])
   assert.deepEqual(selectExamples([{...a,id:'api-v2'},b],2,groups,key),[b])
+})
+
+test('daily AI tools and internal automation do not turn product roadmaps into client architecture',()=>{
+  const profile=library()
+  const pick=description=>previewPlan(profile,{...job,title:'Senior Product Manager',description},'bi').references.star?.label
+  const roadmap='Own the product vision and roadmap for billing. Prioritize improvements and ship checkout changes. '
+  assert.equal(pick(roadmap+'Manage payment infrastructure. Use coding assistants and LLM-driven analysis in day-to-day work.'),labels[0])
+  assert.equal(pick(roadmap+'We hold internal systems to the same standard as customer-facing software. Deliver AI agents for internal invoice review.'),labels[0])
+  assert.equal(pick(roadmap+'Deliver AI agents for internal purchase requests to the same standard as customer-facing software.'),labels[0])
+  assert.equal(pick(roadmap+'Our sales team handles presales with clients. Implement AI agents for internal purchasing only.'),labels[0])
+  assert.equal(pick('Run workshops with enterprise customers to define integration requirements. Deploy AI agents into their environment.'),labels[3])
+  assert.equal(pick('Define the product roadmap for generative AI. Prioritize model evaluation and LLM quality.'),labels[1])
+  assert.equal(pick('Own the roadmap for AI infrastructure and APIs. Ship developer tools for LLM inference.'),labels[2])
+  assert.equal(pick('Deploy AI agents for enterprise customers. Lead client technical discovery and present demos.'),labels[3])
+})
+
+test('tie the AI specialty to the work and its audience',()=>{
+  const signals=s=>responsibilities(s,'product manager')
+  assert.equal(signals('Use LLMs in your own work and present data-driven analysis.').aiProduct,false)
+  assert.equal(signals('Use LLMs to build your own internal reports.').aiProduct,false)
+  assert.equal(signals('Develop LLM-driven features.').aiProduct,true)
+  assert.equal(signals('Deliver AI agents for internal audit. We have enterprise customers worldwide.').solutions,false)
+  assert.equal(signals('Run technical discovery with clients. Configure and deploy AI agents.').solutions,true)
 })

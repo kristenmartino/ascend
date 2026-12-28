@@ -97,13 +97,19 @@ function dutyFit(raw,heading){
   // One emphasis per specialty, even if several related signals fire.
   const commercial=signals.forecast||signals.commercial||accuracy
   const reporting=signals.reporting&&!signals.discovery&&!title.insights&&!reusable
+  // Give a general product owner credit for a roadmap they explicitly
+  // own and prioritize, even when a supporting task uses a specialist tool.
+  const roadmap=title.product&&!title.ai&&!title.platform&&!signals.product&&!signals.solutions&&
+    parts.some(s=>/\b(?:own|drive|manage|define)\b(?: \w+){0,8} roadmaps?\b/.test(s)&&
+      !/\b(?:ai|ml|llms?|machine learning|data platform)\b/.test(s))&&
+    has(/\b(?:prioriti[sz](?:e|ation|ing)|ship)\b/)
   const emphasis={
     'AI Solutions Architect':signals.solutions?2:0,
     'Project Manager / Delivery Lead':signals.delivery&&!signals.solutions&&!title.insights?2:0,
     'Data Product Manager':signals.product?2:0,
     'Data Analyst':signals.discovery?2:pricing?1:0,
     'BI Analyst':commercial||tracking?2:reporting?1.25:0,
-    'Product Manager / Product Owner':signals.integration||assessment&&title.product?1:0
+    'Product Manager / Product Owner':roadmap||signals.integration||assessment&&title.product?1:0
   }
   return {description,duties,title,emphasis}
 }

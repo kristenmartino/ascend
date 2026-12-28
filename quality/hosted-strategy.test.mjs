@@ -15,7 +15,7 @@ import {hostedStrategy} from './hosted-strategy.mjs'
 import {createRouter} from '../routing/models.mjs'
 import {prepare,project} from '../routing/packet.mjs'
 import {readUsage} from '../routing/service.mjs'
-function scenario({reject=false,stale=false,first,final,review,repair,onStage,inspect=()=>{}}={}){
+function scenario({research,openings,reject=false,stale=false,first,final,review,repair,onStage,inspect=()=>{}}={}){
  const listing={...job}
  const calls=[]
  const open=route=>({destroy(){},async prompt(input){
@@ -45,7 +45,7 @@ function scenario({reject=false,stale=false,first,final,review,repair,onStage,in
    return readUsage(spec,raw).value
  }})
  const models=createRouter({connectors:['high','medium'].map(effort=>({model:'gpt-6.3-astra',effort,open}))})
- return {calls,run:()=>hostedStrategy({profile,job:listing,models,onStage,signal:new AbortController().signal})}
+ return {calls,run:()=>hostedStrategy({profile,job:listing,research,openings,models,onStage,signal:new AbortController().signal})}
 }
 test('hosted comparison sends bounded sources and checks metered responses before local assembly',async()=>{
  const {calls,run}=scenario()
@@ -214,5 +214,68 @@ test('edits outside the diagnosis, citation-only changes, stale inputs and provi
    const {calls,run}=scenario({final:unsupported,review:veto,repair})
    await assert.rejects(run,/Withheld after letter|dispatch stopped/)
    assert.deepEqual(calls,[...normal,'correction'])
+ }
+})
+
+test('specific handoffs can surface adjacent employment without losing the first five or expanding the brief',()=>{
+ const selected=Array.from({length:12},(_,i)=>extra('base'+i,'Reviewed weekly reports.'))
+ for(const [title,description,text] of [
+  ['Billing Analyst','Review chargebacks.','Investigated failed orders.'],
+  ['Payments Manager','Monitor rebills.','Investigated failed orders.'],
+  ['Senior Product Manager, Procurement','Check handoffs.','Product owner for billing rules.'],
+  ['Procurement Analyst','Plan integrations.','Defined order-to-cash mappings.'],
+  ['Revenue Operations Analyst','Streamline CRM updates.','Investigated synchronization errors between Salesforce and a quoting tool.'],
+  ['Sales Operations Analyst','Maintain CRM data.','Managed reporting requests through Salesforce tickets.']
+ ]){
+   const limits=['Separate process. No ownership of the target system.']
+   const record={...extra('adjacent',text),topics:[],limits}
+   const project={...record,id:'demo',job:'EMP-INDEPENDENT'}
+   const tagged={...extra('tags','Compared totals.'),topics:[text]}
+   const pool={selected,other:[project,tagged,record]}
+   const request={role:{title,description},questions:[],skills:[],evidence:[...selected,...pool.other]}
+   const brief=boundedBrief(request,pool)
+   assert.equal(brief.evidence.length,12)
+   assert.deepEqual(brief.evidence.slice(0,5),selected.slice(0,5))
+   assert.deepEqual(brief.evidence[5],record)
+   assert.deepEqual(brief.skills,[])
+   const unrelated=boundedBrief({...request,role:{title,description:'Review weekly reports.'}},pool)
+   assert.notEqual(unrelated.evidence[5],record)
+ }
+})
+
+test('only a coarse opening pattern persists within the batch and only after factual review',async()=>{
+ const openings=new Set()
+ const first={letter:[row('If the weekly figures differed, I would ask Sample Markets which returns to include.'),...result.letter.slice(1)]}
+ const final={letter:[row('Suppose a return arrived after the weekly report at Sample Markets.'),...result.letter.slice(1)]}
+ await assert.rejects(scenario({first,final,openings,reject:true}).run(),/Withheld/)
+ assert.equal(openings.size,0)
+ await scenario({first,final,openings}).run()
+ assert.deepEqual([...openings],['scenario'])
+ for(const prior of [openings,new Set()]){
+   await scenario({first,openings:prior,inspect(stage,input,system){
+     if(stage==='revision'){
+       assert.equal(input.checks.some(c=>c.includes('opening structure repeats')),!!prior.size)
+       assert.doesNotMatch(JSON.stringify(input),/Suppose a return/)
+     }
+     if(['writer','critic','revision'].includes(stage))assert.match(system,/change of employer/)
+     if(stage==='audit')assert.doesNotMatch(system,/change of employer/)
+   }}).run()
+ }
+})
+test('retain partner or policy context through audit without sending a page address',async()=>{
+ for(const [path,page] of [
+   ['partners/solutions','partners'],['products/partner-solutions','partners'],
+   ['solutions/channel-partners','partners'],['en-us/products/partner-program','partners'],
+   ['products/partner-solutions/invoices','partners'],['products/partnerships',''],
+   ['pricing','pricing'],['refunds-policy','refund policy'],['products','']
+ ]){
+   const research={reference:{company:job.company,note:'Returns are grouped by the week in which they arrive.',checkedOn:'2026-01-01',url:'https://samplemarkets.invalid/'+path}}
+   await scenario({research,inspect(stage,input){
+     assert.doesNotMatch(JSON.stringify(input),/samplemarkets\.invalid/)
+     const source=stage==='audit'?input.units[1].source:input.brief.source
+     assert.equal(source.page||'',page)
+     if(stage==='audit')assert.equal(input.units[0].source,undefined)
+     if(stage==='writer')assert.throws(()=>prepare({task:'package',persona:'writer',input:{...input,brief:{...input.brief,source:{...source,page:'private details'}}}}))
+   }}).run()
  }
 })

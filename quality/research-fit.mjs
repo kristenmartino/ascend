@@ -12,10 +12,16 @@ const topics=[
 ].map(pair=>pair.map(re=>new RegExp('\\b(?:'+re.source+')\\b','i')))
 export function researchFit(job,note){
   if(/(?:\b[A-Z][a-z]+ ){6,}/.test(note)||/\b(?:is the leading|industry.leading|read the full|find out more|learn how|explore our|customer stories|download (?:the|our)|testimonial|trusted by|will be linked|game.changer|fastest.growing|best.in.class|world.class|award.winning|success for all our|cutting.edge|industry.leader|click here|read more|sign up|book a|privacy policy|all rights reserved|learn more|request a|schedule a demo)\b/i.test(note))return -1
+  // A recommendation about choosing tools does not establish a capability.
+  if(/\b(?:most important factors|what to look for|best solutions|when (?:choosing|selecting|evaluating) (?:a|an|the)|you should look for)\b/i.test(note))return -1
   // Shared words like controls, automation and metrics can otherwise put
   // a product rollout ahead of the commercial terms relevant to a payout.
   if(/\b(?:sales commissions?|commissions? analyst|sales compensation|incentive compensation)\b/i.test(job.title)){
     if(/\b(?:commissions?|payouts?|quota credit|sales credit|incentive compensation|deal registration|referral fees?)\b/i.test(note))return 52
+    // Prefer a commercial condition to a public rate card. Neither is a
+    // compensation plan. Keep the job description as the fallback.
+    if(/\b(?:contract|agreement)\b/i.test(note)&&/\b(?:custom|term|annual|renewal|minimum|commitment|negotiated)\b/i.test(note))return 32
+    if(/[$€£]\s*\d/.test(note))return -1
     if(/\b(?:billed|invoices?|pricing|billing (?:cycles?|periods?)|contract (?:terms?|value)|recurring revenue|subscription fees?)\b/i.test(note))return 26
     return -1
   }
@@ -24,6 +30,15 @@ export function researchFit(job,note){
     /\b(?:after|when|before|if|once|until)\b/i.test(note)&&/\bshifts?\b/i.test(note)&&/\b(?:hired|hire|work(?:ing)? together|start date|placement)\b/i.test(note))return 45
   if(/\b(?:rebill(?:s|ing)?|subscription billing|payment processors?)\b/i.test(subject)&&
     /\b(?:refund|refunded|charged|billed)\b/i.test(note)&&/\b(?:if|when|before|after)\b/i.test(note))return 42
+  if(/\b(?:credentialing|payer enrollment|provider networks?)\b/i.test(subject)&&
+    /\b(?:rosters?|provider data|payer enrollments?)\b/i.test(note)&&
+    /\b(?:flags?|maps?|validates?|standardizes?|monitors?|submits?|tracks?)\b/i.test(note)){
+    const consequence=/\b(?:disruptions?|denials?|errors?|gaps?|discrepancies|delays?)\b/i.test(note)
+    return consequence?53:35
+  }
+  if(/\b(?:procurement|purchasing|procure.to.pay)\b/i.test(subject)&&
+    /\b(?:purchase orders?|invoices?|supplier records?|requisitions?)\b/i.test(note)&&
+    /\b(?:approvals?|matches|routes?|exceptions?|line items?|reconciles?|validates?)\b/i.test(note))return 42
   if(!topics.some(([work,detail])=>work.test(subject)&&detail.test(note)))return 0
   const mechanism=/\b(?:when|before|after|until|if|unless|only|per|each|automatically|third.party|lock(?:ed)?|registration|linked|paired|collects?|interchange|decline[sd]?|renewal|due date|reconciles?|matches|fees?|reassign|checklists?)\b/i.test(note)
   const conditional=/\b(?:when|if|before|unless|automatically|registration|linked|paired|third.party)\b/i.test(note)
@@ -34,6 +49,9 @@ export function researchFit(job,note){
 // Only this closed set of topic names may leave the browser for page
 // ordering. No job text, profile, location or URL slug is transmitted.
 const areas=[
+  ['payers',/\b(?:credentialing|payer enrollment|provider networks?)\b/i,/\/(?:provider-data-management|provider-enrollment|roster-management|credentialing|payer-enrollment)\/?$/],
+  ['procurement',/\b(?:procurement|purchasing|procure.to.pay)\b/i,/\/(?:procurement|purchasing|procure-to-pay|finance|accounts-payable|invoice-automation|partner-solutions)\/?$/],
+  ['commissions',/\b(?:sales commissions?|commissions? analyst|sales compensation|incentive compensation)\b/i,/\/(?:partners|commissions|deal-registration|resellers|channel-partners|partner-program)\/?$/],
   ['inspections',/\binspections?\b/i,/\/(?:inspections?|permits?|itm|prevention)\/?$/],
   ['travel',/\btravel insurance\b/i,/\/travel(?:-insurance)?\/?$/],
   ['sales',/\b(?:sales operations|sales reporting|revenue operations|sales pipeline)\b/i,/\/(?:partners|sales)\//],
@@ -42,7 +60,8 @@ const areas=[
   ['logistics',/\b(?:freight|warehouse|logistics)\b/i,/\/(?:supply-chain|logistics|shipping)\/?$/],
   ['billing',/\b(?:invoicing|accounts receivable|billing operations|subscription rebills?|rebill(?:s|ing)?|payment processors?)\b/i,/\/(?:pricing|billing|invoicing|refunds?-policy)\/?$/]
 ]
-export const researchArea=job=>areas.find(([,re])=>re.test(job.title+' '+job.description))?.[0]
+export const researchArea=job=>areas.find(([,re])=>re.test(job.title))?.[0]||
+  areas.find(([,re])=>re.test(job.title+' '+job.description))?.[0]
 export const validArea=area=>areas.some(([name])=>name===area)
 export const areaPath=(area,path)=>!!areas.find(([name])=>name===area)?.[2].test(path)
 
