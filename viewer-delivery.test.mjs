@@ -62,7 +62,7 @@ test('sender asks only an existing owned viewer for a fresh single-request respo
     name,status:'running',persistent:false,timeout:900000,routes:[{port:8080}],
     tags:{binding,mode:'ascend-viewer-v1'},domain:()=>'https://sb-example.vercel.run',
     readFileToBuffer:async({path})=>Buffer.from(JSON.stringify(path==='status.json'?
-      {state:'ready',at:Date.now()+offset}:{documentId,at:Date.now(),nonce,...delta})),
+      {state:'ready',sender:'pre-navigation',at:Date.now()+offset}:{documentId,at:Date.now(),nonce,...delta})),
     writeFiles:async rows=>{
       const req=JSON.parse(rows[0].content)
       assert.equal(rows.length,1)
@@ -77,7 +77,7 @@ test('sender asks only an existing owned viewer for a fresh single-request respo
   for(const bad of [{job:{...job,reqId:'1'}},{binding:'invalid'},{send:true},{documentId},{packet:{}}])
     assert.deepEqual(await run(bad),denied)
   assert.equal(get.mock.callCount(),0)
-  for(extra of [{name:'other'},{tags:{mode:'ascend-viewer-v1',binding:key()}},{status:'stopped'},
+  for(extra of [{readFileToBuffer:async()=>Buffer.from(JSON.stringify({state:'ready',at:Date.now()}))},{name:'other'},{tags:{mode:'ascend-viewer-v1',binding:key()}},{status:'stopped'},
     {routes:[]},{timeout:900001},{persistent:true},{domain:()=>'https://sb-test.vercel.run.example.org'}])
     assert.deepEqual(await run(),denied)
   extra={};offset=-5100
@@ -133,9 +133,9 @@ test('continuation requires pre-navigation interception on this page and consume
   }})
   let sender
   try{sender=await import('./greenhouse-two-step.mjs')}finally{hook.deregister()}
-  for(const mode of ['success','another page','other guard','changed answer','late','lost','clone']){
+  for(const mode of ['success','another page','other guard','changed answer','late','lost','clone','callback']){
     const events={},frame={}
-    const page={setBypassServiceWorker(){},setRequestInterception(){},isClosed:()=>false,url:()=>url,
+    const page={setBypassServiceWorker(){},setRequestInterception(){},isClosed:()=>false,url:()=>'about:blank',
       mainFrame:()=>frame,on:(name,fn)=>{events[name]=fn},createCDPSession:()=>({on(){},send(){}})}
     const guard=Object.assign(async()=>{}, {beforeFill(){},beforeUpload(){},beforeApplication(){},
       final(){},budget:{canSend:()=>false},preparing:()=>true})
@@ -146,7 +146,8 @@ test('continuation requires pre-navigation interception on this page and consume
     const use=(g,p,t,f)=>sender.takeViewerGate(g,p,t,f,()=>connected,{evaluate(){}})
     if(mode==='late')gate.opened=true
     else await events.request({url:()=>url,frame:()=>frame,method:()=>'GET',redirectChain:()=>[],
-      isNavigationRequest:()=>true,resourceType:()=>'document',continue(){},abort(){assert.fail()}})
+      isNavigationRequest:()=>true,resourceType:()=>'document',hasPostData:()=>false,continue(){page.url=()=>url},abort(){assert.fail()}})
+    if(mode==='callback')guard.beforeApplication=async()=>true
     if(mode==='changed answer')target.screen.answers[5]='No'
     const ok=use(mode==='clone'?{...gate}:gate,mode==='another page'?{...page}:page,
       structuredClone(target),mode==='other guard'?{...guard}:guard)

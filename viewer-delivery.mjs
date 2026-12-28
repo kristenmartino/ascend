@@ -27,8 +27,8 @@ async function existing(binding,job,signal){
 async function fresh(box,signal){
   const bytes=await box.readFileToBuffer({path:'status.json'},{signal})
   if(!bytes||bytes.length>256)return false
-  const {state,at}=JSON.parse(bytes)
-  return state==='ready'&&Number.isSafeInteger(at)&&Math.abs(at-Date.now())<4000
+  const {state,at,sender}=JSON.parse(bytes)
+  return state==='ready'&&sender==='pre-navigation'&&Number.isSafeInteger(at)&&Math.abs(at-Date.now())<4000
 }
 
 export async function viewerProof(options){

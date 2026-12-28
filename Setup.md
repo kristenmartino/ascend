@@ -8,7 +8,7 @@ The original applicant can start a metered Vercel Sandbox from an eligible held 
 
 ## Check automatic completion
 
-In the original applicant’s held review, open the temporary viewer. Once connected, select **Check automatic completion** to check the sender on that browser’s original blank form. The check stops before entering contact details or answers. It cannot upload a document, start a delivery, change an earlier attempt or verify a receipt. A new tab, a replaced form or a lost session cannot continue the check. The viewer cannot be converted into a sending session. An eligible delivery requires its own server authorization and interception before the application page loads.
+In the original applicant’s held review, open the temporary viewer. Once connected, select **Check automatic completion** to check the sender on that browser’s original blank form. One request handler must be installed before the first navigation. A viewer opened on an older release must be closed and reopened if the connection check is unavailable. The check stops before entering contact details or answers. It cannot upload a document, start a delivery, change an earlier attempt or verify a receipt. A new tab, a replaced form or a lost session cannot continue the check. The viewer cannot be converted into a sending session. An eligible delivery requires its own server authorization and interception before the application page loads.
 
 ## Private browser rehearsal
 

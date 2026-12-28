@@ -21,7 +21,8 @@ async function readyState(box,signal,initial){
     const bytes=await box.readFileToBuffer({path:'status.json'},{signal})
     if(bytes){
       if(bytes.length>256)return 'unavailable'
-      const {at,state}=JSON.parse(bytes)
+      const {at,state,sender}=JSON.parse(bytes)
+      if(state==='ready'&&sender!=='pre-navigation')return 'unavailable'
       if(!Number.isSafeInteger(at)||Math.abs(at-Date.now())>5000)return 'unavailable'
       return ['ready','email','login','verification','changed'].includes(state)?state:'unavailable'
     }
@@ -74,7 +75,7 @@ export async function viewerBrowser(options){
       return await grant(box,signal)
     }
     if(mode!=='open')return {state:'inactive'}
-    const files=await Promise.all(['viewer-page.cjs','viewer-port.cjs','viewer.html','viewer-runner.mjs','automatic-form.mjs','visible-step.mjs'].map(async path=>
+    const files=await Promise.all(['viewer-page.cjs','viewer-port.cjs','viewer.html','viewer-runner.mjs','automatic-form.mjs','visible-step.mjs','sender-session.mjs'].map(async path=>
       ({path,content:await readFile(join(process.cwd(),path))})))
     box=await Sandbox.create({name,image:'vercel/sandbox/node:24',region:'iad1',timeout:max,
       tags:{mode:tag,binding},persistent:false,ports:[8080],resources:{vcpus:2},
