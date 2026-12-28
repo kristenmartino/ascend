@@ -42,11 +42,11 @@ function connector(send:Function,root:AbortSignal){
 }
 type Props={children:ReactNode,session:()=>Promise<any>,actor:string,autoEnable:boolean}
 export default function Hosted({children,session,actor,autoEnable}:Props){
-  const [models,set]=useState<any>(null)
+  const [provider,set]=useState<{models:ReturnType<typeof connector>,automatic:boolean}|null>(null)
+  const models=provider?.models??null
   const [ledger,update]=useState<ReturnType<typeof summary>>(null)
   const [saving,save]=useState(false)
   const [ackError,warn]=useState(false)
-  const mode=autoEnable?{automatic:true}:{}
   const preference='ascend.deviceOnly.'+actor
   const [notice,notify]=useState('')
   const [busy,wait]=useState(false)
@@ -58,10 +58,10 @@ export default function Hosted({children,session,actor,autoEnable}:Props){
   const current=useRef(session)
   current.current=session
   useEffect(()=>{
-    let enable=autoEnable
-    try{if(sessionStorage.getItem(preference))enable=false}catch{}
+    let deviceOnly=false
+    try{deviceOnly=!!sessionStorage.getItem(preference)}catch{}
     // Read pending alerts on every sign-in, even with the device-only preference.
-    void loadStatus(enable)
+    void loadStatus(deviceOnly?'device':'startup')
     return ()=>controller.current?.abort()
   },[actor,autoEnable])
   function record(row:any){
@@ -99,7 +99,8 @@ export default function Hosted({children,session,actor,autoEnable}:Props){
     }
     return response.json()
   }
-  async function send(spec:any,packet:any,signal:AbortSignal){
+  async function send(automatic:boolean,spec:any,packet:any,signal:AbortSignal){
+    const mode=automatic?{automatic:true}:{}
     if(active.current)throw Error('Finish the current request.')
     active.current=true
     let sent=false
@@ -116,7 +117,7 @@ export default function Hosted({children,session,actor,autoEnable}:Props){
         ticket=quote.ticket
         if(ticket.actor!==actor||ticket.hash!==hash||ticket.model!==route.model||ticket.reserve!==reserve||
           !Number.isSafeInteger(ticket.expires)||ticket.expires<=Date.now())throw Error()
-        if(autoEnable){
+        if(automatic){
           if(ticket.automatic!==true)throw Error()
           break
         }
@@ -144,7 +145,7 @@ export default function Hosted({children,session,actor,autoEnable}:Props){
       }
       sent=true
       notify('Waiting for '+route.label+'…')
-      const authorization=autoEnable?mode:{consent:'send-once'}
+      const authorization=automatic?mode:{consent:'send-once'}
       const result=await request({action:'dispatch',...authorization,ticket,packet},signal)
       signal.throwIfAborted()
       if(result.id!==ticket.id||typeof result.value!=='string'||!(result.charge>0&&result.charge<=reserve))throw Error()
@@ -165,22 +166,24 @@ export default function Hosted({children,session,actor,autoEnable}:Props){
       else sessionStorage.removeItem(preference)
     }catch{}
     if(models){controller.current?.abort();set(null);notify('Hosted AI off.');return}
-    void loadStatus(true)
+    void loadStatus('manual')
   }
-  async function loadStatus(enable:boolean){
+  async function loadStatus(intent:'device'|'startup'|'manual'){
+    const requireAutomatic=autoEnable&&intent!=='device'
     controller.current?.abort()
     const c=new AbortController()
     controller.current=c
-    wait(enable)
+    wait(intent!=='device')
     try{
-      const result=await request(enable?{action:'status',...mode}:{action:'status'},c.signal)
+      const result=await request(requireAutomatic?{action:'status',automatic:true}:{action:'status'},c.signal)
       c.signal.throwIfAborted()
       record(result.spending)
-      if(!enable)return
-      if(autoEnable&&result.automatic!==true)throw Error()
-      set(connector(send,c.signal))
-      notify(autoEnable?'Hosted AI is automatic. Drafting can incur charges.':'Hosted AI on. Review each request before sending.')
-    }catch{if(enable&&!c.signal.aborted)notify('Hosted drafting unavailable. Check access and pending charges.')}
+      const automatic=result.automatic===true
+      if(requireAutomatic&&!automatic)throw Error()
+      if(intent==='device'||(intent==='startup'&&!automatic))return
+      set({models:connector(send.bind(null,automatic),c.signal),automatic})
+      notify(automatic?'Hosted AI is automatic. Drafting can incur charges.':'Hosted AI on. Review each request before sending.')
+    }catch{if((requireAutomatic||intent==='manual')&&!c.signal.aborted)notify('Hosted drafting unavailable. Check access and pending charges.')}
     finally{if(!c.signal.aborted)wait(false)}
   }
   async function acknowledge(step:number){
@@ -206,7 +209,7 @@ export default function Hosted({children,session,actor,autoEnable}:Props){
       {ledger&&<span>{total}</span>}
       {!pending&&alert}
     </section>
-    <HostedContext.Provider value={{automatic:autoEnable&&!!models,alert:pending?null:alert}}>
+    <HostedContext.Provider value={{automatic:provider?.automatic??false,alert:pending?null:alert}}>
       {children}
     </HostedContext.Provider>
     <dialog ref={dialog} className={s.modal} aria-labelledby="draft-consent" onCancel={e=>{e.preventDefault();pending?.finish('cancel')}}>

@@ -621,3 +621,48 @@ test('complex Sol package critique and factual review allow time for generation 
   assert.equal(providerWait(answer.model,answer),35000)
   assert.equal(clientWait({action:'dispatch',ticket:{model:answer.model},packet:answer}),57000)
 })
+
+test('automatic member access is discovered at sign-in and requires both grants through dispatch',async()=>{
+  const env={VERCEL_ENV:'production',NEXT_PUBLIC_SUPABASE_URL:'https://fixture.supabase.co',
+    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:'fixture',ASCEND_AI_ENABLED:'1',ASCEND_AI_SIGNING_KEY:'a'.repeat(64),
+    ASCEND_AI_MEMBERS:actor+','+other,ASCEND_AI_AUTOMATIC_MEMBERS:other,
+    ASCEND_AI_OPENAI:'a'.repeat(40),ASCEND_AI_GEMINI:'b'.repeat(40)}
+  let user={id:other,email:'member@example.org',email_confirmed_at:'2026-01-01'}
+  const {host:mock,sent,calls}=fixture()
+  const call=async(body,settings=env)=>{
+    const host=production(settings,async url=>{
+      assert.equal(url,env.NEXT_PUBLIC_SUPABASE_URL+'/auth/v1/user')
+      return Response.json(user)
+    })
+    const h={...headers,origin:host.origin,host:new URL(host.origin).host}
+    return handle({method:'POST',headers:h,body},{...host,ledger:mock.ledger,send:mock.send})
+  }
+  const status={action:'status'}
+  assert.deepEqual(await call(status),[200,{automatic:true,spending:counted}])
+  assert.deepEqual(sent,[])
+  const [code,{ticket}]=await call(automaticQuote)
+  assert.equal(code,200)
+  assert.equal(ticket.actor,other)
+  assert.equal(ticket.automatic,true)
+  const dispatch={action:'dispatch',automatic:true,ticket,packet}
+  const revoked={...env,ASCEND_AI_AUTOMATIC_MEMBERS:''}
+  assert.deepEqual(await call(status,revoked),[200,{spending:counted}])
+  assert.equal((await call(dispatch,revoked))[0],403)
+  for(const body of [status,automaticQuote,dispatch]){
+    assert.equal((await call(body,{...env,ASCEND_AI_MEMBERS:actor}))[0],403)
+    assert.equal((await call(body,{...env,VERCEL_ENV:'preview'}))[0],503)
+  }
+  const verified=user
+  for(user of [{...verified,is_anonymous:true},{...verified,email_confirmed_at:null}]){
+    assert.equal((await call(status))[0],403)
+    assert.equal((await call(dispatch))[0],403)
+  }
+  user={...verified,id:actor}
+  assert.deepEqual(await call({...status,actor:other}),[200,{spending:counted}])
+  assert.equal((await call(automaticQuote))[0],403)
+  assert.equal((await call(dispatch))[0],403)
+  assert.equal(calls.size,0)
+  user=verified
+  assert.equal((await call(dispatch))[0],200)
+  assert.deepEqual(sent,[spec.wire])
+})
