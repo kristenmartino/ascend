@@ -34,15 +34,16 @@ export function copiedParagraphs(parts,inputs){
  }
  return Array.from(targets,paragraph=>({paragraph,reason:'copy'}))
 }
-export function replaceParagraphs(original,issues,patch){
+export function replaceParagraphs(original,issues,patch,field='letter'){
  if(!Array.isArray(patch)||patch.length!==issues.length)return
- const letter=original.letter.slice()
+ const parts=original[field].slice()
  for(const {paragraph} of issues){
    const p=patch.find(r=>r?.paragraph===paragraph)
    if(!exact(p,['paragraph','text','ids'])||typeof p.text!=='string'||!words(p.text).length||
-      words(p.text).join(' ')===words(letter[paragraph-1].text).join(' ')||
+      words(p.text).join(' ')===words(parts[paragraph-1].text).join(' ')||
       !Array.isArray(p.ids)||!p.ids.every(id=>original.ids.includes(id)))return
-   letter[paragraph-1]={text:p.text,ids:p.ids}
+   if(field==='summary'&&JSON.stringify(p.ids)!==JSON.stringify(parts[paragraph-1].ids))return
+   parts[paragraph-1]={text:p.text,ids:p.ids}
  }
- return {...original,letter}
+ return {...original,[field]:parts}
 }

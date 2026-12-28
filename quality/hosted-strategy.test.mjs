@@ -136,11 +136,11 @@ test('revision locates copied summary prose even after an earlier check fails, w
 test('a match spanning summary sentences gets feedback and a copied revision is still withheld',async()=>{
  const words=profile.items[0].text.split(' ')
  const first={summary:[row(words.slice(0,8).join(' ')+'.','report'),row(words.slice(8).join(' '),'accuracy')]}
- const {calls,run}=scenario({first,final:{summary:copiedSummary},inspect(persona,input){
+ const {calls,run}=scenario({first,final:{summary:copiedSummary},repair:()=>[{...copiedSummary[1],paragraph:2,text:'Previously '+copiedSummary[1].text}],inspect(persona,input){
    if(persona==='revision')assert.match(input.checks.join(' '),/across sentence boundaries/)
  }})
  await assert.rejects(run,/Rewrite copied summary wording/)
- assert.deepEqual(calls,['writer','critic','revision'])
+ assert.deepEqual(calls,['writer','critic','revision','correction'])
 })
 test('a factual summary veto still withholds both documents without another request',async()=>{
  const {calls,run}=scenario({reject:'summary',inspect(persona,input){
@@ -329,5 +329,61 @@ test('unrelated titles and the verb excel do not prioritize spreadsheet or clien
  ]){
    const request={role:{title,description},questions:[],skills:[],evidence:[...selected,...other]}
    assert.deepEqual(boundedBrief(request,{selected,other}).evidence,selected)
+ }
+})
+
+const summaryFix={paragraph:2,...result.summary[1]}
+const once=['writer','critic','revision','correction','audit']
+test('a copied summary can use the single correction, keeping the citations and auditing both documents',async()=>{
+ const {calls,run}=scenario({final:{summary:copiedSummary},inspect(stage,input,system){
+   if(stage==='correction'){
+     assert.match(system,/replacement summary sentences/)
+     assert.equal(input.target,'summary')
+     assert.deepEqual(input.issues,[{paragraph:2,reason:'copy'}])
+     assert.deepEqual(input.opening,copiedSummary)
+     assert.deepEqual(input.letter,result.letter)
+     for(const bad of [{target:'other'},{issues:[issue]},{issues:[{paragraph:3,reason:'copy'}]}])
+       assert.throws(()=>prepare({task:'package',persona:'correction',input:{...input,...bad}}))
+   }
+   if(stage==='audit'){
+     assert.deepEqual(input.units.map(u=>u.passages),[result.summary,result.letter])
+     assert.doesNotMatch(system,/replacement summary sentences/)
+   }
+ },repair:()=>[summaryFix]})
+ const d=await run(),control=await scenario().run()
+ assert.equal(d.resume,control.resume)
+ assert.equal(d.coverLetter,control.coverLetter)
+ assert.deepEqual(calls,once)
+})
+test('a copy across two summary sentences requires both replacements with their own citations',async()=>{
+ const words=profile.items[0].text.split(' ')
+ const summary=[result.summary[0],row(words.slice(0,8).join(' ')+'.','report'),row(words.slice(8).join(' '),'report')]
+ const {calls,run}=scenario({final:{summary},repair(input){
+   assert.deepEqual(input.issues,[2,3].map(paragraph=>({paragraph,reason:'copy'})))
+   return [summaryFix,{paragraph:3,...row('The reports compared weekly targets with sales.','report')}]
+ }})
+ assert.match((await run()).resume,/reports compared weekly targets/)
+ assert.deepEqual(calls,once)
+})
+test('a different citation, changed location, stale input or second veto never earns a second edit',async()=>{
+ for(const repair of [()=>[{...summaryFix,ids:['accuracy']}],()=>[{...summaryFix,paragraph:1}],
+   ()=>[{...summaryFix,extra:'another change'}],()=>[],(_input,job)=>{job.title+=' changed';return [summaryFix]}]){
+   const {calls,run}=scenario({final:{summary:copiedSummary},repair})
+   await assert.rejects(run,/Rewrite copied summary/)
+   assert.deepEqual(calls,once.slice(0,-1))
+ }
+ for(const review of [veto,rows=>{rows[0].supported=false},rows=>{rows[1].quotes.accuracy='unverifiable'}]){
+   const {calls,run}=scenario({final:{summary:copiedSummary},repair:()=>[summaryFix],review})
+   await assert.rejects(run,/Withheld/)
+   assert.deepEqual(calls,once)
+ }
+})
+test('a structural problem alongside copied summary wording stops before any correction',async()=>{
+ for(const letter of [[...result.letter.slice(1),row('No target company here.')],
+   [result.letter[0],copiedSummary[1],result.letter[2]],
+   [result.letter[0],row('Checked a report.','unknown'),result.letter[2]]]){
+   const {calls,run}=scenario({final:{summary:copiedSummary,letter}})
+   await assert.rejects(run,/Application plan needs review/)
+   assert.deepEqual(calls,normal.slice(0,-1))
  }
 })
