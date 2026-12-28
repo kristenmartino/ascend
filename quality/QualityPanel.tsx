@@ -151,7 +151,7 @@ export default function QualityPanel({profile,job,readPosting,ids,family,focus,s
       <button type="button" onClick={()=>{invalidate();change(questions.filter((_,j)=>i!==j))}}>Remove</button>
     </div>)}
     {!sample&&automatic&&hostedReview&&!preview&&<div>
-      <p>Start a paid review with {writer.label} for drafting and revision, {critic.label} for critique and {auditor.label} for final fact-checking. Selected evidence, questions and research go to hosted AI. Unsupported claims can add one paid correction and a fresh factual check. Results stay in this tab.</p>
+      <p>Start a paid review with {writer.label} for drafting and revision, {critic.label} for critique and {auditor.label} for final fact-checking. Selected evidence, questions and research go to hosted AI. Repeated résumé wording or unsupported claims can add one paid correction and a fresh factual check. Results stay in this tab.</p>
       <button type="button" disabled={busy||!!stage} onClick={()=>generate(undefined,true)}>Start hosted review</button>
     </div>}
     <div className={s.actions}>
@@ -194,7 +194,7 @@ export default function QualityPanel({profile,job,readPosting,ids,family,focus,s
           <button type="button" onClick={()=>write()}>{offline?'Draft and audit with local AI':'Draft, critique and revise on device'}</button>
         </>}
         {hostedReview&&<>
-          <p>Automatic selection uses {writer.label} for writing and {critic.label} for critique. {auditor.label} checks the final claims in a separate hosted session. {automatic?'Starting review sends the selected material to hosted models for several paid steps. Unsupported claims can add one paid correction and a fresh factual check.':'Each hosted request requires your permission.'}</p>
+          <p>Automatic selection uses {writer.label} for writing and {critic.label} for critique. {auditor.label} checks the final claims in a separate hosted session. {automatic?'Starting review sends the selected material to hosted models for several paid steps. Repeated résumé wording or unsupported claims can add one paid correction and a fresh factual check.':'Each hosted request requires your permission.'}</p>
           <button type="button" onClick={()=>write(true)}>Review with automatic model selection</button>
         </>}
       </>}
@@ -203,6 +203,7 @@ export default function QualityPanel({profile,job,readPosting,ids,family,focus,s
         {alternative.rechecked?.length>0&&<p>Revised flagged passages and repeated the full factual review · {alternative.rechecked.join(', ')}</p>}
         {!alternative.draft?<p role="alert">Revision withheld. {alternative.flags.join(' · ')}</p>:<>
           {alternative.restored.length>0&&<p>Restored approved wording to preserve the original scope · {alternative.restored.join(', ')}</p>}
+          {alternative.rewroteLetter&&<p>Rewrote repeated résumé wording in the cover letter.</p>}
           {alternative.corrected.length>0&&<p>Rechecked after a focused correction · {alternative.corrected.join(', ')}</p>}
           {alternative.coverageIds?.length>0&&<p>Selected examples added for relevant earlier roles · {alternative.coverageIds.join(', ')}</p>}
           {alternative.timelineSource&&<p>One selected example fills in the work history between two roles · {alternative.timelineSource}</p>}

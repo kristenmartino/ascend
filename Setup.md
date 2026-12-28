@@ -156,7 +156,7 @@ Open **Career profile → Foundational cover letters** or the same section under
 
 Your private profile and any downloaded profile copy include the saved letter text. Remove sensitive details before saving. Up to 40 letters of 40–12,000 characters fit within the existing total profile limit of 1 MB. The original file stays on your device. Starred text contributes a description of the opening, pace, tone and closing. Only approved examples supply career facts.
 
-Choose **Save instructions** for standing letter preferences. For a full AI rewrite, use **Plan the full application**. You can add a personal reason for wanting this job. Preview the dated source, guidance and draft before starting AI review. Hosted review sends the selected detail, date, style, instructions and reason to the selected providers. Check the output for unsupported claims and repeated résumé wording. Changing the job, profile or evidence selection clears this plan.
+Choose **Save instructions** for standing letter preferences. For a full AI rewrite, use **Plan the full application**. You can add a personal reason for wanting this job. Preview the dated source, guidance and draft before starting AI review. Hosted review sends the selected detail, date, style, instructions and reason to the selected providers. Hosted review can make one paid correction for repeated résumé wording or unsupported claims and independently check the revised letter and all answers again. Check the result before use. Changing the job, profile or evidence selection clears this plan.
 
 ### Automatic company and job research
 
