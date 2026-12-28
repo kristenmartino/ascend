@@ -7,7 +7,7 @@ export const writingRules=[
   'Explain why one detail matters to someone doing the work. Let the example guide the form of the note. Avoid speculation about the employer’s systems, scale or clients.',
   'Prefer a distinct career example when two are equally relevant. Keep a stronger match even if another job drew on it.',
   'Use relevant skill labels from the selected evidence and check the résumé summary independently. Write the letter separately to show how that experience informs a decision here.',
-  'Identify the person affected and one decision. Use a concrete example from your experience to explain how you would make that decision. Write the body from scratch. Avoid a repeated opening within a batch. Let the evidence determine how to begin and end. Saved letters guide style only.',
+  'Identify the person affected and one decision. Use a concrete example from your experience to explain how you would make that decision. Write the body from scratch. Avoid a repeated opening within a batch. Open personally with the role and your fit. Close with what you would like to contribute to this team and a brief thank-you. Saved letters guide style only.',
   'Keep every approved bullet with its own employer and dates. Treat proposals as possibilities and preserve shared credit.',
   'Check each draft in a fresh session. Identify the specific disputed sentence and evidence gap. Keep proposals separate from past claims. Withhold failed text.'
 ]

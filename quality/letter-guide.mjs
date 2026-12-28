@@ -1,5 +1,12 @@
 // A saved letter is private prose, never a career source. Project only a few
 // fixed descriptions of its form. No original names, phrases or numbers.
+// Opening and close are written with the rest of the letter, never pasted
+// from a saved example. Only the sign-off sits outside the reviewed prose.
+export const personalVoice='Open in first person. Name the role or team naturally and connect what draws you to one duty with specific work you have done. A direct application introduction is welcome. If the fit is adjacent, describe where your experience comes from. Never infer a lack of experience from missing evidence. Save hypothetical tests for the body. Close by telling the reader what you would like to help this team do for someone, then thank them briefly. Vary the wording and honor supplied style preferences.'
+export const voiceReview='Check that the first paragraph explains the applicant’s fit in their own voice. A direct application introduction is fine. Flag an impersonal scenario or a final paragraph that stops at a procedure. Look for a specific contribution and a brief thank-you, respecting the applicant’s style.'
+export function signOff(guide,paragraphs){
+  return guide.voice.includes('brief thank-you')&&!/\b(?:thank you|thanks)\b/i.test(paragraphs.at(-1))?'Thank you,':'Sincerely,'
+}
 export const defaultDirections='Go beyond the résumé. Connect a specific detail about this company to one responsibility in the posting. Show a judgment I made or a question I would ask, and why it matters to the people doing the work. Keep it conversational. Skip generic praise.'
 export const validText=(s,n)=>typeof s==='string'&&s.length<=n&&!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(s)
 export function validateLetters(p){
@@ -28,7 +35,8 @@ export function voice(body){
     .replace(/^\s*(?:best|thanks|sincerely|regards|warmly|best regards)[,!]?\s*$[\s\S]*/im,'').trim()
   const words=prose.split(/\s+/).length
   const lines=prose.split(/(?<=[.!?])\s+/)
-  const opening=/^(?:your|at |what |the way |you )/i.test(prose)?'Open with the employer’s work':
+  const opening=/^i(?:['’]m| am) applying\b/i.test(prose)?'Open in first person with the role and my fit':
+    /^(?:your|at |what |the way |you )/i.test(prose)?'Open with the employer’s work':
     /^(?:when |while |once |in my |i remember|years? ago)/i.test(prose)?'Open with one supported moment from my work':
     'Open directly with the reason this work matters'
   return [opening,words<175?'keep it brief':'give one story room to develop',

@@ -49,8 +49,8 @@ export function decisionPacket(brief,duty,record,correction){
     scope:alternatives(brief.source.note)?'Alternatives only. Which one a customer uses is unknown.':undefined,
     preferences:brief.style,focus:brief.focus,correction,
     idea:idea||'Which concrete decision about the source could the applicant make in this role?',
-    first:'Show what makes one choice interesting to me at '+brief.role.company+'. Name the company. Prefer a specific observation to a rhetorical question. Let the reader see why the detail matters to someone. Avoid flattery.',
-    last:'Give my judgment in first person. Describe one check within the assignment and how two possible findings would change what I recommend or ask a colleague. End on the practical consequence for that person. No title or boilerplate.'}
+    first:'Open in first person with the role and what I would like to work on at '+brief.role.company+'. Name the company. Prefer a specific observation to a rhetorical question. Let the reader see why the detail matters to someone. Avoid flattery.',
+    last:'Give my judgment in first person. Describe one check within the assignment and how two possible findings would change what I recommend or ask a colleague. Close with how I would like to help that person and a brief thank-you. No boilerplate.'}
 }
 const actions=[
  /\b(?:prospect\w*|account\w*|sales\w*|seller\w*|buyers?|outreach|decision.makers?)\b/i,

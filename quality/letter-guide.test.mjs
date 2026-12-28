@@ -80,3 +80,25 @@ test('page reader only accepts public HTTPS sources and validates all resolved a
     await assert.rejects(companyPage('https://example.invalid',async()=>['93.184.216.34',ip],read))
   assert.equal(calls,0)
 })
+
+import {signOff,voice,personalVoice,voiceReview} from './letter-guide.mjs'
+import {instructions} from './desktop.mjs'
+import {decisionPacket} from './decision-fit.mjs'
+test('a first-person application and thanks yield only style, never a denial or an employer',()=>{
+  for(const intro of ["I'm applying","I’m applying","I am applying"]){
+    const guide={voice:voice('Dear Hiring Team,\n'+intro+' for SecretCo. I have never led a lab. Thank you for your time.\nSincerely,\nSecret Person')}
+    assert.match(guide.voice,/first person with the role and my fit/)
+    assert.doesNotMatch(guide.voice,/Secret|applying|lab|never/)
+    assert.equal(signOff(guide,['I could help with store reports. Thank you for your time.']),'Sincerely,')
+    assert.equal(signOff(guide,['Thanks for reading.']),'Sincerely,')
+    assert.equal(signOff(guide,['I could help with store reports.']),'Thank you,')
+  }
+  assert.equal(signOff({voice:''},['I would help with store reports.']),'Sincerely,')
+})
+test('the single application and on-device writer keep the same personal direction',()=>{
+  for(const stage of ['writer','revise'])assert.ok(instructions[stage].includes(personalVoice))
+  assert.ok(instructions.reviewer.includes(voiceReview))
+  const packet=decisionPacket({role:job,source:{note:'Stores offer returns.'}},'Check sales totals.','Reviewed store returns.')
+  assert.match(packet.first,/first person/)
+  assert.match(packet.last,/brief thank-you/)
+})
