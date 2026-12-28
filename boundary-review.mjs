@@ -1,3 +1,4 @@
+import {afterFive} from './release-window.mjs'
 import {formKey} from './release-window.mjs'
 import {currentProof} from './screening.mjs'
 import {inheritHistory,requireSameHistory,requireClear} from './history-check.mjs'
@@ -9,9 +10,10 @@ import {destination,singleApproval} from './delivery.mjs'
 export function boundaryReview(job,actor,revision=0){
   const run=job?.dispatch,v=job?.versions?.at(-1),form=v?.reviewedForm
   const ids=job?.attemptIds
-  const held=Array.isArray(ids)&&(revision!==73||ids.length===4)&&(
+  const five=afterFive(revision)
+  const held=Array.isArray(ids)&&(five?ids.length===5:revision!==73||ids.length===4)&&(
     (run?.state==='uncertain'&&run.reason==='uncertain'&&ids.length===1&&ids[0]===run.id)||
-    (run?.state==='uncertain'&&run.reason==='uncertain'&&ids.length===(revision===73?4:3)&&ids.at(-1)===run.id&&
+    (run?.state==='uncertain'&&run.reason==='uncertain'&&ids.length===(five?5:revision===73?4:3)&&ids.at(-1)===run.id&&
       new Set(ids).size===ids.length&&ids.every(id=>typeof id==='string'&&id.length>0)&&run.letter===false&&!!run.finishedAt)||
     (run?.state==='manual'&&run.reason==='unverified'&&ids.length===2&&ids[1]===run.id&&
       typeof ids[0]==='string'&&ids[0].length>0&&ids[0]!==run.id&&run.letter===false&&!!run.finishedAt))
@@ -42,7 +44,7 @@ export async function reviewedAction({snapshot,input,phase,live,renew,request,ex
   let started=false,stage='history'
   try{
     const {actor,revision}=snapshot
-    if(revision!==73||!input||!['check','send'].includes(phase)||!live())throw Error()
+    if((revision!==73&&!afterFive(revision))||!input||!['check','send'].includes(phase)||!live())throw Error()
     const frozen=JSON.stringify(input)
     const fresh=await renew(input)
     stage='review'
