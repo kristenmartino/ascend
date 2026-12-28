@@ -6,3 +6,4 @@
 .card summary { cursor: pointer; color: #065948; font-weight: 600; padding: 6px 0; }
 .card details { margin: 6px 0 12px; }
 .card img { display: block; width: 100%; height: auto; border-radius: 6px; }
+.browser { display: block; width: 100%; height: clamp(310px, 60vh, 680px); margin: 12px 0; border: 0; background: white; border-radius: 8px; }

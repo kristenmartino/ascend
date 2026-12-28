@@ -9,7 +9,7 @@ const hex=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s)
 const fresh=()=>randomBytes(32).toString('hex')
 const digest=s=>createHash('sha256').update(s).digest('hex')
 
-async function viewerPort({origin,display,readGrant=()=>readFile('viewer-grant.json','utf8'),time=Date.now}){
+async function viewerPort({origin,display,onJoin,readGrant=()=>readFile('viewer-grant.json','utf8'),time=Date.now}){
   const shell=await readFile(__dirname+'/viewer.html','utf8')
   let session=null,busy=false,closed=false
   const redeemed=new Set()
@@ -28,6 +28,7 @@ async function viewerPort({origin,display,readGrant=()=>readFile('viewer-grant.j
     const joined=session
     // Keep the lease stable across frames and revoke it on ticket rotation.
     joined.valid=()=>valid(joined)
+    onJoin?.(joined.valid)
     return {token:session.token,remaining:until-at}
   }
   async function render(token,cmd){

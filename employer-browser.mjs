@@ -1,3 +1,4 @@
+import {attendedResources,verificationResource} from './verification-browser.mjs'
 import {retainedForm} from './viewer-runner.mjs'
 import {needsEmployerCheck,attachTwoStep,takeViewerGate,driveTwoStep,twoStepDocuments,twoStepShape,isSetup,setupFor,phoneReadyMs} from './greenhouse-two-step.mjs'
 import {pairFor} from './greenhouse-pair.mjs'
@@ -244,6 +245,13 @@ export async function reviewReady(page,meta,configured,mark=()=>{}){
   return {reason:'changed'}
 }
 
+// Only the original approved review can select this independent blank
+// inspection. No material, permission or prior browser is carried into it.
+export async function inspectAttended(target,job){
+  if(!boardMatches(target?.url)||target.provider!=='greenhouse'||job.reqId!=='105'||
+    job.hasLetter!==false)return {reason:'unverified'}
+  return runDirect(target,job,null,null,false,false,undefined,true)
+}
 export async function inspectDirect(target,job,privateReview=false){
   return runDirect(target,job,null,null,privateReview===true)
 }
@@ -279,7 +287,7 @@ export async function submitApplication({target,docs,twoStep=false},guard,progre
 submitApplication.verifiesLiteralMultipart=true
 submitApplication.verifiesGreenhouseTwoStep=true
 submitApplication.verifiesGreenhousePair=true
-async function runDirect(target,job,docs,guard,privateReview=false,twoStep=false,progress){
+async function runDirect(target,job,docs,guard,privateReview=false,twoStep=false,progress,attended=false){
   let browser,attempted=false
   try{
     let mismatch=''
@@ -310,7 +318,7 @@ async function runDirect(target,job,docs,guard,privateReview=false,twoStep=false
           : staticHosts.includes(u.hostname)&&['script','stylesheet','font'].includes(req.resourceType()))
         : ok&&['GET','HEAD','OPTIONS'].includes(req.method())
     }
-    let sealed=false,gate,setupRequest,configured,verificationRequired=false
+    let sealed=false,resources,gate,setupRequest,configured,verificationRequired=false
     // Only fixed categories leave this handler. Never include request or
     // response details, form text, sign-in state, or document metadata.
     let stage='ready',setupState='absent'
@@ -324,6 +332,10 @@ async function runDirect(target,job,docs,guard,privateReview=false,twoStep=false
     else if(docs)await restrictDelivery(page,target.url,read)
     else{
       await page.setRequestInterception(true)
+      if(attended){
+        await page.setCacheEnabled(false)
+        resources=attendedResources(page,()=>!page.isClosed()&&page.url()===target.url)
+      }
       if(matching)page.on('requestfailed',req=>{
         if(req===setupRequest){
           configured=false
@@ -341,6 +353,11 @@ async function runDirect(target,job,docs,guard,privateReview=false,twoStep=false
         }
       })
       page.on('request',req=>{
+        if(resources&&!sealed&&verificationResource(req)){
+          if(resources.accept(req))return void req.continue().catch(()=>{verificationRequired=true})
+          if(needsEmployerCheck(req))verificationRequired=true
+          return void req.abort().catch(()=>{})
+        }
         if(matching&&!pair&&req.frame()===page.mainFrame()&&needsEmployerCheck(req)){
           verificationRequired=true
           return void req.abort().catch(()=>{})
@@ -413,7 +430,7 @@ async function runDirect(target,job,docs,guard,privateReview=false,twoStep=false
         result.twoStepReady=true
         if(pair)result.twoFilesReady=true
       }
-      if(verificationRequired){
+      if(verificationRequired||resources&&!resources.settled()){
         result.verificationRequired=true
         delete result.twoStepReady
         console.info('Greenhouse inspection','employer_verification',setupState)
