@@ -23,7 +23,7 @@ test('Only a complete unambiguous receipt is affirmative',()=>{
 })
 const cases=[
  ['dynamic','confirmed',1],['dynamic-id','uncertain',0],['dynamic-upload','uncertain',0],
- ['normal','confirmed',1],['failure','uncertain',1],['mixed','uncertain',1],['late','uncertain',1],
+ ['normal','confirmed',1],['failure','uncertain',1],['mixed','uncertain',1],['late','uncertain',1],['late-render','uncertain',1],
  ['pending','uncertain',1],['redirect','uncertain',1],['json','uncertain',1],['no-dom','uncertain',1],
  ['duplicate','uncertain',1],['navigate','uncertain',1],['screen','uncertain',0],
  ...['answer','file','extra','duplicate-key','encoded','upload','telemetry','wrong','two-stage','expired'].map(x=>[x,'uncertain',0]),
@@ -108,5 +108,52 @@ test('Guarded six-answer and native fixtures', {skip:!process.env.ASCEND_TEST_CH
         console.log(mode,result.reason,'forwarded',sent,'final guards',finals)
       }finally{await page.close()}
     })))
+  }finally{await b.close()}
+})
+
+import {accepted,verifyConfirmation} from './greenhouse-two-step.mjs'
+test('two-step receipt requires sustained confirmation after acceptance on the exact job',
+ {skip:!process.env.ASCEND_TEST_CHROME},async t=>{
+  const b=await puppeteer.launch({executablePath:process.env.ASCEND_TEST_CHROME,pipe:true,headless:true,
+    args:['--disable-gpu','--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND',
+      '--proxy-server=http://127.0.0.1:1','--proxy-bypass-list=<-loopback>','--disable-quic','--disable-component-update','--disable-sync']})
+  const receipt={success:true,message:'Your application was received.',job_id:'105',application_id:'106'}
+  try{
+    for(const mode of ['clean','delayed','late failure','ambiguous','wrong job','lost budget','changed URL']){
+      await t.test(mode,async()=>{
+        const page=await b.newPage()
+        try{
+          let unexpected=0,documents=0,open=true
+          const gate={url,postSent:true,responseOK:true}
+          await page.setRequestInterception(true)
+          page.on('request',req=>{
+            if(req.method()!=='GET'||req.url()!==url+'/confirmation'||++documents!==1){
+              unexpected++
+              return void req.abort()
+            }
+            const body='<main>'+receipt.message+(mode==='ambiguous'?' Pending review.':'')+'</main>'
+            void req.respond({status:200,contentType:'text/html',body})
+          })
+          const navigate=async()=>{
+            if(mode==='delayed')await new Promise(resolve=>setTimeout(resolve,650))
+            gate.accepted=accepted({...receipt,job_id:mode==='wrong job'?'999':'105'},'105')
+            if(!gate.accepted)return
+            const res=await page.goto(url+'/confirmation',{waitUntil:'domcontentloaded'})
+            gate.confirmed=res.status()===200
+            if(mode==='late failure'||mode==='changed URL')await page.evaluate(mode=>{
+              setTimeout(()=>{
+                if(mode==='changed URL')history.replaceState({},'','/other')
+                else document.body.insertAdjacentHTML('beforeend','<aside role="alert">Submission failed.</aside>')
+              },580)
+            },mode)
+          }
+          const [verified]=await Promise.all([verifyConfirmation(page,gate,()=>open),navigate(),
+            mode==='lost budget'?new Promise(resolve=>setTimeout(()=>{open=false;resolve()},580)):null])
+          assert.equal(verified,mode==='clean'||mode==='delayed')
+          assert.equal(unexpected,0)
+          assert.equal(documents,mode==='wrong job'?0:1)
+        }finally{await page.close()}
+      })
+    }
   }finally{await b.close()}
 })

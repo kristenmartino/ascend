@@ -25,7 +25,7 @@ async function fixture(reason='uncertain'){
   const reviewDigest=await reviewCommitment(job,docs,{answers,digest,letter:false,at:screenAt},url)
   const destination=createHash('sha256').update(url).digest('hex')
   const contact={first:docs.first,last:docs.last,email:actor,phone:docs.phone}
-  const start={kind:'start',run_id:run.id,event_id:randomUUID(),seq:9,destination,
+  const start={kind:'start',recorded_at:at,run_id:run.id,event_id:randomUUID(),seq:9,destination,
     payload:{id:job.id,run,version:structuredClone(approved),identity:keys(job),description:job.description,
       reviewedAnswers:[...answers],reviewDigest,letter:false,screenAt,contact}}
   const outcome={reason,letter:false}
@@ -33,7 +33,7 @@ async function fixture(reason='uncertain'){
     outcome.responses=answers.map((answer,i)=>({question:'Question '+i,answer}))
     outcome.contact=['First name','Last name','Email','Phone'].map((question,i)=>({question,answer:Object.values(contact)[i]}))
   }
-  const head=reason==='waiting'?structuredClone(start):{kind:'result',run_id:run.id,event_id:randomUUID(),seq:10,destination,
+  const head=reason==='waiting'?structuredClone(start):{kind:'result',recorded_at:finishedAt,run_id:run.id,event_id:randomUUID(),seq:10,destination,
     payload:{outcome,at:finishedAt,workerAt:finishedAt,dispatchMs:Date.parse(at)+100}}
   const row={revision:72,data:{automatedSubmissionsPaused:true,jobs:[job]}}
   const calls=[]
@@ -88,7 +88,8 @@ test('No member, version, packet or attempt substitutions and no client-controll
   assert.deepEqual(f.calls,[])
 })
 test('Recheck access, record and read-only result after inspection',async()=>{
-  for(const change of [f=>f.store.account=()=>null,f=>f.row.revision++,f=>f.job.url+='x',f=>f.head.run_id=randomUUID()]){
+  for(const change of [f=>f.store.account=()=>null,f=>f.row.revision++,f=>f.job.url+='x',f=>f.head.run_id=randomUUID(),
+    f=>f.head.event_id=randomUUID(),f=>f.start.event_id=randomUUID(),f=>f.head.kind='decision']){
     const f=await fixture()
     const result=await f.read(inspectInput,async()=>{change(f);return 'matched'})
     assert.deepEqual(Object.keys(result),['status'])
@@ -445,4 +446,32 @@ test('access, session, revision, journal or connection loss while opening discar
     assert.deepEqual(f.views.map(x=>x.mode),['open','close'])
     assert.deepEqual(f.views[1],{...f.views[0],mode:'close'})
   }
+})
+
+test('read committed start, dispatch, result and insertion on one clock, independent of worker skew',async()=>{
+  const f=await fixture('confirmed')
+  f.start.recorded_at='2025-08-01T19:59:59.999746-04:00'
+  f.head.payload.dispatchMs=Date.parse(at)-1
+  f.head.recorded_at='2025-08-02T00:00:04.000023+00:00'
+  assert.equal((await f.read()).tracking,'confirmed')
+  for(const change of [
+    g=>delete g.start.recorded_at,g=>delete g.head.recorded_at,
+    g=>g.start.recorded_at='bad',g=>g.head.recorded_at=null,
+    g=>g.head.payload.dispatchMs=Date.parse(at)-1,
+    g=>g.head.payload.dispatchMs=Date.parse(finishedAt)+1,
+    g=>g.head.recorded_at=new Date(Date.parse(finishedAt)-1).toISOString(),
+    g=>g.head.payload.workerAt='invalid',g=>g.head.payload.outcome.responses[2].answer='changed'
+  ]){
+    const g=await fixture('confirmed')
+    change(g)
+    assert.equal((await g.read()).tracking,'unverified')
+  }
+})
+
+test('A later decision cannot open a blank verification check for an earlier result',async()=>{
+  const f=await fixture()
+  f.head.kind='decision'
+  assert.equal((await f.read()).tracking,'unverified')
+  assert.equal((await f.read(inspectInput)).status,423)
+  assert.equal(f.calls.includes('inspect'),false)
 })

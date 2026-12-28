@@ -1,6 +1,7 @@
 import CompletionView,{type Step} from './CompletionView'
 import {useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {matchingReview,matchingBoard} from './release-window.mjs'
+import {verificationNotice} from './review-transport.mjs'
 import {currentProof} from './screening.mjs'
 import s from './Workspace.module.css'
 
@@ -55,7 +56,12 @@ export default function ReleaseWindow({row,action,busy,done}:any){
         if(result?.ready===true&&outcome.digest)permit({row,digest:outcome.digest})
         else note('Permission is closed. Nothing was sent.')
       }else if(result?.status===422&&result.preclaim===true){
-        permit(null);select(false);spent.current=false
+        permit(null);select(false)
+        if(result.verificationRequired){
+          note('Stopped before upload. This request did not use permission. '+verificationNotice)
+          return
+        }
+        spent.current=false
         note('Verification stopped before upload. This request did not use permission. Check the form and permission again before deciding whether to submit.')
       }else{
         const ok=result?.reason==='confirmed'

@@ -153,8 +153,13 @@ export async function receiptAfterClick(page,meta,fields,guard,click,confirmed){
         const expected=await gate.proof
         if(!expected||message&&message!==expected)return held
         if(!message)continue
-        await new Promise(resolve=>setTimeout(resolve,250))
-        if(await page.evaluate(onPage,meta.provider)!==expected||gate.invalid||!active()||page.url()!==meta.url)return held
+        // Start the stability window at the first matching render. Time
+        // waiting for the page to render is not evidence of a stable receipt.
+        for(let sample=0;sample<3;sample++){
+          await new Promise(resolve=>setTimeout(resolve,250))
+          if(!active()||gate.invalid||page.url()!==meta.url)return held
+          if(await page.evaluate(onPage,meta.provider)!==expected||gate.invalid||!active()||page.url()!==meta.url)return held
+        }
         return confirmed(result)
       }
       return held

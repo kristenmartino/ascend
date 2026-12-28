@@ -78,8 +78,14 @@ async function readAttempt(job,actor,log,pin){
   if(o.reason!=='confirmed')return 'unverified'
   // Only the server's durable, verified result is affirmative. The journal
   // stores answer pairs, not the employer HTML, challenge or raw receipt.
-  if(state!=='running'||!Number.isFinite(Date.parse(r.at))||!Number.isSafeInteger(p.dispatchMs)||p.dispatchMs<Date.parse(r.at)||
-    p.dispatchMs>Date.parse(p.at)||!Number.isFinite(Date.parse(p.workerAt))||
+  // The worker timestamps are observations only. The recovery channel
+  // returns the committed database start and result. Order dispatch and
+  // the anchored result exclusively against those records, in milliseconds.
+  const recorded=value=>typeof value==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-]\d\d:\d\d)$/.test(value)
+    ?Date.parse(value):NaN
+  const begin=recorded(start.recorded_at),end=recorded(event.recorded_at),resultAt=recorded(p.at)
+  if(state!=='running'||!Number.isFinite(recorded(r.at))||!Number.isFinite(recorded(p.workerAt))||
+    !Number.isSafeInteger(p.dispatchMs)||!(begin<=p.dispatchMs&&p.dispatchMs<=resultAt&&resultAt<=end)||
     o.contact?.length!==4||!Array.isArray(o.responses)||
     !validReceipt(o,s,o.responses.map(pair=>pair?.question)))return 'unverified'
   return 'confirmed'
@@ -106,7 +112,8 @@ export async function statusOnly(input,store,applicant=matchesRecipient,inspect=
     const attached=!!host?.project&&typeof host.attended==='function'&&
       boardMatches(job.url,host.board)&&job.dispatch.state==='running'&&!mode&&input.action!=='inspect'
     if(focus&&!attached)return closed
-    const pin=mode||attached?{}:null
+    const inspecting=input.action==='inspect'
+    const pin=mode||attached||inspecting?{}:null
     const tracking=await readAttempt(job,actor,store.log,pin)
     if(!tracking)return closed
     const result={status:200,held:true,receiptPaused:true,prior:true}
@@ -146,8 +153,8 @@ export async function statusOnly(input,store,applicant=matchesRecipient,inspect=
         if(!browserResult(input.action,value))return closed
         result.browser=value
       }
-    }else if(input.action==='inspect'){
-      if(tracking!=='unverified'||job.dispatch.state!=='uncertain')return closed
+    }else if(inspecting){
+      if(!pin.start||!pin.head||tracking!=='unverified'||job.dispatch.state!=='uncertain')return closed
       const {url,title,company,reqId}=job
       const value=await inspect({url,title,company,reqId})
       if(!['matched','changed','unavailable','verification','human','email','login'].includes(value))return closed
@@ -157,7 +164,7 @@ export async function statusOnly(input,store,applicant=matchesRecipient,inspect=
     const latest=await store.read()
     if(latest?.revision!==input.revision||latest.data?.automatedSubmissionsPaused!==true||
       !same(latest.data.jobs.filter(j=>j.id===input.id),jobs))return closed
-    if(mode||attached&&tracking==='waiting'){
+    if(mode||inspecting||attached&&tracking==='waiting'){
       const latestPin={}
       const latestTracking=await readAttempt(job,actor,store.log,latestPin)
       if(attached&&tracking==='waiting'&&['confirmed','unverified'].includes(latestTracking)){
@@ -167,7 +174,7 @@ export async function statusOnly(input,store,applicant=matchesRecipient,inspect=
       if(latestTracking!==tracking||!same(pin,latestPin)||
         reading&&(host.sessionBinding()!==session||host.disconnected?.()))return closed
       cleanup=null
-    }else if(input.action==='inspect'&&await readAttempt(job,actor,store.log)!==tracking)return closed
+    }
     return {...result,tracking}
   }catch{return closed}
   finally{

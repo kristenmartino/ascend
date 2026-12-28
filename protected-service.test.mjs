@@ -286,7 +286,7 @@ async function fictionalService(){
 test('two-step transport requires a pinned inspection, two checks and an affirmative receipt',async t=>{
   const {reviewedQuestions:digest}=await import('./greenhouse-menus.mjs')
   const deliverFixture=await fictionalService()
-  const before=['other board','old approval','wrong reviewer','menu only','unverified menus','no capable sender','client flag']
+  const before=['other board','old approval','wrong reviewer','menu only','unverified menus','verification dependency','no capable sender','client flag']
   const between=['pause','history','version','account','start','expired','duplicate gate','skip gate']
   for(const fault of [...before,...between,'no evidence','missing phone','lost response','confirmed']){
     await t.test(fault,async()=>{
@@ -302,7 +302,7 @@ test('two-step transport requires a pinned inspection, two checks and an affirma
       if(fault==='old approval')delete job.versions[0].reviewedForm
       if(fault==='client flag')approved.twoStepReady=true
       const inspect=async()=>({screen:true,letter:false,at:Date.now(),questions,digest,literalMultipart:false,
-        menusCheckedOffline:fault!=='unverified menus',twoStepReady:fault!=='menu only'})
+        verificationRequired:fault==='verification dependency',menusCheckedOffline:fault!=='unverified menus',twoStepReady:fault!=='menu only'})
       let uploads=0,posts=0
       const send=async({twoStep,docs},guard)=>{
         if(!twoStep)throw Error('Expected a guarded upload')

@@ -128,15 +128,16 @@ export async function screenPage(page,meta){
     questions.some(q=>q.blocked)?'One or more required controls need a manual answer on the employer site.':''
   return {screen:true,questions,digest,at:Date.now(),blocked}
 }
-export async function fillScreen(page,meta,guard,cityQuery){
+export async function fillScreen(page,meta,guard,cityQuery,checkpoint){
   const report=await screenPage(page,meta)
   const proof=meta.screen
   if(!currentProof(proof)||report.digest!==proof.digest||report.blocked||report.questions?.length!==proof.answers.length||
     !report.questions.every((q,i)=>accepts(q,proof.answers[i])))return {reason:'changed'}
   await guard()
   const answers={fields:report.questions,answers:proof.answers}
-  const selected=await checkDropdowns(page,answers,true,cityQuery)
+  const selected=await checkDropdowns(page,answers,true,cityQuery,checkpoint)
   if(!selected)return {reason:'questions'}
+  await checkpoint?.()
   const result=await page.evaluate(questionControls,meta.provider,'fill',answers)
   if(!result?.ok)return {reason:result?.reason||'questions'}
   return {answers}
@@ -156,7 +157,10 @@ function comboState(id,action){
   if(action==='selected'||action==='city-label'){
     const control=el.closest('.select__control')||el.parentElement?.parentElement
     const chosen=control?.querySelector('.select__single-value,[class*="singleValue"],[class*="single-value"]')
-    if(action==='city-label'){
+    // An unnamed Greenhouse widget can show one matching suggestion even
+    // when nothing has been selected. A literal multipart input instead
+    // posts its named value and is also checked against the intercepted body.
+    if(action==='city-label'||id==='candidate-location'&&!el.name){
       if(id!=='candidate-location'||!chosen?.getClientRects().length||el.value||
          el.getAttribute('aria-expanded')!=='false'||el.getAttribute('aria-invalid')==='true'||
          !chosen.checkVisibility({opacityProperty:true,visibilityProperty:true}))return null
@@ -185,7 +189,7 @@ function matches(kind,actual,expected){
   if(kind==='dial')return normalize(actual).replace(/\s/g,'')===normalize(expected).replace(/\s/g,'')
   return actual===expected
 }
-async function dropdown(page,q,value,cityQuery){
+async function dropdown(page,q,value,cityQuery,guard){
   const state=action=>page.evaluate(comboState,q.key,action)
   const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
   if(!await state('focus'))return []
@@ -198,7 +202,11 @@ async function dropdown(page,q,value,cityQuery){
         const el=await page.evaluateHandle(id=>document.getElementById(id),q.key)
         try{await el.asElement()?.click()}finally{await el.dispose()}
       }
-      if(q.kind==='city'&&value&&pass===0)await page.keyboard.sendCharacter(cityQuery??value)
+      if(q.kind==='city'&&value&&pass===0){
+        await guard?.()
+        if(!await page.evaluate(id=>document.activeElement?.id===id,q.key))return []
+        await page.keyboard.sendCharacter(cityQuery??value)
+      }
       for(let k=0;k<(q.kind==='city'?22:8);k++){
         options=await state('options')||[]
         if(options.length&&(q.kind!=='city'||options.some(x=>matches(q.kind,x,value))))break
@@ -209,6 +217,7 @@ async function dropdown(page,q,value,cityQuery){
     if(value===undefined)return options
     const indices=options.flatMap((o,i)=>matches(q.kind,o,value)?[i]:[])
     if(indices.length!==1)return []
+    await guard?.()
     const ok=await page.evaluate((id,index,expected)=>{
       const input=document.getElementById(id)
       const box=document.getElementById(input?.getAttribute('aria-controls'))
@@ -224,13 +233,14 @@ async function dropdown(page,q,value,cityQuery){
     await state('blur')
   }
 }
-export async function checkDropdowns(page,approved,fill=false,cityQuery){
+export async function checkDropdowns(page,approved,fill=false,cityQuery,guard){
   for(const [i,q] of approved.fields.entries()){
     if(!['dial','city','combo'].includes(q.kind))continue
     const value=approved.answers[i]
     const selected=async()=>matches(q.kind,await page.evaluate(comboState,q.key,'selected'),value)
     if(await selected())continue
-    if(!fill||!(await dropdown(page,q,value,cityQuery)).length||!(await selected()))return false
+    if(guard)await guard()
+    if(!fill||!(await dropdown(page,q,value,cityQuery,guard)).length||!(await selected()))return false
   }
   return true
 }

@@ -33,6 +33,7 @@ export async function completeInView(res,submit,deliver){
     const reason=status===200&&result.reason==='confirmed'&&next===stages.length?'confirmed':
       status===202?'pending':status===200?'uncertain':'stopped'
     final={type:'result',status,reason,preclaim:status===422&&result.preclaim===true}
+    if(final.preclaim&&result.verificationRequired===true)final.verificationRequired=true
   }catch{final={type:'result',status:409,reason:'stopped'}}
   write(final)
   finished=true

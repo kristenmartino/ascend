@@ -1,3 +1,4 @@
+import {automaticForm} from './automatic-form.mjs'
 import {visibleStep} from './visible-step.mjs'
 import {viewStep} from './completion-frame.mjs'
 // Only for the reviewed Greenhouse forms. Use the employer's own form and
@@ -282,6 +283,16 @@ export async function clickOnce(page,g){
   g.bad=true
   return false
 }
+// The reviewed single-file client awaits this employer check before
+// requesting delivery. Our isolated browser cannot host the full exchange.
+// Match the active loader, not footer text, a badge or an unrelated script.
+// Do not collect query values, inspect challenge contents or widen networking.
+export function needsEmployerCheck(req){
+  if(req.method()!=='GET'||req.resourceType()!=='script')return false
+  const u=new URL(req.url())
+  return ['https://www.recaptcha.net','https://www.google.com'].includes(u.origin)&&
+    u.pathname==='/recaptcha/enterprise.js'&&u.searchParams.has('render')
+}
 export async function attachTwoStep(page,target,guard){
   const url=target.url,post=url.replace('https://job-boards.greenhouse.io',board)
   const done=url+'/confirmation',place=target.screen?.answers?.[1]
@@ -292,7 +303,7 @@ export async function attachTwoStep(page,target,guard){
      typeof guard.beforeApplication!=='function'||typeof guard.budget?.canSend!=='function')bail()
   const query=pair?null:citySearch(place)
   const g={url,pair,query,locked:false,bad:false,files:[]}
-  const live=()=>!g.bad&&g.active?.()&&page.url()===url&&currentProof(target.screen)
+  const live=()=>!g.verificationRequired&&!g.bad&&g.active?.()&&page.url()===url&&currentProof(target.screen)
   const active=()=>live()&&(guard.budget.canSend()===true||guard.preparing?.()===true)
   g.allowed=active
   await page.setBypassServiceWorker(true)
@@ -320,6 +331,11 @@ export async function attachTwoStep(page,target,guard){
   await page.setRequestInterception(true)
   page.on('request',async req=>{
     try{
+      if(!pair&&req.frame()===page.mainFrame()&&needsEmployerCheck(req)){
+        g.verificationRequired=true
+        if(g.locked)g.bad=true
+        return await req.abort()
+      }
       const u=new URL(req.url()),main=req.frame()===page.mainFrame(),nav=req.isNavigationRequest()
       const direct=main&&!req.redirectChain().length&&!u.username&&!u.password&&!u.hash
       const fetching=direct&&!nav&&['fetch','xhr'].includes(req.resourceType())
@@ -450,6 +466,22 @@ async function until(g,check,ms){
   }
   return false
 }
+// Keep acceptance, navigation and stable rendered evidence separate.
+// No interaction with the form is allowed during receipt observation.
+export async function verifyConfirmation(page,g,active){
+  const url=g.url+'/confirmation'
+  if(!active()||!g.postSent||!await until(g,()=>g.accepted!==undefined,5500)||!g.accepted||
+     !active()||!await until(g,()=>g.confirmed&&page.url()===url,4000))return false
+  const current=()=>active()&&!g.bad&&g.postSent&&g.accepted===true&&g.responseOK===true&&
+    g.confirmed===true&&page.url()===url
+  // Check through 750 ms after the first visible match. A late failure
+  // or a lost budget during the last DOM read invalidates the result.
+  for(let sample=0;sample<4;sample++){
+    await wait(250)
+    if(!current()||!await page.evaluate(confirmation)||!current())return false
+  }
+  return true
+}
 async function uploaded(g,file,ms){
   const ok=await until(g,()=>file.uploaded,ms)
   if(!ok&&!g.bad&&file.sent)file.responseIssue??='attachment_timeout'
@@ -481,6 +513,7 @@ function readyToClick(range){
 // Server-only progress, never a delivery outcome. Return a fixed label only.
 // Never record request details, employer text, errors, identifiers or values.
 export function stopStage(g){
+  if(g.verificationRequired)return 'employer_verification'
   if(!g.expected){
     if(!g.pair||g.pair.city){
       if(!g.lookup)return 'before_city_lookup'
@@ -506,7 +539,7 @@ export function stopStage(g){
   return 'confirmation'
 }
 // Fixed labels only. Do not include browser text, network data or user fields.
-function verificationStop(stage,reason='unverified'){
+function verificationStop(stage,reason=stage==='employer_verification'?'verification':'unverified'){
   console.warn('Greenhouse delivery stopped',stage)
   return {reason}
 }
@@ -518,6 +551,7 @@ export async function verifyBlank(page,g,meta,inspectForm){
   view.screened=true
   const end=performance.now()+(paired?2200:phoneReadyMs)
   const invalid=()=>{
+    if(g.verificationRequired)return 'employer_verification'
     if(g.unexpectedWrite)return 'unexpected_write'
     if(g.setupFailed)return 'setup_network'
     if(g.config===null)return 'setup_invalid'
@@ -566,13 +600,16 @@ export async function driveTwoStep(page,g,meta,docs,guard,inspectForm,progress){
   }
   const [resume,letter]=g.files
   const doc=file=>({name:file.name,size:file.bytes.length,data:file.bytes.toString('base64')})
+  if(g.verificationRequired)return verificationStop('employer_verification')
   g.locked=true
-  let dispatched=false,confirmed=false
+  let dispatched=false,confirmed=false,automatic
   try{
     await guard()
+    if(g.verificationRequired)return verificationStop('employer_verification')
     if(g.bad||page.url()!==g.url||!currentProof(screen)||!await page.evaluate(twoStepShape,g.pair)||
       g.bad||page.url()!==g.url)return verificationStop('pre_dispatch_change')
     if(progress&&!await viewStep(page,g.url,progress,'form'))return held
+    if(g.verificationRequired)return verificationStop('employer_verification')
     if(!guard.beforeUpload){
       if(await guard.final()===false)return held
       dispatched=true
@@ -580,7 +617,12 @@ export async function driveTwoStep(page,g,meta,docs,guard,inspectForm,progress){
     const outcome=await observeReceipt(guard.budget,async active=>{
       g.active=active
       if(!g.allowed())return held
-      const {answers}=await fillScreen(page,meta,async()=>{if(!g.allowed())bail()},g.query)
+      if(guard.beforeUpload&&!paired){
+        automatic=await automaticForm(page,g.url,guard,g.allowed)
+        await automatic.start()
+      }
+      const checkpoint=async()=>{if(!g.allowed())bail();if(automatic)await automatic.check()}
+      const {answers}=await fillScreen(page,meta,checkpoint,g.query,automatic?checkpoint:undefined)
       const cityMatches=async()=>!g.query||
         !!g.city&&await cityReadback(page)===g.city.label
       g.cityChecked=await cityMatches()
@@ -591,14 +633,17 @@ export async function driveTwoStep(page,g,meta,docs,guard,inspectForm,progress){
       g.expected={contact,city:g.city,destination:g.url,screen,questions:report.questions}
       if(guard.beforeUpload){
         if(!await page.evaluate(twoStepShape,null))return held
+        await automatic.contact(inspectForm,view,contact,unchanged)
         g.verifyUpload=async()=>{
+          await automatic.check()
           if(!g.allowed()||!await unchanged()||!await page.evaluate(twoStepShape,null,false,true))return false
           const read=await page.evaluate(inspectForm,view,{...contact,resume:doc(resume)},'beforeUpload')
           return read?.checked===true&&g.allowed()
         }
       }
       g.ready=resume
-      const filled=await page.evaluate(inspectForm,{...view,deferLetter:paired},{...contact,resume:doc(resume)})
+      const filled=automatic?await automatic.attach(inspectForm,view,{...contact,resume:doc(resume)},unchanged):
+        await page.evaluate(inspectForm,{...view,deferLetter:paired},{...contact,resume:doc(resume)})
       if(filled.reason||filled.letter!==paired||!await uploaded(g,resume,guard.beforeUpload?16000:5000)||!g.allowed())return held
       g.ready=null
       if(paired){
@@ -613,6 +658,7 @@ export async function driveTwoStep(page,g,meta,docs,guard,inspectForm,progress){
       if(progress&&(!await viewStep(page,g.url,progress,'attached')||!await unchanged()))return held
       const ready=await page.evaluate(inspectForm,{...view,uploadedName:resume.name,uploadedLetter:letter?.name})
       if(ready.reason||ready.letter!==paired||!await page.evaluate(readyToClick,range)||!g.allowed())return held
+      if(automatic)await automatic.check()
       if(progress&&!progress('checking'))return held
       if(progress&&guard.beforeUpload&&!paired){
         if(!await clickOnce(page,g))return held
@@ -620,12 +666,7 @@ export async function driveTwoStep(page,g,meta,docs,guard,inspectForm,progress){
         g.clicked=true
         await page.click('#application-form button[type=submit]')
       }
-      if(!await until(g,()=>g.accepted!==undefined,5500)||!g.accepted||
-         !await until(g,()=>g.confirmed&&page.url()===g.url+'/confirmation',4000))return held
-      for(let i=0;i<2;i++){
-        await wait(250)
-        if(!active()||g.bad||!g.responseOK||page.url()!==g.url+'/confirmation'||!await page.evaluate(confirmation))return held
-      }
+      if(!await verifyConfirmation(page,g,active))return held
       return {reason:'confirmed',receiptVerified:true,letter:paired,...(paired?{bothFilesVerified:true}:{}),contact:['First name','Last name','Email','Phone'].map((question,i)=>
         ({question,answer:[first,last,email,phone][i]})),responses:answers.fields.map((field,i)=>({question:field.label,answer:answers.answers[i]}))}
     })
@@ -634,6 +675,7 @@ export async function driveTwoStep(page,g,meta,docs,guard,inspectForm,progress){
   }catch{return held}
   finally{
     g.active=null
+    await automatic?.dispose()
     if(g.button)void g.button.dispose().catch(()=>{})
     if((dispatched||guard.beforeUpload)&&!confirmed)console.warn('Greenhouse delivery stopped',stopStage(g))
     g.verifyUpload=null;g.expected=null;g.config=null;g.ready=null;g.files=[]

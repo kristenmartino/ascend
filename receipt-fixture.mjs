@@ -60,8 +60,9 @@ function script(mode,success){
     const html=await send(({wrong:'/other',telemetry:'/analytics',upload:'/upload'})[mode]||location.href,
       mode==='encoded'?'ok':data)
     if(mode==='duplicate')await send(location.href)
+    if(mode==='late-render')await new Promise(resolve=>setTimeout(resolve,300))
     document.body.innerHTML=mode==='no-dom'?'':['normal','dynamic'].includes(mode)?html:success
-    if(mode==='late')setTimeout(()=>document.body.innerHTML+='<aside role="alert">Failed</aside>',580)
+    if(mode==='late'||mode==='late-render')setTimeout(()=>document.body.innerHTML+='<aside role="alert">Failed</aside>',580)
     if(mode==='navigate')history.pushState({},'','/thanks')
   }
 }
