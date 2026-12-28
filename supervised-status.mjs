@@ -106,6 +106,7 @@ export async function statusOnly(input,store,applicant=matchesRecipient,inspect=
     // from the authenticated workspace and stop on a stale or replaced record.
     if(job.dispatch?.id!==input.attemptId)return closed
     const reading=viewMode(input.action)
+    const live=!!reading&&input.action.startsWith('live-')
     const mode=reading||(browserAction(input.action)?browserModes[input.action]:null)
     let session
     const focus=input.action==='attended-focus'
@@ -128,27 +129,30 @@ export async function statusOnly(input,store,applicant=matchesRecipient,inspect=
     }else if(focus)return closed
     else if(mode){
       if(!host?.project||!pin.start||!pin.head||tracking!=='unverified'||job.dispatch.state!=='uncertain'||
-        !boardMatches(job.url,host.board)||typeof (reading?host.view:host.run)!=='function')return closed
+        !boardMatches(job.url,host.board)||typeof (live?host.live:reading?host.view:host.run)!=='function')return closed
       const {url,title,company,reqId}=job
       if(![url,title,company,reqId].every(x=>typeof x==='string'&&x.trim()))return closed
       if(reading){
         session=host.sessionBinding()
         if(!frameKey(session)||host.disconnected?.())return closed
       }
-      const scope=reading?['ascend.sealed-form.v1',session]:['ascend.blank.v1']
+      const scope=live?['ascend.live-blank.v1',session]:reading?['ascend.sealed-form.v1',session]:['ascend.blank.v1']
       const binding=createHash('sha256').update(JSON.stringify([...scope,host.project,owner,
         input.id,input.revision,input.version,input.attemptId,pin.start,pin.head,pin.digest])).digest('hex')
       const invoke=mode=>{
         const options={mode,binding,job:{url,title,company,reqId}}
-        return reading?host.view(mode==='scroll'?{...options,frame:input.frame,direction:input.direction}:options):host.run(options)
+        if(!reading)return host.run(options)
+        const command=mode==='scroll'?{...options,frame:input.frame,direction:input.direction}:options
+        return live?host.live(command):host.view(command)
       }
       // Compensate only for an explicit open, always using the original
       // binding. Never close a different session after an account switch.
       if(mode==='open')cleanup=()=>invoke('close')
       const value=await invoke(mode)
       if(reading){
-        if(!viewReply(value,mode,input.frame))return closed
-        result.view=value
+        if(!viewReply(value,mode,input.frame,live))return closed
+        if(live)result.live=value
+        else result.view=value
       }else{
         if(!browserResult(input.action,value))return closed
         result.browser=value
@@ -217,6 +221,7 @@ async function serve(req,res,attachedForRequest){
       project:base,
       sessionBinding:()=>sessionForBrowser(base,store.owner(),auth),
       disconnected:()=>req.aborted||res.destroyed,
+      live:async options=>(await import('./live-browser.mjs')).liveBrowser(options),
       view:async options=>(await import('./readonly-browser.mjs')).readOnlyBrowser(options),
       // Resolve only inside the verified, running, original-owner branch.
       attended:attachedForRequest?async command=>{
