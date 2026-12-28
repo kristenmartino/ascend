@@ -389,6 +389,9 @@ async function run(){
     access=valid
     return {image,attention:active}
   }
+  const {retainedForm,probeChannel}=await import('./viewer-runner.mjs')
+  const retained=retainedForm({page,url,original,check,viewer:()=>access})
+  const probe=probeChannel(retained)
   port=await viewerPort({origin,display})
   await new Promise((resolve,reject)=>{
     port.server.once('error',reject)
@@ -397,6 +400,7 @@ async function run(){
   while(browser.connected&&!page.isClosed()){
     if(terminal)return terminal
     try{await check()}catch{return terminal||'changed'}
+    await probe()
     await pulse('ready')
     await sleep(950)
   }

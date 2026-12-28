@@ -1,3 +1,4 @@
+import {isDeepStrictEqual} from 'node:util'
 import {automaticForm} from './automatic-form.mjs'
 import {visibleStep} from './visible-step.mjs'
 import {viewStep} from './completion-frame.mjs'
@@ -293,6 +294,27 @@ export function needsEmployerCheck(req){
   return ['https://www.recaptcha.net','https://www.google.com'].includes(u.origin)&&
     u.pathname==='/recaptcha/enterprise.js'&&u.searchParams.has('render')
 }
+// A viewer ticket, public URL or serialized gate cannot supply the interception
+// installed before navigation. Consume the process-local reference before awaiting.
+const attached=new WeakMap()
+export function takeViewerGate(g,page,target,guard,current,original){
+  const record=attached.get(g)
+  if(!record)return false
+  attached.delete(g)
+  if(!record.navigated||record.page!==page||record.guard!==guard||!isDeepStrictEqual(record.target,target)||
+    !isDeepStrictEqual(record.target,record.source)||g.bad||g.locked||g.pair||g.url!==target.url||
+    !currentProof(target.screen)||typeof current!=='function'||typeof original?.evaluate!=='function'||
+    typeof guard.beforeFill!=='function'||typeof guard.beforeUpload!=='function'||
+    typeof guard.beforeApplication!=='function'||typeof guard.preparing!=='function')return false
+  record.connected=()=>{
+    if(record.lost)return false
+    try{if(current()===true&&!page.isClosed())return true}catch{}
+    record.lost=true
+    return false
+  }
+  g.original=original
+  return record.connected()
+}
 export async function attachTwoStep(page,target,guard){
   const url=target.url,post=url.replace('https://job-boards.greenhouse.io',board)
   const done=url+'/confirmation',place=target.screen?.answers?.[1]
@@ -303,7 +325,8 @@ export async function attachTwoStep(page,target,guard){
      typeof guard.beforeApplication!=='function'||typeof guard.budget?.canSend!=='function')bail()
   const query=pair?null:citySearch(place)
   const g={url,pair,query,locked:false,bad:false,files:[]}
-  const live=()=>!g.verificationRequired&&!g.bad&&g.active?.()&&page.url()===url&&currentProof(target.screen)
+  const record={page,guard,target:structuredClone(target),source:target,connected:()=>true}
+  const live=()=>record.connected()&&!g.verificationRequired&&!g.bad&&g.active?.()&&page.url()===url&&currentProof(target.screen)
   const active=()=>live()&&(guard.budget.canSend()===true||guard.preparing?.()===true)
   g.allowed=active
   await page.setBypassServiceWorker(true)
@@ -341,7 +364,7 @@ export async function attachTwoStep(page,target,guard){
       const fetching=direct&&!nav&&['fetch','xhr'].includes(req.resourceType())
       if(req.method()==='GET'){
         if(!g.locked&&direct){
-          if(nav&&u.href===url&&!g.opened){g.opened=true;return await req.continue()}
+          if(nav&&u.href===url&&!g.opened){record.navigated=true;g.opened=true;return await req.continue()}
           if(!nav&&u.origin==='https://job-boards.cdn.greenhouse.io'&&!u.search&&/\.(?:m?js|css|json|woff2?|webp)$/i.test(u.pathname))return await req.continue()
           if(!g.setup&&isSetup(req,!!pair)){g.setup=req;return await req.continue()}
           if(!nav&&['www.recaptcha.net','www.gstatic.com','www.google.com'].includes(u.hostname)&&u.protocol==='https:'&&req.resourceType()==='script')return await req.continue()
@@ -456,6 +479,7 @@ export async function attachTwoStep(page,target,guard){
       if(req===g.document)g.confirmed=clean(res,[200])&&/^text\/html(?:;|$)/i.test(res.headers()['content-type'])
     }catch{g.bad=true}
   })
+  if(!pair&&guard.beforeUpload)attached.set(g,record)
   return g
 }
 async function until(g,check,ms){
@@ -618,7 +642,7 @@ export async function driveTwoStep(page,g,meta,docs,guard,inspectForm,progress){
       g.active=active
       if(!g.allowed())return held
       if(guard.beforeUpload&&!paired){
-        automatic=await automaticForm(page,g.url,guard,g.allowed)
+        automatic=await automaticForm(page,g.url,guard,g.allowed,g.original)
         await automatic.start()
       }
       const checkpoint=async()=>{if(!g.allowed())bail();if(automatic)await automatic.check()}

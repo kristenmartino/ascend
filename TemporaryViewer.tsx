@@ -25,7 +25,9 @@ function checked(reply:Reply,mode:string){
 // URL, or accept an address from the frame. Only the server can select the viewer origin.
 export default function TemporaryViewer({request}:{request:Request}){
   const frame=useRef<HTMLIFrameElement>(null)
-  const active=useRef<{loaded:()=>void,stop:(manual:boolean)=>void}|null>(null)
+  const active=useRef<{loaded:()=>void,check:()=>void,stop:(manual:boolean)=>void}|null>(null)
+  const [checking,mark]=useState(false)
+  const [result,report]=useState('')
   const [note,say]=useState('')
   const [src,mount]=useState('')
   const [busy,setBusy]=useState(false)
@@ -40,6 +42,7 @@ export default function TemporaryViewer({request}:{request:Request}){
     }
     const controller=new AbortController()
     let origin='',pending='',sentAt=0,deadline=Date.now()+118000,lastCheck=()=>true
+    let testing=false
     let waiting=false,renewing=false,loaded=false,ended=false
     const timer=setInterval(tick,250)
     const hide=()=>{if(document.hidden)stop(false)}
@@ -53,6 +56,8 @@ export default function TemporaryViewer({request}:{request:Request}){
       document.removeEventListener('visibilitychange',hide)
       window.removeEventListener('message',message)
       window.removeEventListener('pagehide',leave)
+      report('')
+      mark(false)
       show(false)
       mount('')
       setBusy(false)
@@ -114,11 +119,27 @@ export default function TemporaryViewer({request}:{request:Request}){
       }catch{stop(false)}
       finally{renewing=false}
     }
+    async function check(){
+      if(testing||!loaded||!valid()||!sentAt||!origin||frame.current?.src!==origin+'/')return
+      testing=true
+      mark(true)
+      report('Checking the connection to this form…')
+      try{
+        const r=await request({action:'viewer-check'},AbortSignal.any([controller.signal,AbortSignal.timeout(14000)]))
+        if(ended)return
+        const v=checked(r,'check')
+        if(!valid()||frame.current?.src!==origin+'/'||v.state==='held'&&v.origin!==origin)return stop(false)
+        report(v.state==='held'
+          ?'Connected to this form. Both submission holds stopped automatic completion before any details were entered.'
+          :'The connection could not be verified. No details were entered.')
+      }catch{if(!ended)stop(false)}
+      finally{testing=false;if(!ended)mark(false)}
+    }
     function tick(){
       if(!valid())return stop(false)
       if(!renewing&&!waiting&&sentAt&&Date.now()-sentAt>=10000)void obtain('renew')
     }
-    active.current={stop,loaded(){
+    active.current={stop,check,loaded(){
       if(loaded)return stop(false)
       loaded=true
       send()
@@ -139,8 +160,11 @@ export default function TemporaryViewer({request}:{request:Request}){
     <div className={css.tools}>
       {busy?<button type="button" className={s.btn} onClick={e=>{if(e.isTrusted)active.current?.stop(true)}}>Close temporary viewer</button>
         :<button type="button" className={s.btn} disabled={closing} onClick={e=>{if(e.isTrusted)open()}}>Open temporary viewer</button>}
+      {connected&&<button type="button" className={s.btn} disabled={checking}
+        onClick={e=>{if(e.isTrusted)active.current?.check()}}>Check automatic completion</button>}
     </div>
     <p role="status">{note}</p>
+    {connected&&<p role="status">{result||'Check whether the submission service can reach this blank form. This does not confirm verification or delivery.'}</p>}
     {src&&<iframe title="Private Greenhouse viewer" ref={frame} src={src} referrerPolicy="no-referrer"
       sandbox="allow-scripts allow-same-origin" allow="camera 'none'; microphone 'none'; geolocation 'none'; clipboard-read 'none'; clipboard-write 'none'; display-capture 'none'"
       onLoad={()=>active.current?.loaded()} onError={()=>active.current?.stop(false)}

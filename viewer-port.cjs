@@ -25,6 +25,9 @@ async function viewerPort({origin,display,readGrant=()=>readFile('viewer-grant.j
        !hex(expected)||hash!==expected||redeemed.has(hash))throw Error()
     redeemed.add(hash)
     session={token:fresh(),at,until,deadline:performance.now()+until-at,last:null}
+    const joined=session
+    // Keep the lease stable across frames and revoke it on ticket rotation.
+    joined.valid=()=>valid(joined)
     return {token:session.token,remaining:until-at}
   }
   async function render(token,cmd){
@@ -46,7 +49,7 @@ async function viewerPort({origin,display,readGrant=()=>readFile('viewer-grant.j
     busy=true
     try{
       const frame=fresh()
-      const view=await display(cmd,()=>valid(s),frame)
+      const view=await display(cmd,s.valid,frame)
       if(!valid(s)||typeof view?.image!=='string'||view.image.length>350000||
          !/^\/9j\/[A-Za-z0-9+/]+=*$/.test(view.image)||typeof view.attention!=='boolean')throw Error()
       s.last=frame

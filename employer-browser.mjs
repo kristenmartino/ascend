@@ -1,4 +1,5 @@
-import {needsEmployerCheck,attachTwoStep,driveTwoStep,twoStepDocuments,twoStepShape,isSetup,setupFor,phoneReadyMs} from './greenhouse-two-step.mjs'
+import {retainedForm} from './viewer-runner.mjs'
+import {needsEmployerCheck,attachTwoStep,takeViewerGate,driveTwoStep,twoStepDocuments,twoStepShape,isSetup,setupFor,phoneReadyMs} from './greenhouse-two-step.mjs'
 import {pairFor} from './greenhouse-pair.mjs'
 import {boardMatches} from './greenhouse-menus.mjs'
 import {verifyMenusOffline,localSuggestion} from './greenhouse-menus.mjs'
@@ -246,6 +247,25 @@ export async function reviewReady(page,meta,configured,mark=()=>{}){
 export async function inspectDirect(target,job,privateReview=false){
   return runDirect(target,job,null,null,privateReview===true)
 }
+// Server-side worker entry only. The blank viewer has neither an application
+// gate nor an approved packet. It can only run the read-only beforeFill check.
+export async function submitInViewer(viewer,packet,guard,progress){
+  const stop={reason:'unverified'}
+  try{
+    const {page,original,gate,current}=viewer
+    const {target,docs,twoStep}=structuredClone(packet)
+    if(!takeViewerGate(gate,page,target,guard,current,original)||twoStep!==true||
+      target.assist||target.screen.letter!==false||!boardMatches(target.url)||target.screen.answers.length!==6||
+      !guard.preparing()||page.url()!==target.url)return stop
+    const selected=twoStepDocuments(target,docs)
+    if(!selected)return stop
+    return await retainedForm({page,url:target.url,original,current}).use(async view=>{
+      if(!view.current()||!guard.preparing())return stop
+      return driveTwoStep(view.page,gate,{...target,title:selected.title,withLetter:false,priorReceipt},
+        selected,guard,inspectForm,progress)
+    })
+  }catch{return stop}
+}
 export async function submitApplication({target,docs,twoStep=false},guard,progress){
   if(twoStep===true&&!target.assist){
     const selected=twoStepDocuments(target,docs)
@@ -422,6 +442,15 @@ async function runDirect(target,job,docs,guard,privateReview=false,twoStep=false
         console.info('Greenhouse inspection',stage,setupState)
       }
       return result
+    }
+    if(gate&&!gate.pair&&guard.beforeUpload){
+      // Retain the original handle through the last form readback. A replaced
+      // document or failed continuation never falls back to a fresh browser.
+      const original=await page.evaluateHandle(()=>[document,document.querySelector('form#application-form')])
+      try{
+        return await submitInViewer({page,gate,original,current:()=>!page.isClosed()},
+          {target,docs,twoStep:true},guard,progress)
+      }finally{await original.dispose().catch(()=>{})}
     }
     if(gate)return await driveTwoStep(page,gate,{...target,title:docs.title,withLetter:!!docs.coverLetter,priorReceipt},docs,guard,inspectForm,progress)
     return await drive(page,{...target,title:docs.title,withLetter:!!docs.coverLetter},docs,async()=>{

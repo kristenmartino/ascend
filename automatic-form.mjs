@@ -3,7 +3,7 @@
 import {visibleStep} from './visible-step.mjs'
 
 const refused=()=>{throw Error('Application stopped')}
-export async function automaticForm(page,url,guard,live){
+export async function automaticForm(page,url,guard,live,retained){
   if(typeof guard.beforeFill!=='function'||!live()||page.url()!==url)refused()
   const original=await page.evaluateHandle(()=>{
     const forms=document.querySelectorAll('form#application-form')
@@ -12,7 +12,9 @@ export async function automaticForm(page,url,guard,live){
   })
   let stage='blank',busy=false,stopped=false
   const available=()=>!stopped&&live()&&!page.isClosed()&&page.url()===url
-  const same=async()=>available()&&await original.evaluate(({doc,form})=>
+  const same=async()=>available()&&(!retained||await retained.evaluate(([doc,form])=>
+    document===doc&&form?.isConnected===true&&form===doc.querySelector('form#application-form')))&&
+    await original.evaluate(({doc,form})=>
     doc===document&&form.isConnected&&form===document.querySelector('form#application-form')&&
     document.querySelectorAll('form#application-form').length===1)&&available()
   async function check(){
