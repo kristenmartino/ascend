@@ -7,7 +7,7 @@ import {coordinate} from './delivery-channel.mjs'
 const run='1'.repeat(48)
 const normal=['ready','attached','form','fill','answers','upload','attachedFile','checking','application']
 const accepted={reason:'confirmed',contact:Array(4).fill({}),responses:Array(6).fill({}),receiptVerified:true,letter:false}
-async function play(steps,mode,log){
+async function play(steps,mode,log,terminal=accepted){
   let n=0,verified=false,active=true,uploaded=false,proof=null
   const packet={fiction:true}
   const guard=Object.assign(async()=>{log.push('transfer')},{
@@ -29,7 +29,7 @@ async function play(steps,mode,log){
     readFileToBuffer:async({path})=>{
       if(path.includes('verified-'))return Buffer.from(JSON.stringify(proof))
       const type=steps[n]||'result'
-      const value=type==='result'?accepted:null
+      const value=type==='result'?terminal:null
       return Buffer.from(JSON.stringify({run,n:n+1,type,value,id:String(n+1).padStart(48,'0'),at:Date.now()}))
     },
     writeFiles:async rows=>{
@@ -68,3 +68,19 @@ for(const mode of ['changed','wrongProof','lost','skip','repeat','blocked','earl
     if(mode==='order')assert(!log.includes('transfer'))
   })
 }
+
+test('only a fixed stop code reaches the service log and no diagnostics go to the viewer',async t=>{
+  const records=[]
+  t.mock.method(console,'warn',(...args)=>records.push(args))
+  for(const stop of ['attachment_network','resource_timeout','application_authorization_timeout',
+    'unknown private data',{raw:'sensitive'},['attachment_network'],null]){
+    const result=await play(normal.slice(0,6),'ok',[],{reason:'uncertain',stop})
+    assert.deepEqual(result,{reason:'uncertain'})
+  }
+  await assert.rejects(play(normal,'lost',[]))
+  assert.deepEqual(records,[
+    'attachment_network','resource_timeout','application_authorization_timeout',
+    'channel_after_upload','channel_after_upload','channel_after_upload','channel_after_upload',
+    'channel_upload_reply'
+  ].map(s=>['Greenhouse delivery stopped',s]))
+})
