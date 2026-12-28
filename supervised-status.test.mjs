@@ -578,3 +578,96 @@ test('a refresh or scroll result cannot outlive its session, exact result or hel
     }
   }
 })
+
+import {viewerMessage,viewerReply} from './viewer-state.mjs'
+const endpoint='https://sb-fake-only.vercel.run'
+const grant={state:'ready',origin:endpoint,ticket:'e'.repeat(64)}
+async function temporary(reason='uncertain'){
+  const f=await readingFixture(reason),commands=[]
+  f.host.viewer=async request=>{
+    commands.push(request)
+    return request.mode==='close'?{state:'closed'}:grant
+  }
+  return {...f,commands}
+}
+test('temporary viewer grants scope only to a verified applicant sign-in on an exact locked review',async()=>{
+  const f=await temporary(),before=structuredClone(f.row)
+  assert.equal((await f.read()).viewer,undefined)
+  assert.deepEqual(f.commands,[])
+  for(const mode of ['open','renew','close']){
+    const state=await f.command('viewer-'+mode)
+    assert.deepEqual(state,{status:200,prior:true,held:true,receiptPaused:true,tracking:'unverified',
+      viewer:mode==='close'?{state:'closed'}:grant})
+    assert.match(f.commands[0].binding,/^[a-f0-9]{64}$/)
+    assert.deepEqual(f.commands.at(-1),{mode,binding:f.commands[0].binding,job:meta})
+  }
+  await f.command('view-open')
+  assert.notEqual(f.views[0].binding,f.commands[0].binding)
+  f.host.sessionBinding=()=>secondFrame
+  await f.command('viewer-renew')
+  assert.notEqual(f.commands.at(-1).binding,f.commands[0].binding)
+  assert.deepEqual(before,f.row)
+  assert.ok(f.calls.every(c=>['start','head'].includes(c)))
+  assert.deepEqual(f.requests,[])
+})
+test('stale and unauthorized viewer requests cannot reach the temporary host',async()=>{
+  for(const reason of ['waiting','confirmed','manual']){
+    const f=await temporary(reason)
+    assert.equal((await f.command('viewer-open')).status,423)
+    assert.deepEqual(f.commands,[])
+  }
+  for(const lose of [f=>f.store.candidate=()=>false,f=>f.host.sessionBinding=()=>null,f=>f.store.account=()=>null,
+    f=>f.job.dispatch.initiatedBy=actor,f=>f.host.disconnected=()=>true,f=>f.host.board='other',
+    f=>f.row.revision++,f=>f.row.data.automatedSubmissionsPaused=false,f=>f.job.versions.at(-1).resume+=' edited',
+    f=>f.head.event_id=null,f=>f.job.versions.at(-1).reviewedForm.answers[1]='changed']){
+    const f=await temporary()
+    lose(f)
+    for(const action of ['viewer-open','viewer-renew'])assert.ok([403,423].includes((await f.command(action)).status))
+    assert.deepEqual(f.commands,[])
+  }
+  const f=await temporary()
+  for(const action of ['viewer-click','viewer-verify','viewer-send','viewer-scroll','viewer-point','viewer-input'])
+    assert.equal((await f.command(action)).status,423)
+  for(const extra of [{url},{origin:endpoint},{ticket:grant.ticket},{binding:topFrame},{frame:topFrame},{job:meta},{x:1},{code:'fiction'}])
+    assert.equal((await f.command('viewer-renew',extra)).status,423)
+  assert.deepEqual(f.commands,[])
+})
+test('open and renewal discard a ticket and shut down the original viewer on loss',async()=>{
+  for(const mode of ['open','renew']){
+    for(const change of [f=>f.host.sessionBinding=()=>secondFrame,f=>f.store.account=()=>null,
+      f=>f.head.event_id=randomUUID(),f=>f.row.revision++,f=>f.host.disconnected=()=>true,
+      f=>f.row.data.automatedSubmissionsPaused=false,f=>f.job.versions.at(-1).resume+=' edited']){
+      const f=await temporary(),invoke=f.host.viewer
+      f.host.viewer=async arg=>{
+        const value=await invoke(arg)
+        if(arg.mode===mode)change(f)
+        return value
+      }
+      const result=await f.command('viewer-'+mode)
+      assert.deepEqual(Object.keys(result),['status'])
+      assert.ok([403,423].includes(result.status))
+      assert.deepEqual(f.commands,[{mode,binding:f.commands[0].binding,job:meta},{...f.commands[0],mode:'close'}])
+    }
+  }
+})
+test('only the issued origin and child window can acknowledge a ticket',async()=>{
+  const frame={},event={data:{type:'ascend-viewer-active'},source:frame,origin:endpoint}
+  assert.equal(viewerMessage(event,frame,endpoint),'active')
+  assert.equal(viewerMessage({...event,data:{type:'ascend-viewer-stopped'}},frame,endpoint),'stopped')
+  for(const delta of [{source:{}},{origin:'null'},{origin:'https://sb-other.vercel.run'},
+    {data:{...event.data,token:'sample'}},{data:{type:'submit'}},{data:null}]){
+    assert.equal(viewerMessage({...event,...delta},frame,endpoint),null)
+  }
+  for(const origin of [endpoint+'/',endpoint+'?ticket=x',endpoint+'.invalid',endpoint+':443',
+    'http://sb-test.vercel.run','https://sb-a.b.vercel.run','https://user@sb-test.vercel.run','null']){
+    assert.equal(viewerReply({...grant,origin},'open'),false)
+    assert.equal(viewerMessage({...event,origin},frame,origin),null)
+  }
+  assert.equal(viewerReply(grant,'close'),false)
+  for(const result of [{...grant,frame:topFrame},{...grant,ticket:'A'.repeat(64)},{...grant,state:'email'},
+    {state:'confirmed'},{state:'login',image:'fiction'},null]){
+    const f=await temporary()
+    f.host.viewer=async()=>result
+    assert.deepEqual(await f.command('viewer-open'),{status:423})
+  }
+})
