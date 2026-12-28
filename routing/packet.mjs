@@ -16,10 +16,16 @@ export const rates={'gpt-6.2-sol':[20,100],'gpt-6.3-astra':[80,400],'gemini-4-hy
 // Only the Astra stages with independently metered output-limit handling
 // get extended time. Leave room for identity, ledger and response handling.
 const extended=(model,packet)=>model==='gpt-6.3-astra'&&packet?.task==='package'&&['writer','critic','audit'].includes(packet.persona)
-export const providerWait=(model,route)=>extended(model,route)?180000:model==='gpt-6.3-astra'?90000:35000
-export const clientWait=body=>body.action==='dispatch'&&body.ticket?.model==='gpt-6.3-astra'
-  ?extended(body.ticket.model,body.packet)?220000:125000
-  :57000
+// Complex packages use Sol for critique and both factual passes. Give those
+// requests the same time as a regular Astra call, with room for settlement.
+const standardWait=(model,route)=>model==='gpt-6.3-astra'||
+  (model==='gpt-6.2-sol'&&route?.task==='package'&&['critic','audit'].includes(route.persona))
+export const providerWait=(model,route)=>extended(model,route)?180000:standardWait(model,route)?90000:35000
+export function clientWait(body){
+  if(body.action!=='dispatch')return 57000
+  const model=body.ticket?.model
+  return extended(model,body.packet)?220000:standardWait(model,body.packet)?125000:57000
+}
 export const dollars=n=>'$'+(Math.ceil(n/1000)/10000).toFixed(4)
 function check(ok){if(!ok)throw Error('This request is outside hosted drafting. Use the on-device editor.')}
 const text=v=>typeof v==='string'&&v.trim().length>0
