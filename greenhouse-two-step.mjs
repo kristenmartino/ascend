@@ -1,3 +1,5 @@
+import {installDeliverySender} from './sender-session.mjs'
+import {senderCallbacks} from './sender-callbacks.mjs'
 import {isDeepStrictEqual} from 'node:util'
 import {automaticForm} from './automatic-form.mjs'
 import {visibleStep} from './visible-step.mjs'
@@ -296,12 +298,12 @@ export function needsEmployerCheck(req){
 }
 // A viewer ticket, public URL or serialized gate cannot supply the interception
 // installed before navigation. Consume the process-local reference before awaiting.
-const attached=new WeakMap()
+const attached=new WeakMap(),continuations=new WeakMap()
 export function takeViewerGate(g,page,target,guard,current,original){
   const record=attached.get(g)
   if(!record)return false
   attached.delete(g)
-  if(!record.navigated||record.page!==page||record.guard!==guard||!isDeepStrictEqual(record.target,target)||
+  if(!record.witnessed()||!record.navigated||record.page!==page||record.guard!==guard||!isDeepStrictEqual(record.target,target)||
     !isDeepStrictEqual(record.target,record.source)||g.bad||g.locked||g.pair||g.url!==target.url||
     !currentProof(target.screen)||typeof current!=='function'||typeof original?.evaluate!=='function'||
     typeof guard.beforeFill!=='function'||typeof guard.beforeUpload!=='function'||
@@ -312,8 +314,10 @@ export function takeViewerGate(g,page,target,guard,current,original){
     record.lost=true
     return false
   }
+  if(!record.bound.connected())return false
   g.original=original
-  return record.connected()
+  continuations.set(g,record.bound.guard)
+  return true
 }
 export async function attachTwoStep(page,target,guard){
   const url=target.url,post=url.replace('https://job-boards.greenhouse.io',board)
@@ -326,7 +330,12 @@ export async function attachTwoStep(page,target,guard){
   const query=pair?null:citySearch(place)
   const g={url,pair,query,locked:false,bad:false,files:[]}
   const record={page,guard,target:structuredClone(target),source:target,connected:()=>true}
-  const live=()=>record.connected()&&!g.verificationRequired&&!g.bad&&g.active?.()&&page.url()===url&&currentProof(target.screen)
+  if(!pair&&guard.beforeUpload){
+    record.bound=senderCallbacks(guard,()=>record.connected()&&currentProof(target.screen)&&
+      isDeepStrictEqual(record.target,target))
+    guard=record.bound.guard
+  }
+  const live=()=>record.connected()&&(!record.bound||record.bound.connected())&&!g.verificationRequired&&!g.bad&&g.active?.()&&page.url()===url&&currentProof(target.screen)
   const active=()=>live()&&(guard.budget.canSend()===true||guard.preparing?.()===true)
   g.allowed=active
   await page.setBypassServiceWorker(true)
@@ -351,8 +360,7 @@ export async function attachTwoStep(page,target,guard){
     finally{await watcher.send('Fetch.continueResponse',{requestId}).catch(()=>{g.bad=true})}
   })
   await watcher.send('Fetch.enable',{patterns:[{urlPattern:post,requestStage:'Response'}]})
-  await page.setRequestInterception(true)
-  page.on('request',async req=>{
+  const respond=async req=>{
     try{
       if(!pair&&req.frame()===page.mainFrame()&&needsEmployerCheck(req)){
         g.verificationRequired=true
@@ -440,7 +448,8 @@ export async function attachTwoStep(page,target,guard){
       g.bad=true
       await req.abort().catch(()=>{})
     }
-  })
+  }
+  record.witnessed=await installDeliverySender({page,url,respond,guard})
   page.on('requestfailed',req=>{
     if(req===g.setup)g.setupFailed=true
     if(req===g.preflight&&!g.post){
@@ -601,6 +610,11 @@ export async function verifyBlank(page,g,meta,inspectForm){
 }
 
 export async function driveTwoStep(page,g,meta,docs,guard,inspectForm,progress){
+  if(!g.pair&&guard.beforeUpload){
+    guard=continuations.get(g)
+    continuations.delete(g)
+    if(!guard||!guard.preparing())return held
+  }
   const {screen,...view}=meta,paired=!!g.pair
   view.screened=true
   const stop=await verifyBlank(page,g,meta,inspectForm)

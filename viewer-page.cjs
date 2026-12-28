@@ -224,7 +224,6 @@ async function run(){
   await page.setBypassServiceWorker(true)
   await page.setViewport({width:960,height:600,isMobile:false,hasTouch:false})
   await page.setCacheEnabled(false)
-  await page.setRequestInterception(true)
   // Even if a child surface moves between checks, input falling onto
   // the host document cannot act on its links, fields or submission controls.
   await page.evaluateOnNewDocument(()=>{
@@ -276,8 +275,11 @@ async function run(){
     const headers=doc?{'content-security-policy':csp}:{'access-control-allow-origin':new URL(url).origin}
     return req.respond({status:200,contentType,headers,body:Buffer.concat(chunks)})
   }
-  page.on('request',req=>{void respond(req).catch(()=>req.abort().catch(()=>{}))})
+  // One sender owns network handling from before the initial document.
+  const {installHeldSender}=await import('./sender-session.mjs')
+  const gate=await installHeldSender({page,url,respond})
   const response=await page.goto(url,{waitUntil:'load',timeout:15000})
+  if(!gate.loaded(response))return 'changed'
   if(response?.status()!==200||page.url()!==url)return 'unavailable'
   await page.waitForSelector('#application-form',{timeout:3000}).catch(()=>null)
   await new Promise(resolve=>setTimeout(resolve,850))
@@ -289,7 +291,7 @@ async function run(){
   const original=await page.evaluateHandle(()=>[document,document.querySelector('form#application-form')])
   let checked=false
   async function inspect(){
-    if(!browser.connected||page.isClosed()||page.url()!==url||!await original.evaluate(([doc,form])=>doc===document&&form===document.querySelector('form#application-form')))return 'changed'
+    if(!gate.current()||!browser.connected||page.isClosed()||page.url()!==url||!await original.evaluate(([doc,form])=>doc===document&&form===document.querySelector('form#application-form')))return 'changed'
     const step=await page.evaluate(visibleStep)
     if(['email','login'].includes(step))return step
     if(step==='human'&&!checked)return step
@@ -345,6 +347,7 @@ async function run(){
   await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}))
   let previous=null,terminal=null
   const check=async()=>{
+    if(!gate.current()){terminal='changed';throw Error()}
     const now=await inspect()
     if(typeof now==='string'||JSON.stringify(now)!==first.raw){
       terminal=typeof now==='string'?now:'changed'
@@ -355,7 +358,7 @@ async function run(){
     return step==='human'
   }
   async function display(cmd,valid,frame){
-    if(terminal||!valid())throw Error()
+    if(!gate.current()||terminal||!valid())throw Error()
     const attention=await check()
     const last=previous
     previous=null
@@ -401,7 +404,8 @@ async function run(){
     if(terminal)return terminal
     try{await check()}catch{return terminal||'changed'}
     await probe()
-    await pulse('ready')
+    if(!gate.current())return 'changed'
+    await pulse('ready',{sender:'pre-navigation'})
     await sleep(950)
   }
   return 'unavailable'

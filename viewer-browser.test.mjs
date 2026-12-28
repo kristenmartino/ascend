@@ -89,14 +89,14 @@ test('renewal has no creation rights, checks session tags, clock, port and URL b
    if(absent)throw {response:{status:404}}
    return {name,status:'running',persistent:false,tags:{mode:'ascend-viewer-v1',binding},routes:[{port:8080}],
      domain:()=>origin,timeout:900000,
-     readFileToBuffer:async()=>Buffer.from(JSON.stringify({state:'ready',at:Date.now()+offset})),
+     readFileToBuffer:async()=>Buffer.from(JSON.stringify({state:'ready',sender:'pre-navigation',at:Date.now()+offset})),
      writeFiles:async rows=>digests.push(JSON.parse(rows[0].content).digest),...extra}
  })
  const run=(change={})=>viewerBrowser({mode:'renew',binding,job,...change})
  for(const delta of [{url:origin},{mode:'click'},{binding:'x'},{job:{...job,reqId:'1'}}])
    assert.deepEqual(await run(delta),{state:'unavailable'})
  assert.equal(get.mock.callCount(),0)
- for(extra of [{name:'other'},{tags:{mode:'ascend-live-v1',binding}},{persistent:true},{routes:[]},
+ for(extra of [{readFileToBuffer:async()=>Buffer.from(JSON.stringify({state:'ready',at:Date.now()}))},{name:'other'},{tags:{mode:'ascend-live-v1',binding}},{persistent:true},{routes:[]},
    {routes:[{port:8081}]},{domain:()=>origin+'.example.org'},{timeout:900001}])
    assert.deepEqual(await run(),{state:'unavailable'})
  extra={};offset=-6100
