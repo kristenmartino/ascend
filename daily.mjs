@@ -93,7 +93,7 @@ export async function prepareDay(data,ids,profile,actor,{coordinator=undefined,g
       // A private operator can inject a paired writer and reviewer for rehearsal.
       // Never send library records through a browser or hosted model by default.
       const draft=coordinator?await coordinatedDraft({...profile,contact},source,{...plan,learning:chooseLearning(plan)},research,
-        {write:coordinator.write,audit:coordinator.audit,signal}):await originalDraft({...profile,contact},source,{...plan,learning:chooseLearning(plan)},research,{generate:writer,signal,usedExamples,starts,concise:true})
+        {write:coordinator.write,audit:coordinator.audit,signal}):await originalDraft({...profile,contact},source,{...plan,learning:chooseLearning(plan)},research,{generate:writer,signal,usedExamples,starts})
       for(const key of draft.trace.letter[0]||draft.trace.summary)usedExamples.add(key)
       signal?.throwIfAborted()
       requireClear(data,source)

@@ -239,6 +239,6 @@ export async function workshop(ctx,{write,critique,revise,correct,correctUnsuppo
   result.flags.push(...findings.flags)
   if(result.flags.length)return {...result,draft:null}
   const clean=t=>t.replaceAll('[CONTACT]',()=>snapshot.profile.contact).replaceAll('[NAME]',()=>snapshot.profile.name)
-  return {...result,auditRows,corrected,restored,editorialChange:edit,timelineSource:bridge?.id,coverageIds:coverage.map(e=>e.id),draft:{resume:verifiedResume(snapshot,result.resumeIds),coverLetter:clean(revision.coverLetter),
+  return {...result,auditRows,corrected,restored,editorialChange:edit,timelineSource:bridge?.id,coverageIds:coverage.map(e=>e.id),draft:{resume:verifiedResume(snapshot,result.resumeIds,snapshot.plan.fullTimeline),coverLetter:clean(revision.coverLetter),
     answers:revision.answers.slice()},notes:structuredClone(revision.notes),feedback}
 }

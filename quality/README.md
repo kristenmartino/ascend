@@ -109,3 +109,9 @@ The preview distinguishes a reviewer objection from missing or inconsistent revi
 ### Publisher checks for service pages
 
 Discovery can follow public placement and refund-policy links found on a matched homepage. A service description appended to the company title requires a matching listing host and a second reference to the brand in the page body. Short domains require an independently verified publisher mapping. Never guess initials or accept an arbitrary third-party redirect. A policy may describe a conditional outcome. Preserve those conditions and keep the applicant’s past work separate. Use the posting alone when the match fails.
+
+### Full career timeline
+
+For new drafts the local renderer keeps all dated positions in reverse chronological order. A role can retain its employer, title and dates even without a safe example. Explicit evidence exclusions still apply. The hosted writer selects six to eight core examples from the same bounded brief. Only after the independent review succeeds can the local planner supply exact additional approved variants under their own roles. Those additions are logged as résumé sources and cannot supply new skill, summary, letter or answer citations.
+
+The PDF targets two pages for substantial histories. Short profiles can stay on one page. Longer histories flow onto more pages if necessary to avoid dropping text. Compare tailored drafts offers a local PDF download. It never approves or saves the draft to an application.
