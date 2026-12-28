@@ -220,6 +220,12 @@ test('edits outside the diagnosis, citation-only changes, stale inputs and provi
 test('specific handoffs can surface adjacent employment without losing the first five or expanding the brief',()=>{
  const selected=Array.from({length:12},(_,i)=>extra('base'+i,'Reviewed weekly reports.'))
  for(const [title,description,text] of [
+  ['Implementation Project Manager','Run regular status meetings with customers.','Ran weekly client meetings with written follow-up.'],
+  ['Client Implementation Lead','Act as the client point of contact.','Led client status calls.'],
+  ['Sales Commissions Analyst','Build spreadsheet checks.','Reconciled recurring Excel reports.'],
+  ['Incentive Compensation Analyst','Use Excel to verify calculations.','Rebuilt monthly spreadsheet reports.'],
+  ['Sales Compensation Lead','Use Excel in a shared finance workbook.','Rebuilt monthly spreadsheet reports.'],
+  ['Commissions Analyst','Check Excel formulas.','Reconciled weekly spreadsheet reports.'],
   ['Billing Analyst','Review chargebacks.','Investigated failed orders.'],
   ['Payments Manager','Monitor rebills.','Investigated failed orders.'],
   ['Senior Product Manager, Procurement','Check handoffs.','Product owner for billing rules.'],
@@ -277,5 +283,51 @@ test('retain partner or policy context through audit without sending a page addr
      if(stage==='audit')assert.equal(input.units[0].source,undefined)
      if(stage==='writer')assert.throws(()=>prepare({task:'package',persona:'writer',input:{...input,brief:{...input.brief,source:{...source,page:'private details'}}}}))
    }}).run()
+ }
+})
+
+test('a client meeting match leaves room for the existing technical evidence before an extra project',()=>{
+ const demo=id=>({...extra(id,'Built a prototype.'),job:'EMP-INDEPENDENT',independent:true})
+ const selected=[demo('a'),demo('b'),...['c','d','e'].map(id=>extra(id,'Supported a launch.'))]
+ const other=[demo('incidental'),...['f','g','h','i','j','technical'].map(id=>extra(id,'Verified account records.')),
+   extra('client','Facilitated weekly customer status meetings.')]
+ const request={role:{title:'Implementation Manager',description:'Run customer status calls.'},questions:[],skills:[],evidence:[...selected,...other]}
+ const list=boundedBrief(request,{selected,other}).evidence
+ assert.deepEqual(list.slice(0,5),selected)
+ assert.equal(list.length,12)
+ assert.ok(list.includes(other.at(-1)))
+ assert.ok(list.includes(other.at(-2)))
+ assert.ok(!list.includes(other[0]))
+ // A shorter pool may still include the project. Its scope stays explicit.
+ assert.ok(boundedBrief(request,{selected,other:[other[0],other.at(-1)]}).evidence.includes(other[0]))
+})
+
+test('revision can avoid a prior employer-first opening even if the first draft opens another way',async()=>{
+ const openings=new Set(['at','private example'])
+ const {calls,run}=scenario({openings,inspect(stage,input,system){
+   assert.doesNotMatch(JSON.stringify(input),/private example/)
+   if(stage==='revision'){
+     assert.match(input.checks.join(' '),/At \[employer\]/)
+     assert.doesNotMatch(input.checks.join(' '),/structure repeats/)
+   }else assert.doesNotMatch(JSON.stringify(input),/At \[employer\]/)
+   if(['writer','critic','revision'].includes(stage))assert.match(system,/customer to delay payment/)
+   else assert.doesNotMatch(system,/customer to delay payment/)
+ }})
+ await run()
+ assert.deepEqual(calls,normal)
+})
+
+test('unrelated titles and the verb excel do not prioritize spreadsheet or client work',()=>{
+ const selected=Array.from({length:12},(_,i)=>extra('row'+i,'Reviewed monthly spreadsheet figures with the client.'))
+ const other=[extra('sheets','Rebuilt monthly spreadsheet reports.'),extra('meetings','Ran weekly client meetings.')]
+ for(const [title,description] of [
+   ['Commissions Analyst','You excel in a fast-paced environment.'],
+   ['Sales Compensation Lead','We want you to excel.'],
+   ['Incentive Compensation Manager','You excel with numbers.'],
+   ['Implementation Analyst','Prepare spreadsheet checks.'],
+   ['Product Analyst','Be the client point of contact.']
+ ]){
+   const request={role:{title,description},questions:[],skills:[],evidence:[...selected,...other]}
+   assert.deepEqual(boundedBrief(request,{selected,other}).evidence,selected)
  }
 })
