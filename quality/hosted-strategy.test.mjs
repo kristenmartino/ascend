@@ -216,3 +216,29 @@ test('edits outside the diagnosis, citation-only changes, stale inputs and provi
    assert.deepEqual(calls,[...normal,'correction'])
  }
 })
+
+test('specific handoffs can surface adjacent employment without losing the first five or expanding the brief',()=>{
+ const selected=Array.from({length:12},(_,i)=>extra('base'+i,'Reviewed weekly reports.'))
+ for(const [title,description,text] of [
+  ['Billing Analyst','Review chargebacks.','Investigated failed orders.'],
+  ['Payments Manager','Monitor rebills.','Investigated failed orders.'],
+  ['Senior Product Manager, Procurement','Check handoffs.','Product owner for billing rules.'],
+  ['Procurement Analyst','Plan integrations.','Defined order-to-cash mappings.'],
+  ['Revenue Operations Analyst','Streamline CRM updates.','Investigated synchronization errors between Salesforce and a quoting tool.'],
+  ['Sales Operations Analyst','Maintain CRM data.','Managed reporting requests through Salesforce tickets.']
+ ]){
+   const limits=['Separate process. No ownership of the target system.']
+   const record={...extra('adjacent',text),topics:[],limits}
+   const project={...record,id:'demo',job:'EMP-INDEPENDENT'}
+   const tagged={...extra('tags','Compared totals.'),topics:[text]}
+   const pool={selected,other:[project,tagged,record]}
+   const request={role:{title,description},questions:[],skills:[],evidence:[...selected,...pool.other]}
+   const brief=boundedBrief(request,pool)
+   assert.equal(brief.evidence.length,12)
+   assert.deepEqual(brief.evidence.slice(0,5),selected.slice(0,5))
+   assert.deepEqual(brief.evidence[5],record)
+   assert.deepEqual(brief.skills,[])
+   const unrelated=boundedBrief({...request,role:{title,description:'Review weekly reports.'}},pool)
+   assert.notEqual(unrelated.evidence[5],record)
+ }
+})

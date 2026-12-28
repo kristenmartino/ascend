@@ -161,8 +161,11 @@ export async function coordinatedDraft(profile,job,plan,research,{write,audit,qu
   const coverLetter=['Dear '+salutationName(job)+' hiring team,',...paragraphs,closing+'\n'+profile.name].join('\n\n')
   // Still review the proposed topic, but don't label past work with a
   // prospective duty from the target industry.
+  // A local supplement is absent from ids. Keep it below every chosen
+  // example in that job, even when the starting foundation ranks it first.
+  const priority=new Map(ids.map((id,i)=>[id,ids.length-i]))
   const writing={lead:selected[0],name:ids[0],heading:'Professional summary',
-    ids:cited(summary),summary:units[0].text,paragraphs,coverLetter,rank:e=>-ids.indexOf(e.id),skill:s=>skills.includes(s.id),skillOrder:skills}
+    ids:cited(summary),summary:units[0].text,paragraphs,coverLetter,rank:e=>priority.get(e.id)??0,skill:s=>skills.includes(s.id),skillOrder:skills}
   const extra=supportingWork(profile,plan,selected,evidenceGroup,job)
   const draft=compose(profile,job,{...plan,selected:[...selected,...extra]},null,'Coordinated preview',research,writing)
   if(repeatedProse(coverLetter,draft.resume))

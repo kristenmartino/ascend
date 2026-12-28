@@ -18,17 +18,19 @@ const shape=(x,keys)=>safe(x&&typeof x==='object'&&!Array.isArray(x)&&Object.key
 // Prevent spillover from the role, company research and adjacent records
 // before the separate factual audit. The auditor gets no drafting advice.
 const grounding=` Check each summary sentence in isolation using only its cited records. Prefer one documented action per sentence. Preserve who did what, for whom and under which limits. Never transfer a tool, result or authority between examples. Use the lead employment record to ground the heading. Write a fresh summary about the purpose of the work. Leave long lists and exact sequences of steps to the bullets. Check for twelve consecutive shared words even across punctuation. Check the letter paragraph by paragraph. Keep the documented example separate from what you would do next. Do not backfill a past decision, motive, workflow, audience or result from a job duty or company detail. Express proposed checks and their possible consequences conditionally. Keep target duties in the prospective letter unless independently documented.`
+// Keep the employer detail subordinate to a decision the job actually owns.
+const story=' Choose a decision central to the posted role. Use the company detail only if it changes that decision. Leave out price lists and peripheral policies. Distinguish a partner example from internal practice. In the opening, favor direct domain experience over an unrelated scale figure. In the letter, replace the résumé recap with one documented choice or check and why it matters here. Give the person affected a clear next step. Show how you would tell whether the change helped, when relevant. Keep proposed outcomes conditional.'
 const instructions={
  writer:strategyTask,
- critic:'Review the package against the source records.'+grounding+
+ critic:'Review the package against the source records.'+grounding+story+
    ' For each real gap, name the passage, cited ID and missing support or qualification. Check every attribution, employer, constraint and figure. Flag dense openings and implied employer workflows. Check that the opening and letter make the same case. Identify stronger evidence by ID. Do not draft new content. Return a plain text critique under 150 words.',
  revision:strategyTask+' Revise the draft in light of the critique and any structural error. For each disputed clause, verify the specific record and correct the citation or narrow or remove the claim. Preserve all qualifications. Return the complete corrected object.',
  correction:'Return ONLY a JSON array of replacement paragraphs, one per issue, e.g. [{"paragraph":2,"text":"Complete new paragraph.","ids":["id"]}]. Numbers refer to letter paragraphs starting at 1. Keep the surrounding story coherent. For copy, restructure in your own voice without repeating twelve words from any input. For evidence issues, remove the unsupported clause or replace it with a narrower documented action. Cite only records that support every historical detail in this paragraph. Keep agency, context, conditions and limitations. Separate past work from a proposed decision at this employer. Use [] for a pure proposal. Never invent a past event, motivation, business outcome or company practice. Retain the company name and one shared opening example across the letter. No greeting, signature or editorial commentary.',
  audit:planAuditTask+' Return JSON {"rows":[{"part":"summary","supported":true,"relevant":true,"reason":"explain","quotes":{"id":"verbatim source excerpt"}}]}. Include one row per unit in order with its actual part name. Use false for unsupported or irrelevant work. For EVERY record in that unit copy at least eight characters exactly from its text into quotes under that exact record id. Use {} when there are no records. Assess all the claims, not just the cited excerpts. Do not put the prospective company name in the reason. For an unsupported letter ONLY, also include issues on that row, e.g. "issues":[{"paragraph":2,"reason":"ownership"}]. List every affected paragraph by its position in passages starting at 1, once each. Pick its primary reason from history, ownership, result, company, condition, citation. Still provide the closest exact excerpts for each cited record. Reject every unsupported claim regardless of whether a correction is possible.'
 }
-const format=grounding+
- ' Put the closest documented work for this role first in ids and in the summary. Use a large recovery or savings figure only where it helps explain that work. Prefer complementary work over a string of similar examples. If company research changes what you would check or when, show how in the letter. Distinguish public terms from internal practice and preserve any conditions.'+
- ' Return JSON only. Add heading, a short professional subject of 2 to 7 words describing demonstrated experience. Avoid slogans, questions and claims of work in a new industry. No digits, titles, credentials, company names or seniority in heading. Output strategy, heading, ids, skills, summary, letter, answers. Each citation must be in ids. Include the first id in the summary. Use exact skill ids, with employment evidence in ids. Do not copy long passages. Treat preferences only as style guidance. If the source concerns another team or a partner product, do not infer internal practices. Skip weak links and use a specific job detail instead. Open with a short human moment or decision. Keep the letter focused on one choice. Preserve the source of partner examples. Pricing does not establish commission rules. Prefer directly relevant employment and one independent project if it demonstrates a missing skill. Preserve all applicable independent, AI-assisted and synthetic-data qualifiers. Do not turn a proposed improvement into a guaranteed result. Make a decision, explain why, and show who would feel the difference.'
+const format=grounding+story+
+ ' Put the closest documented work for this role first in ids and in the summary. Use a large recovery or savings figure only where it helps explain that work. Prefer complementary examples. Distinguish public terms from internal practice and preserve any conditions.'+
+ ' Return JSON only. Add heading, a short professional subject of 2 to 7 words describing demonstrated experience. Avoid slogans, questions and claims of work in a new industry. No digits, titles, credentials, company names or seniority in heading. Output strategy, heading, ids, skills, summary, letter, answers. Each citation must be in ids. Include the first id in the summary. Use exact skill ids, with employment evidence in ids. Do not copy long passages. Treat preferences only as style guidance. If the source concerns another team or a partner product, do not infer internal practices. Skip weak links and use a specific job detail instead. Open with a short human moment or decision. Keep the letter focused on one choice. Pricing does not establish commission rules. Prefer directly relevant employment and one independent project if it demonstrates a missing skill. Preserve all applicable independent, AI-assisted and synthetic-data qualifiers. Do not turn a proposed improvement into a guaranteed result. Make a decision, explain why, and show who would feel the difference.'
 const strings=(a,n,limit=800)=>Array.isArray(a)&&a.length<=n&&a.every(s=>text(s,limit))
 function question(q){shape(q,'label limit');safe(professional(q))}
 function passages(a,n){
@@ -108,10 +110,24 @@ const duties=[
   [/\b(?:revenue operations|sales operations|revops)\b/i,
    [/bookings and revenue|commercial reporting/i,/revenue retention|churn/i,/executive reporting/i]]
 ]
+// Favor concrete operating experience in the record itself. A tool in a
+// posting may surface adjacent evidence but cannot establish proficiency.
+const handoffs=[
+  [/\b(?:payments?|billing)\b/i,/\b(?:rebills?|renewals?|chargebacks?)\b/i,
+   [/billing eligibility|charges began|failed orders/i]],
+  [/\b(?:procurement|purchasing)\b/i,/\b(?:handoffs?|integrations?|reconciliation)\b/i,
+   [/product owner\b/i,/order.to.cash.*(?:data contracts|mappings)/i,/map.*billing workflows/i]],
+  [/\b(?:revenue operations|sales operations|revops)\b/i,/\b(?:crm|salesforce)\b/i,
+   [/synchronization errors.*(?:salesforce|crm)|(?:crm|salesforce).*synchronization errors/i,
+    /reporting requests.*(?:salesforce|crm)/i]]
+]
 function relevantWork(pool,role){
  const topic=duties.find(([match])=>match.test(role.title))
- if(!topic)return []
- return topic[1].map(pattern=>pool.find(e=>e.job!=='EMP-INDEPENDENT'&&pattern.test(e.text+' '+e.topics.join(' ')))).filter(Boolean)
+ const examples=pool.filter(e=>e.job!=='EMP-INDEPENDENT')
+ const core=(topic?.[1]||[]).map(pattern=>examples.find(e=>pattern.test(e.text+' '+e.topics.join(' '))))
+ const focus=handoffs.find(([title,duty])=>title.test(role.title)&&duty.test(role.description))
+ const extra=focus?focus[2].map(pattern=>examples.find(e=>pattern.test(e.text))):[]
+ return [...core,...extra].filter(Boolean)
 }
 
 // Avoid padding an experienced applicant's résumé with a capstone selected

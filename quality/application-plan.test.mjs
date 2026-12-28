@@ -92,3 +92,16 @@ test('target headlines stay out of the résumé even when the audit accepts them
  assert.ok(draft.resume.includes('PROFESSIONAL SUMMARY'))
  assert.ok(!draft.resume.includes(heading.toUpperCase()))
 })
+
+test('local timeline supplements follow the chosen bullet for the same role',async()=>{
+ const supplement={...extra('support','Checked records for missing dates.'),job:'logistics',direct:1}
+ const items=profile.items.map(i=>i.id==='mapping'?{...i,job:'retail'}:i).concat(supplement)
+ const p={...profile,items}
+ const full={...plan,selected:items,other:[]}
+ const draft=await coordinatedDraft(p,job,full,null,{questions,write:()=>result,audit:approve})
+ const lead=items.find(i=>i.id==='launch').text
+ assert.ok(draft.resume.includes(lead)&&draft.resume.includes(supplement.text))
+ assert.ok(draft.resume.indexOf(lead)<draft.resume.indexOf(supplement.text))
+ assert.deepEqual(draft.trace.sources.map(x=>x.id),[...result.ids,'support'])
+ assert.ok(!draft.trace.summary.includes('support')&&!draft.trace.letter.flat().includes('support'))
+})
