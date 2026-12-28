@@ -32,6 +32,30 @@ function leadingContext(blocks,at,note){
   const audience=/^Whether\b/i.test(note)&&/\b(?:helps|serves|supports|works with)\s+[\w-]+s\b/i.test(previous)
   return (audience||shared&&(conditional||paired.test(previous)&&paired.test(note)))?combined:note
 }
+// A qualified title can govern an entire page. Do not splice a distant
+// heading into a sentence or present one plan's terms as universal.
+const limitedTitle=/^(?:subscription terms|terms (?:of (?:use|service)|and conditions))\s*(?:[–—:-]|\bfor\b|\()/i
+const condition=/\b(?:only|eligible|eligibility|qualif\w*|appl(?:y|ies) to|limited to|if|when|unless|except|subject to|restricted to|excludes?|unavailable|not available)\b/i
+function commercialContext(blocks,note,area){
+  const matches=blocks.filter(b=>typeof b==='string'&&b.includes(note))
+  if(matches.length!==1||matches[0].indexOf(note)!==matches[0].lastIndexOf(note))return null
+  const block=matches[0],index=blocks.indexOf(block)
+  const prior=blocks[index-1],next=blocks[index+1]
+  // Preserve conditional paragraphs and directly adjacent restrictions.
+  // Never jump over an intervening sentence or trim to the note budget.
+  const scoped=contextualNote(blocks,note)
+  if(!scoped)return null
+  const limited=s=>typeof s==='string'&&condition.test(s)
+  const before=limited(prior)||typeof prior==='string'&&scoped.startsWith(prior+' ')
+  const after=limited(next)
+  const paragraph=before||after||limited(block.replace(note,' '))
+  const parts=[...(before?[prior]:[]),paragraph?block:scoped,...(after?[next]:[])]
+  if(parts.some(s=>!/[.!]$/.test(s)))return null
+  const excerpt=parts.join(' ')
+  if(excerpt.length>500||unsafe.test(excerpt)||!purchaseDetail(area,excerpt)||
+    /\b(?:not|never|cannot|unavailable|no longer|deprecated|discontinued|formerly|previously)\b/i.test(excerpt))return null
+  return excerpt
+}
 export function pickResearch(job,pages){
   const candidates=[]
   if(!Array.isArray(pages))return null
@@ -42,9 +66,10 @@ export function pickResearch(job,pages){
       !/^\d{4}-\d\d-\d\d$/.test(checkedOn)||!Number.isFinite(Date.parse(checkedOn))||
       new Date(checkedOn).toISOString().slice(0,10)!==checkedOn||Date.now()-Date.parse(checkedOn)>172800000||Date.parse(checkedOn)>Date.now())continue
     // Rank eligible statements. A question alone is not a fact.
-    const clean=blocks.slice(0,400).filter(s=>typeof s==='string'&&s.length<=2000&&!unsafe.test(s))
+    const source=blocks.slice(0,400),terms=termsPath(url)
+    if(terms&&source.some(b=>typeof b==='string'&&limitedTitle.test(b.trim())))continue
+    const clean=source.filter(s=>typeof s==='string'&&s.length<=2000&&!unsafe.test(s))
     for(const note of new Set(clean.flatMap(s=>s.split(/(?<=[.!?])\s+(?=[A-Z])/)))){
-      const terms=termsPath(url)
       if(terms&&!purchaseDetail(area,note))continue
       // A whole, exact publisher name in a commercial clause can have
       // internal capitals. Check the original text for all safety rules.
@@ -53,7 +78,9 @@ export function pickResearch(job,pages){
         /^[“"‘]|^\d+[A-Za-z]|[“”]|[a-z]{3}[A-Z][a-z]+[A-Z]|[a-z]{3}[A-Z][a-z]+\s|\.[A-Z][a-z]|[a-z][0-9][A-Z]|et al\./.test(layout))continue
       const decision=decisionFor(job,note)
       if(!decision)continue
-      const excerpt=terms?note:contextualNote(blocks.slice(0,400),note)
+      // Qualify the purchase sentence itself before adding adjacent context.
+      // Preserve the source restrictions and drop a lossy or unrelated pair.
+      const excerpt=terms?commercialContext(source,note,area):contextualNote(source,note)
       if(!excerpt)continue
       candidates.push({score:decision.score+pageFit(job,url,note),reference:{url,company:job.company.trim(),note:excerpt,checkedOn}})
     }

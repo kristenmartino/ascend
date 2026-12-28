@@ -19,13 +19,13 @@ const shape=(x,keys)=>safe(x&&typeof x==='object'&&!Array.isArray(x)&&Object.key
 // before the separate factual audit. The auditor gets no drafting advice.
 const grounding=` Check each summary sentence in isolation using only its cited records. Prefer one documented action per sentence. Preserve who did what, for whom and under which limits. Never transfer a tool, result or authority between examples. Use the lead employment record to ground the heading. Write a fresh summary about the purpose of the work. Leave long lists and exact sequences of steps to the bullets. Check for twelve consecutive shared words even across punctuation. Check the letter paragraph by paragraph. Keep the documented example separate from what you would do next. Do not backfill a past decision, motive, workflow, audience or result from a job duty or company detail. Express proposed checks and their possible consequences conditionally. Keep target duties in the prospective letter unless independently documented.`
 // Keep the employer detail subordinate to a decision the job actually owns.
-const story=' Choose one decision central to the posted role and stay with it through the close. Use the company detail only if it changes that decision. If it leads into a secondary workflow, use the posting instead. Leave out price lists and peripheral policies. Distinguish a partner example from internal practice. Open the résumé with the clearest proof of fit for the core duty. Foreground the relevant system or business process before general accomplishments. In the letter, replace the résumé recap with one documented choice or check and why it matters here. Connect past and proposed work through the problem itself. Skip stock transitions like “that distinction” and procedural lists. Show what the choice changes for a person, with a measure only if it tests the decision. Keep proposed outcomes conditional.'
+const story=' Lead the summary with the strongest supported fit for the main duty. Where documented, pair the role or domain with a concrete check, decision or system from that work. If a supporting task obscures a closer match, change the example and citation, never the level of credit. Choose one decision central to the posted role and stay with it through the close. Use the company detail only if it changes that decision. If it leads into a secondary workflow, use the posting instead. Leave out price lists and peripheral policies. Distinguish a partner example from internal practice. In the letter, replace the résumé recap with one documented choice or check and why it matters here. Connect past and proposed work through the problem itself. Skip stock transitions like “that distinction” and procedural lists. Show what the choice changes for a person, with a measure only if it tests the decision. Keep proposed outcomes conditional.'
 // The factual audit stays independent of the editorial direction.
-const voice=' Write as the applicant speaking to a colleague. Name what draws you to a specific responsibility through a choice you can support from your own work. Show why that choice matters to the person affected here. Use the posting to identify a decision the team owns when customer terms alone cannot explain it. Let the applicant’s judgment come through without inventing an anecdote or a feeling. If the same argument survives a change of employer, use a more telling duty, customer consequence or verified condition. In researchEffect explain which choice the source changed, or why the posting is stronger. A partners page cannot establish internal practice. Treat customer terms as public purchase conditions only. Keep public pricing separate from compensation and possible refunds separate from automatic entitlements. Keep the proposed action with the applicant. Do not advise a customer to delay payment or assume an exception is authorized. When responsible for client delivery, show how you would agree on an owner or deadline with the customer.'
+const voice=' Write as the applicant speaking to a colleague. Show what draws you to the work through one choice. Skip announcements of interest. Bring a consequence the reader might miss into the opening, through either a real example or a clearly proposed choice. Explain how a documented action informs that judgment, then show what the affected person could do differently. Use the posting to identify a decision the team owns when customer terms alone cannot explain it. Let the applicant’s judgment come through without inventing an anecdote or a feeling. If the same argument survives a change of employer, use a more telling duty, customer consequence or verified condition. In researchEffect explain which choice the source changed, or why the posting is stronger. A partners page cannot establish internal practice. Treat customer terms as public purchase conditions only. Keep public pricing separate from compensation and possible refunds separate from automatic entitlements. Keep the proposed action with the applicant. Do not advise a customer to delay payment or assume an exception is authorized. When responsible for client delivery, show how you would agree on an owner or deadline with the customer.'
 const instructions={
  writer:strategyTask,
  critic:'Review the package against the source records.'+grounding+story+voice+
-   ' For each real gap, name the passage, cited ID and missing support or qualification. Check every attribution, employer, constraint and figure. Flag interchangeable openings, staged problems, résumé recaps and implied employer workflows. Check that the opening and letter make the same case. Identify stronger evidence by ID. Do not draft new content. Return a plain text critique under 150 words.',
+   ' For each real gap, name the passage, cited ID and missing support or qualification. Check every attribution, employer, constraint and figure. Flag interchangeable openings, staged problems, résumé recaps and implied employer workflows. Check that the opening and letter make the same case. Compare the opening to the strongest unused employment evidence. Identify a better fit by ID only when justified. Flag a buried consequence or a plan that crowds out past work. Do not draft new content. Return a plain text critique under 150 words.',
  revision:strategyTask+' Revise the draft in light of the critique and any structural error. For each disputed clause, verify the specific record and correct the citation or narrow or remove the claim. Preserve all qualifications. Return the complete corrected object.',
  correction:'Return ONLY a JSON array of replacement paragraphs, one per issue, e.g. [{"paragraph":2,"text":"Complete new paragraph.","ids":["id"]}]. Numbers refer to letter paragraphs starting at 1. Keep the surrounding story coherent. For copy, restructure in your own voice without repeating twelve words from any input. For evidence issues, remove the unsupported clause or replace it with a narrower documented action. Cite only records that support every historical detail in this paragraph. Keep agency, context, conditions and limitations. Separate past work from a proposed decision at this employer. Use [] for a pure proposal. Never invent a past event, motivation, business outcome or company practice. Retain the company name and one shared opening example across the letter. No greeting, signature or editorial commentary.',
  audit:planAuditTask+' Return JSON {"rows":[{"part":"summary","supported":true,"relevant":true,"reason":"explain","quotes":{"id":"verbatim source excerpt"}}]}. Include one row per unit in order with its actual part name. Use false for unsupported or irrelevant work. For EVERY record in that unit copy at least eight characters exactly from its text into quotes under that exact record id. Use {} when there are no records. Assess all the claims, not just the cited excerpts. Do not put the prospective company name in the reason. For an unsupported letter ONLY, also include issues on that row, e.g. "issues":[{"paragraph":2,"reason":"ownership"}]. List every affected paragraph by its position in passages starting at 1, once each. Pick its primary reason from history, ownership, result, company, condition, citation. Still provide the closest exact excerpts for each cited record. Reject every unsupported claim regardless of whether a correction is possible.'
@@ -263,6 +263,32 @@ function openingType(paragraph){
  if(/^I(?:['’]d| would)\b/i.test(text))return 'proposal'
  if(paragraph.ids?.length)return 'example'
 }
+// One optional revision note, after factual, copy and batch checks. The
+// signals choose fixed advice only. Never replay a term from the draft.
+function letterFeedback(letter){
+ if(!Array.isArray(letter)||!letter.length||
+    !letter.every(p=>typeof p?.text==='string'&&Array.isArray(p.ids)))return
+ const edits=[],intro=letter[0].text.trim()
+ if(letter.length>=4&&letter.filter(p=>p.ids.length).length===1)
+   edits.push('Shorten the proposed workflow. Give the cited past work room to explain the decision. Preserve shared credit and all limits. Cite every past claim. Keep hypothetical outcomes conditional and pure proposals uncited.')
+ if(letter.some(p=>/^(?:what (?:draws|attracts|interests) me|i(?: am|[’']m) (?:drawn|excited))\b/i.test(p.text.trim())))
+   edits.push('Show your interest through the decision itself. Cut the generic introduction.')
+ const procedure=/^(?:before\b|at [^,.!?]{1,70}, i(?:[’']d| would)\b|i(?:[’']d| would) (?:start|begin)\b)/i
+ if(procedure.test(intro)&&letter.slice(1).some(p=>/\b(?:even if|without|otherwise|risk of)\b/i.test(p.text)))
+   edits.push('Bring the consequence forward. Show why the decision matters before describing the process.')
+ const counts=new Map()
+ for(const p of letter){
+   for(const term of p.text.toLowerCase().match(/[a-z]{5,}/g)||[]){
+     const count=(counts.get(term)||0)+1
+     counts.set(term,count)
+     if(count===6){
+       edits.push('Condense repeated explanations. Keep precise terms where a synonym would change the meaning.')
+       return edits.join(' ')
+     }
+   }
+ }
+ return edits.join(' ')
+}
 export async function hostedStrategy({profile,job,research,questions=[],models,signal,openings=new Set(),onStage=(_stage)=>{},status=(_message)=>{}}){
  checkProfile(profile)
  safe(descriptionKind(job)==='full')
@@ -315,11 +341,10 @@ export async function hostedStrategy({profile,job,research,questions=[],models,s
      const advice=avoid.length?'Where natural, avoid starting the letter with '+avoid.join(' or ')+'. ':''
      checks.push(warning+advice+'Preserve the strongest example and its attribution.')
    }
-   // Uncited paragraphs can be entirely appropriate proposals. Flag a
-   // long sequence for editing only, after every safety and copy notice.
-   if(checks.length<3&&Array.isArray(first.letter)&&first.letter.length>=4&&
-       first.letter.every(p=>Array.isArray(p?.ids))&&first.letter.filter(p=>p.ids.length).length===1)
-     checks.push('Shorten the proposed workflow. Give the reader a concrete reason to trust your judgment from the cited work. If documented, show what you weighed or checked and what it changed. Otherwise keep the outcome prospective. Preserve shared credit and all limits. Never add citations to hypothetical steps.')
+   if(checks.length<3){
+     const edit=letterFeedback(first.letter)
+     if(edit)checks.push(edit)
+   }
    const feedback=await send('critic',{brief,first})
    revision=await send('revision',{brief,first,feedback,checks})
    return validate()

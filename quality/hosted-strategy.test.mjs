@@ -488,3 +488,38 @@ test('customer terms remain labeled for drafting and audit, separate from the su
    }else assert.match(system,/what draws you/)
  }}).run()
 })
+
+test('specific editing signals stay private, preserve qualifications and never change the independent decision',async()=>{
+ const concrete=row('When two warehouse reports disagree, I would check the dates first.')
+ const repeated=row('A rebate can post twice. I would check the rebate date against the rebate request, confirm the rebate amount and trace the rebate back to the original rebate code.')
+ const stock=row('What draws me to Sample Markets is the chance to make better decisions.')
+ const history=row('At Example Retail I checked for duplicate returns.','accuracy')
+ const letter=[stock,history,repeated,concrete]
+ const {run,calls}=scenario({first:{letter},reject:'summary',inspect(stage,input,system){
+   if(['writer','critic','revision'].includes(stage))assert.match(system,/strongest supported fit/)
+   if(stage==='revision'){
+     const note=input.checks.find(c=>c.includes('Shorten the proposed workflow'))
+     assert.match(note,/generic introduction/)
+     assert.match(note,/repeated explanations/)
+     assert.match(note,/past work/)
+     assert.doesNotMatch(note,/rebate|Sample Markets|warehouse/)
+   }
+   if(stage==='audit')assert.doesNotMatch(system+JSON.stringify(input),/rebate|generic introduction|repeated explanations|strongest supported fit/)
+ }})
+ await assert.rejects(run,/Withheld after summary review/)
+ assert.deepEqual(calls,normal)
+})
+
+test('call out a late consequence without rewriting the evidence or treating every short letter as a problem',async()=>{
+ for(const [intro,flag] of [['Before introducing a new workflow, I would plan a review.',true],['At Sample Markets, I would ask about returns.',true],['A refund assigned to the wrong store can leave company totals unchanged.',false]]){
+   const letter=[row(intro),result.letter[1],row('Even if turnaround improved, I would pause the trial if credits were assigned to the wrong account.')]
+   const {run,calls}=scenario({first:{letter},inspect(stage,input){
+     if(stage==='revision'){
+       assert.equal(input.checks.some(s=>s.includes('consequence forward')),flag)
+       assert.doesNotMatch(input.checks.join(' '),/credits|refund|turnaround/)
+     }
+   }})
+   await run()
+   assert.deepEqual(calls,normal)
+ }
+})
