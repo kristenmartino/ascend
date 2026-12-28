@@ -4,6 +4,7 @@ import {editorialDirection} from './original.mjs'
 import {restoreSource} from './restore.mjs'
 import {sampleCopy,sampleGuide,sampleRequest} from './sample-copy.mjs'
 import {correctionPacket,applyCorrection} from './correction.mjs'
+import {overlapIssue,rewriteGuidance} from './letter-overlap.mjs'
 import {firstPerson,projectStatement} from './phrasing.mjs'
 import {datedTitle,coverageExamples,interveningExample,verifiedResume} from './resume.mjs'
 import {auditPacket,auditFindings} from './audit.mjs'
@@ -211,6 +212,9 @@ export async function workshop(ctx,{write,critique,revise,correct,correctUnsuppo
     result=reviewDraft(snapshot,revision)
     if(result.flags.length)return {...result,draft:null}
   }
+  const clean=t=>t.replaceAll('[CONTACT]',()=>snapshot.profile.contact).replaceAll('[NAME]',()=>snapshot.profile.name)
+  const resume=verifiedResume(snapshot,result.resumeIds,snapshot.plan.fullTimeline)
+  const repeats=()=>repeatedProse(clean(revision.coverLetter),resume)
   async function inspect(recheck){
     const packet=auditPacket(snapshot,revision)
     const rows=structuredClone(await audit?.(structuredClone(packet),recheck))
@@ -221,24 +225,34 @@ export async function workshop(ctx,{write,critique,revise,correct,correctUnsuppo
   current()
   // A single hosted repair is separate from pre-audit wording checks. Never
   // advance a verdict from the old wording or recursively repair a second veto.
+  // Merge overlap and factual objections into one edit. An incomplete
+  // verdict still blocks correctionPacket, even when the letter repeats.
+  const overlap=correctUnsupported&&repeats()
+  if(overlap){
+    findings.flags.push(overlapIssue)
+    findings.repairs.push({part:'letter',message:overlapIssue})
+  }
   const repair=correctUnsupported&&correctionPacket(request,revision,findings)
   if(repair){
-    const replacements=await correctUnsupported(structuredClone(repair))
+    const packet=structuredClone(repair)
+    if(overlap)rewriteGuidance(snapshot,packet.passages.find(p=>p.part==='letter'),resume)
+    const replacements=await correctUnsupported(packet,overlap)
     current()
     const candidate=applyCorrection(revision,repair,replacements)
     if(!candidate)return {...result,flags:findings.flags,draft:null}
     revision=candidate
     result=reviewDraft(snapshot,revision)
     if(result.flags.length)return {...result,draft:null}
+    if(repeats())return {...result,flags:[overlapIssue],draft:null}
     const second=await inspect(true)
     current()
     auditRows=second.rows
     findings=second.findings
+    if(overlap)result.rewroteLetter=true
     result.rechecked=repair.passages.map(p=>p.part)
   }
   result.flags.push(...findings.flags)
   if(result.flags.length)return {...result,draft:null}
-  const clean=t=>t.replaceAll('[CONTACT]',()=>snapshot.profile.contact).replaceAll('[NAME]',()=>snapshot.profile.name)
-  return {...result,auditRows,corrected,restored,editorialChange:edit,timelineSource:bridge?.id,coverageIds:coverage.map(e=>e.id),draft:{resume:verifiedResume(snapshot,result.resumeIds,snapshot.plan.fullTimeline),coverLetter:clean(revision.coverLetter),
+  return {...result,auditRows,corrected,restored,editorialChange:edit,timelineSource:bridge?.id,coverageIds:coverage.map(e=>e.id),draft:{resume,coverLetter:clean(revision.coverLetter),
     answers:revision.answers.slice()},notes:structuredClone(revision.notes),feedback}
 }

@@ -14,7 +14,8 @@ const origin='https://ascend-test.invalid',actor='mock',email='fixture@example.o
 const applicant=process.env.ASCEND_AUTO_FIXTURE==='1'
 const match=createHash('sha256').update(JSON.stringify(['recipient.v1',pin,email])).digest('hex')
 const original=(await readFile('signed-materials.mjs','utf8')).match(/const recipient='([0-9a-f]{64})'/)[1]
-const recheck=process.env.ASCEND_RECHECK_FIXTURE==='1'
+const overlap=process.env.ASCEND_OVERLAP_FIXTURE==='1'
+const recheck=overlap||process.env.ASCEND_RECHECK_FIXTURE==='1'
 const reason='The posting does not establish both workflows.'
 const revisedLetter='Dear team,\nI built internal reports.\n[NAME]'
 let firstReview
@@ -111,16 +112,20 @@ try{
     }
     if(recheck&&b.packet.persona==='correction'){
      const [passage]=b.packet.input.passages
-     assert.deepEqual(passage.checks,[reason])
+     if(overlap){
+       assert.match(passage.checks[0],/repeats 12/)
+       assert.match(passage.guidance,/decision/)
+       assert.equal(passage.sources[0].firstPerson,undefined)
+     }else assert.deepEqual(passage.checks,[reason])
      assert.deepEqual(passage.sources.map(s=>s.id),['report'])
      return json({id:b.ticket.id,charge:1,spending,value:JSON.stringify([{part:'letter',text:revisedLetter}])})
     }
     if(audit&&b.packet.persona==='audit'){
      const {reviewId,passages}=b.packet.input
-     const veto=recheck&&!firstReview
-     if(veto){
+     const veto=recheck&&!overlap&&!firstReview
+     if(recheck&&!firstReview){
        firstReview=reviewId
-       assert.match(passages[0].text,/both workflows/)
+       assert.match(passages[0].text,overlap?/weekly targets/:/both workflows/)
      }else if(recheck){
        assert.notEqual(reviewId,firstReview)
        assert.equal(passages[0].text,revisedLetter)
@@ -145,7 +150,7 @@ try{
       assert.equal(b.packet.input.feedback,'Check support. '.repeat(1600))
       assert.ok(b.ticket.reserve>(32000+1024)*80+4096*400)
     }
-    const draft={resume:'[CONTACT]\n• '+sampleProfile.items[0].text,coverLetter:recheck?revisedLetter.replace('[NAME]','Your team is improving both workflows.\n[NAME]'):revisedLetter,answers:[],
+    const draft={resume:'[CONTACT]\n• '+sampleProfile.items[0].text,coverLetter:overlap?'Dear team,\nI built '+sampleProfile.items[0].text.slice(6)+'\n[NAME]':recheck?revisedLetter.replace('[NAME]','Your team is improving both workflows.\n[NAME]'):revisedLetter,answers:[],
       notes:{letterIds:['report'],answerIds:[],gaps:[]}}
     return json({id:b.ticket.id,charge:1,spending,value:['writer','revision'].includes(b.packet.persona)?JSON.stringify(draft):'Keep the internal scope.'})
    }
@@ -280,6 +285,7 @@ try{
   const expected=['writer','critic','revision','audit']
   if(recheck){
     expected.push('correction','audit')
+    if(overlap)assert.match(await p.$eval('dialog[open]',e=>e.innerText),/Rewrote repeated résumé wording/)
     assert.match(await p.$eval('dialog[open]',e=>e.innerText),/repeated the full factual review · letter/)
   }
   assert.deepEqual(sends.map(x=>x.slice(1)),expected.map(stage=>[stage,undefined]))

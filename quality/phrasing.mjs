@@ -168,3 +168,12 @@ export function projectStatement(e){
   const subject=/\btrack performance\b/.test(work)?topic.replace(/ performance$/,''):topic
   return 'In an independent '+subject.toLowerCase()+' reporting project using synthetic data and AI assistance, I combined '+work+'.'
 }
+
+// Move an explicitly stated purpose to the front without turning it into
+// an outcome. Keep the complete work, simulation and assistance qualifiers.
+export function projectPurpose(e){
+  const source=projectStatement(e)
+  const m=source&&/^In an independent ([a-z ]+) reporting project using synthetic data and AI assistance, I combined ([^.!?;:]+?) to ((?:track|monitor|compare|check|investigate) [^.!?;:]+)\.$/.exec(source)
+  if(!m||/\b(?:not|never|without|unable|failed|except|only|but|to)\b/i.test(m[2]))return
+  return 'To '+m[3]+', I combined '+m[2]+' in an independent '+m[1]+' reporting project using synthetic data and AI assistance.'
+}
