@@ -387,3 +387,59 @@ test('a structural problem alongside copied summary wording stops before any cor
    assert.deepEqual(calls,normal.slice(0,-1))
  }
 })
+
+test('product roles can surface a verified decision between discovery and delivery without inventing ownership',()=>{
+ const selected=Array.from({length:12},(_,i)=>extra('record'+i,'Supported releases, QA, prioritization, discovery and planning.'))
+ for(const [description,text] of [
+   ['Run discovery and turn findings into prioritization decisions.','Interviewed internal customers to help prioritize new features.'],
+   ['Investigate root causes and manage releases through QA.','Investigated order failures and translated findings into acceptance criteria.']
+ ]){
+   const limits=['Shared contribution. No ownership of the roadmap or the integration.']
+   const example={...extra('work',text),topics:[],limits}
+   const project={...example,id:'ind',job:'EMP-INDEPENDENT'}
+   const byTag={...extra('tag','Prepared reports.'),topics:[text]}
+   const base={selected,other:[project,byTag,example]}
+   const run=(title,description)=>boundedBrief({role:{title,description},questions:[],skills:[],evidence:[...selected,...base.other]},base)
+   const brief=run('Senior Product Manager',description)
+   assert.deepEqual(brief.evidence.slice(0,5),selected.slice(0,5))
+   assert.equal(brief.evidence[5],example)
+   assert.equal(brief.evidence.length,12)
+   assert.deepEqual(brief.skills,[])
+   assert.deepEqual(run('Project Manager',description).evidence,selected)
+   assert.deepEqual(run('Product Owner','Plan releases.').evidence,selected)
+ }
+})
+
+test('a linked investigation cannot establish API development against an explicit scope limit',()=>{
+ const investigation={...extra('issue','Investigated ordering API failures using SQL and wrote acceptance criteria.'),
+   limits:['Did not implement the ordering API.'],independent:false}
+ const project={...extra('project','Built a public API in a demonstration.'),job:'EMP-INDEPENDENT',independent:true}
+ const implementation={...extra('built','Developed an inventory API.'),limits:[],independent:false}
+ const selected=[investigation,project,implementation]
+ const skills=[
+   {id:'api',label:'API development and integration',links:['issue','project']},
+   {id:'sql',label:'SQL',links:['issue']},
+   {id:'other',label:'API development',links:['issue','built']}
+ ]
+ const request={role:{title:'Product Manager',description:'Investigate root causes before releases.'},questions:[],evidence:selected,skills}
+ const brief=boundedBrief(request,{selected,other:[],skills:[]})
+ assert.deepEqual(brief.skills,[skills[1],{...skills[2],links:['built']}])
+ assert.deepEqual(brief.evidence,selected)
+ assert.deepEqual(skills[2].links,['issue','built'])
+})
+
+test('exclusions for API work do not erase unrelated support or other documented skills',()=>{
+ const links=['case']
+ const skills=[{id:'api',label:'API development and integration',links},{id:'test',label:'API testing',links}]
+ function check(limit){
+   const selected=[{...extra('case','Tested API changes.'),limits:[limit],independent:false}]
+   const req={role:{title:'Analyst',description:'Review the reports.'},questions:[],skills,evidence:selected}
+   return boundedBrief(req,{selected,other:[],skills}).skills.map(s=>s.id)
+ }
+ for(const limit of ['Never built the API.','API implementation was outside my scope.',
+  'Did not write or implement the API.','No API implementation.','I didn’t develop APIs.'])
+   assert.deepEqual(check(limit),['test'],limit)
+ for(const limit of ['No deployment ownership.','Did not build the UI but developed the API.',
+   'No API testing automation.','Never maintained API credentials.','Did not build reports. Wrote APIs.'])
+   assert.deepEqual(check(limit),['api','test'],limit)
+})

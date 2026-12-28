@@ -131,13 +131,28 @@ const handoffs=[
    [/synchronization errors.*(?:salesforce|crm)|(?:crm|salesforce).*synchronization errors/i,
     /reporting requests.*(?:salesforce|crm)/i]]
 ]
+// A product story is stronger when one employment record documents both
+// the evidence gathered and the decision it informed. Never join two records
+// to supply the missing half. Keep this behind core domain and handoff work.
+function productDecision(examples,role){
+ if(!/\bproduct (?:manager|owner)\b/i.test(role.title))return
+ const duties=responsibilities(role).slice(role.title.length)
+ if(/\bdiscovery\b/i.test(duties)&&/\bprioriti[sz]\w*/i.test(duties)){
+   const discovery=examples.find(e=>/\b(?:interviewed|discovery (?:conversations|sessions)|gathered feedback)\b/i.test(e.text)&&
+     /\bprioriti[sz]\w*/i.test(e.text))
+   if(discovery)return discovery
+ }
+ if(/\b(?:root causes?|troubleshoot\w*|investigat\w+)\b/i.test(duties)&&/\b(?:releases?|QA|acceptance criteria)\b/i.test(duties))
+   return examples.find(e=>/\b(?:investigated|diagnosed|traced)\b/i.test(e.text)&&
+     /\b(?:acceptance criteria|release readiness)\b/i.test(e.text))
+}
 function relevantWork(pool,role){
  const topic=duties.find(([match])=>match.test(role.title))
  const examples=pool.filter(e=>e.job!=='EMP-INDEPENDENT')
  const core=(topic?.[1]||[]).map(pattern=>examples.find(e=>pattern.test(e.text+' '+e.topics.join(' '))))
  const focus=handoffs.find(([title,duty])=>title.test(role.title)&&duty.test(role.description))
  const extra=focus?focus[2].map(pattern=>examples.find(e=>pattern.test(e.text))):[]
- return [...core,...extra].filter(Boolean)
+ return [...core,...extra,productDecision(examples,role)].filter(Boolean)
 }
 
 // Avoid padding an experienced applicant's résumé with a capstone selected
@@ -150,6 +165,26 @@ export function previewLearning(base){
    item.selected=item.selected&&signals.length>0
  }
  return learning
+}
+
+// A general skill can link to related work for context. Investigating a
+// failure does not establish development if the source disclaims it.
+function excludesApiWork(limit){
+ // Keep a negation attached to its own clause and action. An unrelated
+ // limit on deployment, support or authority cannot undo documented work.
+ const negative=/\b(?:did not|didn['’]t|never)\s+(?:(?:write|maintain|test|design|own)\s+(?:or|and)\s+)?(?:implement(?:ed)?|develop(?:ed)?|build|built|write|wrote)\b/i
+ for(const clause of limit.split(/[.;,\n]|\b(?:but|however)\b/i)){
+   const action=negative.exec(clause)
+   if(action&&/^[^.;]{0,60}\bAPIs?\b/i.test(clause.slice(action.index+action[0].length)))return true
+   if(/\bno (?:direct |personal )?API (?:implementation|development)\b/i.test(clause)||
+      /\bAPI (?:implementation|development) (?:was |is )?(?:out of scope|outside (?:my |the )?scope|handled by others)\b/i.test(clause))return true
+ }
+ return false
+}
+function usableLink(skill,record){
+ if(!record)return false
+ if(!/\bAPI (?:development|implementation)\b/i.test(skill.label))return true
+ return !record.limits?.some(excludesApiWork)
 }
 
 export function boundedBrief(request,base){
@@ -197,7 +232,7 @@ export function boundedBrief(request,base){
    if(ids.length===12)break
  }
  const evidence=ids.map(id=>request.evidence.find(e=>e.id===id)).filter(Boolean)
- const skills=request.skills.map(s=>({...s,links:s.links.filter(id=>ids.includes(id))}))
+ const skills=request.skills.map(s=>({...s,links:s.links.filter(id=>usableLink(s,evidence.find(e=>e.id===id)))}))
    .filter(s=>s.links.some(id=>evidence.some(e=>e.id===id&&!e.independent)))
    .sort((a,b)=>Number(base.skills.some(s=>s.id===b.id))-Number(base.skills.some(s=>s.id===a.id))).slice(0,24)
  return {role:{...role,description},source,preferences,questions,evidence,skills}
