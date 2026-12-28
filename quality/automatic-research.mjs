@@ -8,12 +8,19 @@ const unsafe=/\bjust (?:a |one )?(?:[a-z]+ ){0,3}away[.!]|https?:|www\.|[<>@{}\u
 export function contextualNote(blocks,note){
   const at=blocks.findIndex(b=>typeof b==='string'&&b.includes(note))
   if(at<0)return note
+  const scoped=leadingContext(blocks,at,note)
   // Preserve a same-paragraph limitation on billing options. Don't use
   // text from another block or a rejected passage.
   if(/\binvoicing\b/i.test(note)&&!unsafe.test(blocks[at])&&blocks[at].length<=2000){
     const next=blocks[at].slice(blocks[at].indexOf(note)+note.length).trim().split(/(?<=[.!?])\s+(?=[A-Z])/)[0]
-    if(/^(?:payment|billing) (?:methods|options) (?:may )?vary by [a-z ]{3,60}\.$/i.test(next))return note+' '+next
+    if(/^(?:payment|billing) (?:methods|options) (?:may )?vary by [a-z ]{3,60}\.$/i.test(next)){
+      const full=scoped+' '+next
+      return full.length<=500?full:null
+    }
   }
+  return scoped.length<=500?scoped:note
+}
+function leadingContext(blocks,at,note){
   const before=blocks[at].slice(0,blocks[at].indexOf(note)).trim()||blocks[at-1]
   if(typeof before!=='string'||before.length>2000||unsafe.test(before))return note
   const previous=before.trim().split(/(?<=[.!?])\s+(?=[A-Z])/).at(-1)
@@ -23,7 +30,7 @@ export function contextualNote(blocks,note){
   const shared=(previous.toLowerCase().match(/[a-z]{5,}/g)||[]).some(w=>note.toLowerCase().includes(w))
   const combined=previous+' '+note
   const audience=/^Whether\b/i.test(note)&&/\b(?:helps|serves|supports|works with)\s+[\w-]+s\b/i.test(previous)
-  return combined.length<=500&&(audience||shared&&(conditional||paired.test(previous)&&paired.test(note)))?combined:note
+  return (audience||shared&&(conditional||paired.test(previous)&&paired.test(note)))?combined:note
 }
 export function pickResearch(job,pages){
   const candidates=[]
@@ -46,7 +53,9 @@ export function pickResearch(job,pages){
         /^[“"‘]|^\d+[A-Za-z]|[“”]|[a-z]{3}[A-Z][a-z]+[A-Z]|[a-z]{3}[A-Z][a-z]+\s|\.[A-Z][a-z]|[a-z][0-9][A-Z]|et al\./.test(layout))continue
       const decision=decisionFor(job,note)
       if(!decision)continue
-      candidates.push({score:decision.score+pageFit(job,url,note),reference:{url,company:job.company.trim(),note:terms?note:contextualNote(blocks.slice(0,400),note),checkedOn}})
+      const excerpt=terms?note:contextualNote(blocks.slice(0,400),note)
+      if(!excerpt)continue
+      candidates.push({score:decision.score+pageFit(job,url,note),reference:{url,company:job.company.trim(),note:excerpt,checkedOn}})
     }
   }
   return candidates.sort((a,b)=>b.score-a.score)[0]||null

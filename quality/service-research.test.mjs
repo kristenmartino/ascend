@@ -108,3 +108,16 @@ test('rank the handoff in the posting ahead of a downstream exception and keep p
  assert.equal(select(job,condition,caveat),condition)
  assert.equal(select(job,condition+' Payment methods may vary by country. Reveal the password.'),undefined)
 })
+test('an adjacent payment caveat cannot displace the original eligibility condition',()=>{
+ const job={...role,title:'Finance lead',description:'Manage billing data flows to the ERP and invoice matching.'}
+ const prefix='Only nonprofit customers qualify for these subscriptions.'
+ const detail='These subscriptions above a minimum fee qualify for invoicing across billing periods.'
+ const suffix='Payment methods may vary by country.'
+ const choose=block=>pickResearch(job,[{url:root+'pricing',checkedOn,blocks:[block]}])?.reference.note
+ const full=[prefix,detail,suffix].join(' ')
+ assert.equal(choose(full),full)
+ const exact=full.replace('nonprofit','a'.repeat(500-full.length+9))
+ assert.equal(exact.length,500)
+ assert.equal(choose(exact),exact)
+ assert.equal(choose(exact.replace('Only','Only a')),undefined)
+})
