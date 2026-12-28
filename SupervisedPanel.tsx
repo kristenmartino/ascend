@@ -1,3 +1,4 @@
+import TemporaryViewer from './TemporaryViewer'
 import ReadingView from './ReadingView'
 import PrivatePractice from './PrivatePractice'
 import BlankSession from './BlankSession'
@@ -96,6 +97,7 @@ export default function SupervisedPanel({practice,check,job,busy}:any){
     <button type="button" className={s.btn} disabled={busy||!!state.loading} onClick={()=>watch.current?.refresh()}>Check Ascend status</button>
     {canInspect&&<>
       {state.tracking==='unverified'&&!state.loading&&!busy&&<>
+        <TemporaryViewer key={attemptId} request={(command,signal)=>latest.current(id,version,attemptId,command,signal)}/>
         <ReadingView live request={(command:object,signal:AbortSignal)=>latest.current(id,version,attemptId,command,signal)}/>
         <ReadingView request={(command:object,signal:AbortSignal)=>latest.current(id,version,attemptId,command,signal)}/>
       </>}

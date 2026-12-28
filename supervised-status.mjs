@@ -1,6 +1,7 @@
 // An applicant can read only the journal entry for the current saved attempt.
 // Blank sessions are separate. A trusted attended host may focus an existing
 // prompt on a running attempt, never an uncertain or completed attempt.
+import {viewerParent,viewerReply} from './viewer-state.mjs'
 import {frameKey,viewMode,viewCommand,viewReply} from './reading-state.mjs'
 import {sessionForBrowser} from './browser-owner.mjs'
 import {attendedBinding} from './attended-window.mjs'
@@ -106,6 +107,7 @@ export async function statusOnly(input,store,applicant=matchesRecipient,inspect=
     // from the authenticated workspace and stop on a stale or replaced record.
     if(job.dispatch?.id!==input.attemptId)return closed
     const reading=viewMode(input.action)
+    const viewer=!!reading&&input.action.startsWith('viewer-')
     const live=!!reading&&input.action.startsWith('live-')
     const mode=reading||(browserAction(input.action)?browserModes[input.action]:null)
     let session
@@ -128,28 +130,31 @@ export async function statusOnly(input,store,applicant=matchesRecipient,inspect=
       }
     }else if(focus)return closed
     else if(mode){
+      const operation=viewer?host?.viewer:live?host?.live:reading?host?.view:host?.run
       if(!host?.project||!pin.start||!pin.head||tracking!=='unverified'||job.dispatch.state!=='uncertain'||
-        !boardMatches(job.url,host.board)||typeof (live?host.live:reading?host.view:host.run)!=='function')return closed
+        !boardMatches(job.url,host.board)||typeof operation!=='function')return closed
       const {url,title,company,reqId}=job
       if(![url,title,company,reqId].every(x=>typeof x==='string'&&x.trim()))return closed
       if(reading){
         session=host.sessionBinding()
         if(!frameKey(session)||host.disconnected?.())return closed
       }
-      const scope=live?['ascend.live-blank.v1',session]:reading?['ascend.sealed-form.v1',session]:['ascend.blank.v1']
+      const scope=viewer?['ascend.viewer.v1',session]:live?['ascend.live-blank.v1',session]:reading?['ascend.sealed-form.v1',session]:['ascend.blank.v1']
       const binding=createHash('sha256').update(JSON.stringify([...scope,host.project,owner,
         input.id,input.revision,input.version,input.attemptId,pin.start,pin.head,pin.digest])).digest('hex')
       const invoke=mode=>{
         const options={mode,binding,job:{url,title,company,reqId}}
-        if(!reading)return host.run(options)
         const command=mode==='scroll'?{...options,frame:input.frame,direction:input.direction}:options
-        return live?host.live(command):host.view(command)
+        return operation.call(host,command)
       }
-      // Compensate only for an explicit open, always using the original
+      // Compensate for a failed open or ticket renewal using the original
       // binding. Never close a different session after an account switch.
-      if(mode==='open')cleanup=()=>invoke('close')
+      if(mode==='open'||viewer&&mode==='renew')cleanup=()=>invoke('close')
       const value=await invoke(mode)
-      if(reading){
+      if(viewer){
+        if(!viewerReply(value,mode))return closed
+        result.viewer=value
+      }else if(reading){
         if(!viewReply(value,mode,input.frame,live))return closed
         if(live)result.live=value
         else result.view=value
@@ -209,6 +214,7 @@ async function serve(req,res,attachedForRequest){
   const auth=req.headers.authorization
   if(!base||!key||!/^Bearer [^\s]+$/.test(auth||''))return res.status(401).end()
   if(!allowed(req.body))return res.status(423).json(closed)
+  if(req.body.action?.startsWith('viewer-')&&origin!==viewerParent)return res.status(403).end()
   let channel
   try{
     const reader=readChannel(()=>{
@@ -221,6 +227,7 @@ async function serve(req,res,attachedForRequest){
       project:base,
       sessionBinding:()=>sessionForBrowser(base,store.owner(),auth),
       disconnected:()=>req.aborted||res.destroyed,
+      viewer:async options=>(await import('./viewer-browser.mjs')).viewerBrowser(options),
       live:async options=>(await import('./live-browser.mjs')).liveBrowser(options),
       view:async options=>(await import('./readonly-browser.mjs')).readOnlyBrowser(options),
       // Resolve only inside the verified, running, original-owner branch.
