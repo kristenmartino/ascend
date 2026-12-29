@@ -273,9 +273,9 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
   if(!pin||typeof pin!=='string')return hold
   // Bind an independent authenticated history read to each pipeline snapshot.
   // The DB validates the pin against history changes in both locking RPCs.
-  async function check(current,job,runId){
+  async function check(current,job,runId,history){
     try{
-      const items=await store.history()
+      const items=history??await store.history()
       bindHistory(current.data,{owner,session:pin,revision:current.revision,items,
         complete:true,current:()=>store.candidate(owner)&&budget.canSend()})
       if(previous){
@@ -370,13 +370,23 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
   guard.budget={...budget,canSend:()=>current()&&!checking}
   if(deferred){
     guard.preparing=preparing
-    const refresh=async live=>{
+    const refresh=async (live,mark=()=>{})=>{
+      mark('account')
       if(!preparing()||!live()||await store.account()!==actor)throw Error('Held')
-      const fresh=await store.read()
+      // These reads are independent after authentication. Never reuse a
+      // previous batch. The transaction still locks the revision and epoch.
+      if(!preparing()||!live())throw Error('Held')
+      mark('refresh')
+      const [fresh,latest,history]=await Promise.all([
+        store.read(),store.log.head(run.url),store.history()
+      ])
+      mark('workspace')
       const job=fresh?.data.jobs.find(j=>j.id===input.id)
       if(fresh?.revision!==row.revision||!isDeepStrictEqual(original,job)||workspacePaused(fresh.data)||
-        (await store.log.head(run.url))?.event_id!==head.event_id||!await check(fresh,job)||
         job.postingInfo?.validThrough&&!(Date.parse(job.postingInfo.validThrough)>Date.now()))throw Error('Held')
+      mark('history')
+      if(latest?.event_id!==head.event_id||!history||!await check(fresh,job,undefined,history))throw Error('Held')
+      mark('liveness')
       if(!preparing()||!live())throw Error('Held')
     }
     // Recheck before entering the first value or making a city lookup.
@@ -388,16 +398,21 @@ async function attempt(store,input,actor,send,budget,owner,inspect){
       await refresh(preparing)
       return true
     }
-    guard.beforeUpload=async(live,verify)=>{
-      await refresh(live)
-      // The live form can change while the independent reads are in flight.
-      if(!preparing()||!live()||await verify()!==true)throw Error('Form changed')
+    guard.beforeUpload=async(live,refreshViewer,mark=()=>{})=>{
+      await refresh(live,mark)
+      // Keep the same viewer alive through reservation. The worker rechecks
+      // the original form locally before attachment and at file transfer.
+      if(!preparing()||!live()||await refreshViewer()!==true)throw Error('Viewer closed')
+      mark('packet')
       start=await store.log.startUpload(owner,row.revision,reserved.data,entry,()=>{
         // No await between this final lifetime check and beginning the RPC.
+        mark('liveness')
         if(!preparing()||!live())return false
         requested=true
+        mark('transaction')
         return true
-      })
+      },mark)
+      mark('committed')
       authorized=true
       if(!current()||!live())throw Error('Held')
       return true

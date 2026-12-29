@@ -39,10 +39,10 @@ export async function releaseStore(store,input,phase,actor,channel,budget){
   if(phase==='check')return {ready:true}
   // The read above issues nothing. Only the upload transaction may
   // append a decision and its one successor to the proven history.
-  const bounded={mode:'delivery',expires:channel.expires,async call(op,args,ms){
+  const bounded={mode:'delivery',expires:channel.expires,async call(op,args,ms,mark){
     if(member_id!==args.member_id)deny()
     if(op==='deferred_start'&&args.expected===input.revision&&args.entry.payload.reviewDigest===input.reviewDigest&&
-       args.entry.payload.id===input.id)return channel.call('eighth_start',args,ms)
+       args.entry.payload.id===input.id)return channel.call('eighth_start',args,ms,mark)
     if(op==='delivery_result')return channel.call('eighth_result',args,ms)
     if(op==='project_reserved')return channel.call('project_eighth',args,ms)
     if(['delivery_head','delivery_start'].includes(op))return channel.call(op,args,ms)

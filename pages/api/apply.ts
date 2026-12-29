@@ -5,7 +5,7 @@ import {completeInView} from '../../completion-server.mjs'
 import {media} from '../../completion-view.mjs'
 import {receiptSyncHold,canRecover} from '../../recovery-policy.mjs'
 import type {NextApiRequest,NextApiResponse} from 'next'
-import {submissionHold,pauseMessage,workspacePaused} from '../../submission-pause.mjs'
+import {otherApplicationsHeld,submissionHold,pauseMessage,workspacePaused} from '../../submission-pause.mjs'
 import {deliverSingle,reconcile,workspaceStore} from '../../application-service.mjs'
 import {requestBudget} from '../../delivery-budget.mjs'
 import {submitApplication,inspectDirect,inspectAttended} from '../../employer-browser.mjs'
@@ -48,6 +48,8 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse){
   const origin=process.env.ASCEND_APPLICATION_ORIGIN
   if(!origin||!origin.startsWith('https://')||req.headers.origin!==origin||
      req.headers['sec-fetch-site']!=='same-origin')return res.status(403).end()
+  // Other destinations and legacy sends remain on hold, even on a stale client.
+  if(otherApplicationsHeld&&!recovery&&!scoped)return res.status(423).json({error:'This application is on hold.'})
   const delivery=process.env.ASCEND_DELIVERY_DB, recoveryDb=process.env.ASCEND_RECOVERY_DB
   if(!delivery||!recoveryDb||delivery===recoveryDb)return res.status(503).end()
   const budget=requestBudget(undefined,scoped)

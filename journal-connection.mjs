@@ -53,9 +53,9 @@ export function connection(base,mode,config,connect=postgres){
     closed=true
     if(client)await client.end({timeout:0}).catch(()=>{})
   }
-  async function run(callback,ms){
+  async function run(callback,ms,mark){
     if(closed||!Number.isSafeInteger(ms)||ms<=0||ms>4000||account.expires<=Date.now())refuse()
-    let timer
+    let timer,elapsed=false
     try{
       client??=connect(options)
       return await Promise.race([
@@ -64,13 +64,21 @@ export function connection(base,mode,config,connect=postgres){
           if(closed||row?.login!==role||row?.acting!==role)refuse()
           return callback(sql)
         }),
-        new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error()),ms)})
+        new Promise((_,reject)=>{timer=setTimeout(()=>{elapsed=true;reject(Error())},ms)})
       ])
-    }catch{await close();refuse()}finally{clearTimeout(timer)}
+    }catch(error){
+      // A timeout may hide a commit. Categorize it without retaining
+      // the exception, SQL or data. Never retry a reservation.
+      await close()
+      if(mark)mark(elapsed?'db_deadline':error?.code==='57014'?'db_cancelled':
+        error?.code==='55P03'?'db_locked':error?.code==='42501'?'db_access':
+        error?.code==='P0001'?'db_refused':'db_unavailable')
+      refuse()
+    }finally{clearTimeout(timer)}
   }
   return Object.freeze({
     mode,expires:account.expires,close,
-    async call(operation,body,ms){
+    async call(operation,body,ms,mark){
       const allowed=operations[mode]
       if(typeof operation!=='string'||!Object.hasOwn(allowed,operation)||!body)refuse()
       const keys=('member_id '+allowed[operation]).trim().split(' ')
@@ -88,7 +96,7 @@ export function connection(base,mode,config,connect=postgres){
         const rows=await sql.unsafe(statement,args)
         if(!Array.isArray(rows)||rows.length>1)refuse()
         return rows[0]?.value
-      },ms)
+      },ms,operation==='eighth_start'?mark:undefined)
     }
   })
 }

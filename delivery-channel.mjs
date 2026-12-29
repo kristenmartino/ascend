@@ -21,16 +21,15 @@ export function workerChannel(run,current){
     await writeFile(path(file+'.tmp'),bytes(value),{mode:0o600})
     await rename(path(file+'.tmp'),path(file))
   }
-  async function request(type,value=null,verify){
+  async function request(type,value=null){
     if(busy||!alive()){lost=true;stop()}
     busy=true
     try{
       const id=key(),n=++seq
       await send('event',{run,id,n,type,value,at:Date.now()})
       if(type==='result')return
-      let challenged=false
       while(alive()){
-        const name=path('decision-'+id+(challenged?'-final':''))
+        const name=path('decision-'+id)
         const data=await readFile(name).catch(e=>{if(e.code!=='ENOENT')stop()})
         if(!data){await sleep(40);continue}
         if(data.length>180000)stop()
@@ -39,13 +38,6 @@ export function workerChannel(run,current){
         await unlink(name)
         if(!alive()||!fields(reply,'at,id,n,run,value')||reply.run!==run||reply.n!==n||
            reply.id!==id||!currentTime(reply.at))stop()
-        if(reply.value==='verify'){
-          if(challenged||type!=='upload'||typeof verify!=='function'||await verify()!==true||!alive())stop()
-          challenged=true
-          await send('verified-'+id,{run,id,n,at:Date.now()})
-          continue
-        }
-        if(type==='upload'&&!challenged)stop()
         if(type!=='attached'&&reply.value!==true)stop()
         return reply.value
       }
@@ -74,6 +66,9 @@ const stages=new Set([
   'application_request','application_request_timeout','application_response','application_verification'
 ])
 const report=stage=>console.warn('Greenhouse delivery stopped',stage)
+const uploadChecks=new Set(['account','refresh','workspace','history','liveness',
+  'packet','transaction','declined','readback','committed','db_deadline','db_cancelled',
+  'db_locked','db_access','db_refused','db_unavailable'])
 
 // An acknowledgement is valid for one exact step in one sandbox. The
 // live guard stays in the Ascend process, including the upload recheck.
@@ -88,7 +83,7 @@ export async function coordinate({box,run,packet,guard,viewer,progress,grant,cur
     if(buffer.length>max)stop()
     return JSON.parse(buffer)
   }
-  const steps=['ready','attached','form','fill','answers','upload','attachedFile','checking','application']
+  const steps=['ready','attached','form','fill','answers','attachedFile','checking','application']
   let n=0,previous='',lastGrant=0,mayHaveSent=false
   const renew=async()=>{
     requireLive()
@@ -131,10 +126,10 @@ export async function coordinate({box,run,packet,guard,viewer,progress,grant,cur
       phase='channel_'+steps[n]
       previous=id
       n++
-      const reply=async(data,final=false)=>{
+      const reply=async data=>{
         requireLive()
         const content=bytes({run,n,id,at:Date.now(),value:data})
-        await box.writeFiles([{path:path('decision-'+id+(final?'-final':'')),content,mode:0o600}],{signal})
+        await box.writeFiles([{path:path('decision-'+id),content,mode:0o600}],{signal})
         requireLive()
       }
       if(type==='ready')await renew()
@@ -146,28 +141,24 @@ export async function coordinate({box,run,packet,guard,viewer,progress,grant,cur
         continue
       }else if(type==='fill'){
         if(await guard.beforeFill()!==true||!guard.preparing())stop()
-      }else if(type==='upload'){
-        let checked=false,entered=false
-        const verify=async()=>{
-          if(entered||!ready())stop()
-          entered=true
-          await reply('verify')
-          const start=performance.now()
-          while(ready()&&performance.now()-start<4400){
-            const proof=await read('verified-'+id,256)
-            if(proof){
-              if(!fields(proof,'at,id,n,run')||proof.run!==run||proof.n!==n||proof.id!==id||!currentTime(proof.at))stop()
-              checked=true
-              return true
-            }
-            await sleep(65,undefined,{signal})
-          }
-          stop()
+      }else if(type==='answers'){
+        // Reserve the one reviewed attempt while the form is still local.
+        // No file has been attached. No intercepted POST waits for an RPC.
+        if(!guard.preparing()||await progress('answers')!==true)stop()
+        const mark=key=>{if(uploadChecks.has(key))phase='upload_'+key}
+        let refreshed=false
+        const refreshViewer=async()=>{
+          phase='review_viewer'
+          if(refreshed)stop()
+          await renew()
+          refreshed=true
+          return ready()
         }
-        if(!guard.preparing()||await guard.beforeUpload(ready,verify)!==true||!checked||!guard.budget.canSend())stop()
-        phase='channel_upload_reply'
-        await reply(true,true)
-        phase='channel_after_upload'
+        phase='review_reserve'
+        if(await guard.beforeUpload(ready,refreshViewer,mark)!==true||!refreshed||!guard.budget.canSend())stop()
+        phase='review_acknowledgement'
+        await reply(true)
+        phase='review_attachment'
         continue
       }else if(type==='application'){
         if(!guard.budget.canSend()||![true,undefined].includes(await guard.beforeApplication())||!guard.budget.canSend())stop()

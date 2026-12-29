@@ -5,8 +5,8 @@ export const media='application/x-ndjson'
 export const stages=['opening','form','answers','attached','checking']
 export const captions=[
   'Opening the reviewed application in Ascend’s browser…',
-  'Form checked. Filling your six approved answers…',
-  'Six answers verified. Checking contact details and résumé…',
+  'Form checked. Filling your answers and contact details…',
+  'Six answers verified. Preparing your résumé…',
   'Résumé attached. Checking the completed form…',
   'Résumé uploaded. Waiting for Greenhouse to start the application request. Do not resend.'
 ]

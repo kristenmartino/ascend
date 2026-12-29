@@ -56,10 +56,10 @@ export function journal(base,apiKey,token,request=fetch,timeout=()=>4000,member=
     if(claims.role!=='ascend_delivery'||!uuid(member_id)||claims.sub!==member_id)fail()
     return true
   }
-  async function call(operation,body){
+  async function call(operation,body,mark){
     delivery(body.member_id)
     try{
-      if(typeof token==='object')return await token.call(operation,body,timeout())
+      if(typeof token==='object')return await token.call(operation,body,timeout(),mark)
       const response=await request(base+'/rest/v1/rpc/'+operation,{
         method:'POST',cache:'no-store',redirect:'error',
         headers:{apikey:apiKey,Authorization:'Bearer '+token,'Content-Type':'application/json'},
@@ -98,12 +98,13 @@ export function journal(base,apiKey,token,request=fetch,timeout=()=>4000,member=
     },
     // The applicant-only deferred path receives no reusable pin. All three
     // writes commit together. Failure after entering the RPC is ambiguous.
-    async startUpload(member_id,expected,proposed,event,enter){
+    async startUpload(member_id,expected,proposed,event,enter,mark=()=>{}){
       if(!delivery(member_id)||!canFinish()||(![68,70,73].includes(expected)&&!(afterEight(expected)&&event.seq===24&&event.payload?.decisionId&&event.payload?.previousResult&&event.payload?.retryOf))||event.kind!=='start'||
         !await reviewed(proposed,event))fail()
       const entry={...event,destination:key(event.destination)}
       if(!canFinish()||!enter())fail()
-      const row=await call('deferred_start',{member_id,expected,proposed,entry})
+      const row=await call('deferred_start',{member_id,expected,proposed,entry},mark)
+      mark(row===undefined?'declined':'readback')
       if(!sameEvent(row?.reservation,entry)||row?.authorized!==true)fail()
       const ms=row.dispatch_ms, now=Date.now()
       if(!Number.isSafeInteger(ms)||Math.abs(ms-now)>15000||!canFinish(Math.max(now,ms)))fail()
