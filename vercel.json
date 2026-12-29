@@ -1,0 +1,7 @@
+{
+  "git": {
+    "deploymentEnabled": {
+      "benchmark/68-offline-opportunity-scoring": false
+    }
+  }
+}
