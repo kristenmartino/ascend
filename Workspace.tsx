@@ -186,7 +186,11 @@ export default function Workspace({practice,supervisedStatus,manualReview,oneRev
   },[view,filter,jobs,weights,day,privateRole,privatePanel])
   const start = Math.max(0,Math.min(page, Math.ceil(list.length/pageSize)-1))*pageSize
   const filtered = !!(filter.stage || filter.source || filter.track || filter.q)
-  const props = {practice,supervisedStatus,manualReview,oneReview,reviewRole,recoverAttempt,data,actor,busy,error,save,done,close:()=>setModal('')}
+  function closeDialog(tracked=false) {
+    setModal('')
+    if(tracked===true&&!hub.saving&&leavePlanner()&&leaveReview())refresh()
+  }
+  const props = {practice,supervisedStatus,manualReview,oneReview,reviewRole,recoverAttempt,data,actor,busy,error,save,done,close:closeDialog}
   const title = view === 'Review' ? 'Application review' : view
   const stageOptions = view==='Today' ? ['Saved','Preparing','Approved','Due'] : view === 'Review' ? ['Saved','Preparing',...(privateRole?.status==='Approved'?['Approved']:[])] : [...stages,'Due']
   const shell = useRef<HTMLElement>(null)
@@ -513,7 +517,14 @@ function Role({practice,supervisedStatus,manualReview,oneReview,reviewRole,perso
   const last=versions[versions.length-1]
   const approved=original?.status==='Approved' && job.status==='Approved'
   const revised=approved&&['title','company','url','reqId',...Object.keys(materials)].some(k=>job[k]!== (original[k]??''))
-  const reviewEndpoint=manualReview?.ids.includes(original?.id)?manualReview.request:undefined
+  // Keep the receipt visible until dismissal. Reload from the server once
+  // when the confirmed job closes, never increment counters optimistically.
+  const tracked=useRef(false)
+  const reviewEndpoint=manualReview?.ids.includes(original?.id)?async(...args:any[])=>{
+    const result=await manualReview.request(...args)
+    if(args[0]==='approveOnce'&&result.detail==='verified')tracked.current=true
+    return result
+  }:undefined
   const canSubmit=!!reviewEndpoint||approved&&!revised
   const canRecordExternal=!submitted&&!lockedRun(original)&&original?.dispatch?.state!=='confirmed'
   const fit=scoreJob(job,data.weights)
@@ -596,7 +607,7 @@ function Role({practice,supervisedStatus,manualReview,oneReview,reviewRole,perso
     edit(current=>({...current,...values,...(!values.tailoring&&current.tailoring&&Object.keys(values).some(k=>['resume','coverLetter','title','company','description'].includes(k))?{tailoring:{...current.tailoring,edited:true}}:{})}))
     setDirty(true);report('');copyLabel('');match('')
   }
-  function cancel() { if((!dirty&&!paste&&!flow.edited) || window.confirm('Discard your unsaved changes?')){stopRead();close()} }
+  function cancel() { if((!dirty&&!paste&&!flow.edited) || window.confirm('Discard your unsaved changes?')){stopRead();close(tracked.current)} }
   const manualMaterials=!flow.held&&!flow.renewing&&flow.active&&flow.same&&!flow.reading&&!flow.canPreview&&
     (section===steps[0]||section===steps[1])&&materialsFallback(flow.check)
   async function commit(action='save'){
