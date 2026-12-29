@@ -33,7 +33,7 @@ test('reviewed builds require an explicit workspace opt-in, one send and current
   const {windowRequest,releaseStore}=await import('./release-service.mjs')
   hook.deregister()
   const {formKey}=await import('./release-window.mjs')
-  const input={intent:'apply-now',approval:'approve-and-apply',scope:'single',revision:83,id:'fictional',version:2,
+  const input={intent:'apply-now',approval:'approve-and-apply',scope:'single',revision:85,id:'fictional',version:2,
     destination:url,email:'applicant@example.invalid',screen:{digest:formKey,letter:false,answers:Array(6).fill('test'),at:Date.now()},reviewDigest:'a'.repeat(64)}
   for(const phase of ['check','send']){
     assert.equal(windowRequest(input,phase),true)
@@ -42,7 +42,7 @@ test('reviewed builds require an explicit workspace opt-in, one send and current
       assert.equal(windowRequest({...input,...change},phase),false)
     let calls=0
     const store={held:false,candidate:()=>true,owner:()=>1,account:async()=>input.email,
-      read:async()=>({revision:83,data:{automatedSubmissionsPaused:true,jobs:[]}})}
+      read:async()=>({revision:85,data:{automatedSubmissionsPaused:true,jobs:[]}})}
     await assert.rejects(releaseStore(store,input,phase,input.email,{mode:'delivery',expires:Date.now()+600000,call(){calls++}},{}))
     assert.equal(calls,0)
   }

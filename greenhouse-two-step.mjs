@@ -235,7 +235,7 @@ export function twoStepShape(pair=null,probe=false,uploading=false){
 }
 // Observe the exact control on the original form. A delegated handler can
 // consume the click before it reaches the button or a native submit event.
-function observeButton(original){
+function observeButton(original,contact){
   const form=document.querySelector('form#application-form')
   const button=form?.querySelector('button[type=submit]')
   let armed=false,clicks=0,wrong=false,invalid=false
@@ -271,8 +271,24 @@ function observeButton(original){
       if(x<0||y<0||x>=innerWidth||y>=innerHeight||rect.width<4||rect.height<4)return 'blocked'
       const hit=document.elementFromPoint(x,y)
       if(!hit||!button.contains(hit)||hit.closest('a,input,select,textarea,iframe,[contenteditable=true]'))return 'blocked'
-      if(action==='sample')return {x,y}
-      if(x!==point.x||y!==point.y||!button.matches(':hover'))return 'moving'
+      if(action==='sample')return {x,y,scrollX,scrollY}
+      // The upload removes the file input, but the four contact fields
+      // must still contain the reviewed values at the final hit test.
+      if(contact){
+        for(const [id,value] of [['first_name',contact.first],['last_name',contact.last],
+                                  ['email',contact.email],['phone',contact.phone]]){
+          const inputs=form.querySelectorAll('input#'+id)
+          const input=inputs[0]
+          if(inputs.length!==1||input.form!==form||input.disabled||!input.validity.valid)return 'changed'
+          if(id==='phone'){
+            const digits=input.value.replace(/\D/g,'')
+            if(!/^[+(). 0-9-]+$/.test(input.value)||(digits!==value&&digits!=='1'+value))return 'changed'
+          }else if(input.value!==value)return 'changed'
+        }
+      }
+      if(scrollX!==point.scrollX||scrollY!==point.scrollY)return 'scrolling'
+      if(x!==point.x||y!==point.y)return 'moving'
+      if(!button.matches(':hover'))return 'hover'
       armed=true
       return 'armed'
     }
@@ -315,6 +331,9 @@ function clickProblem(state){
     case 'changed':return 'application_form_changed'
     case 'disabled':return 'application_button_disabled'
     case 'moving':return 'application_button_moving'
+    case 'scrolling':return 'application_button_scrolling'
+    case 'hover':return 'application_hover_lost'
+    case 'timeout':return 'application_target_timeout'
     case 'blocked':return 'application_button_blocked'
     case 'multiple':return 'application_click_multiple'
     case 'off_target':return 'application_click_off_target'
@@ -325,13 +344,15 @@ function stepProblem(step){
   return step==='validation'?'application_invalid':
     step==='email'?'application_email':step==='login'?'application_login':'application_verification'
 }
-// Wait for the center to settle after scrolling and again after hover.
-// Do not dismiss an overlay, force a click, or pick a different control.
+// Reacquire only before arming. Scrolling can outlast a stationary sample,
+// and the full form readback itself takes several browser round trips.
+// Every new target observation must pass the entire review again.
 async function prepareClick(page,g,review){
   const until=Math.min(g.requestDeadline,performance.now()+1800)
   const live=()=>!g.bad&&g.allowed()&&performance.now()<until
-  let last,hover,issue='moving'
-  const same=(a,b)=>a&&a.x===b.x&&a.y===b.y
+  let last,hover,issue='timeout',reviews=0
+  const drift=(a,b)=>a.scrollX!==b.scrollX||a.scrollY!==b.scrollY?'scrolling':
+    a.x!==b.x||a.y!==b.y?'moving':null
   while(live()){
     const step=await page.evaluate(visibleStep)
     if(step!=='monitoring')return stepProblem(step)
@@ -339,25 +360,34 @@ async function prepareClick(page,g,review){
     if(typeof point==='string'){
       if(point!=='blocked'&&point!=='disabled')return clickProblem(point)
       issue=point
-      last=undefined
+      last=hover=undefined
     }else if(!Number.isFinite(point?.x)||!Number.isFinite(point?.y))return 'application_button_blocked'
     else{
-      issue='moving'
-      if(same(last,point)){
-        if(!same(hover,point)){
-          if(!live())break
-          await page.mouse.move(point.x,point.y)
-          hover=point
-          last=undefined
-        }else{
-          if(await review()!==true)return 'application_form_changed'
-          const ready=await page.evaluate(visibleStep)
-          if(ready!=='monitoring')return stepProblem(ready)
-          if(!live())break
-          const status=await g.button.evaluate((read,p)=>read('arm',p),point)
-          return status==='armed'?null:clickProblem(status)
-        }
-      }else last=point
+      const change=last&&drift(last,point)
+      if(!last||change){
+        if(change)issue=change
+        last=point
+      }else if(!hover||drift(hover,point)){
+        if(!live())break
+        await page.mouse.move(point.x,point.y)
+        hover=point
+        last=undefined
+      }else{
+        if(!live())break
+        issue='timeout'
+        reviews++
+        if(await review()!==true)return 'application_form_changed'
+        const ready=await page.evaluate(visibleStep)
+        if(ready!=='monitoring')return stepProblem(ready)
+        if(!live())break
+        const status=await g.button.evaluate((read,p)=>read('arm',p),point)
+        if(status==='armed')return performance.now()<until?null:'application_target_timeout'
+        if(!['scrolling','moving','hover'].includes(status)||reviews>=3)return clickProblem(status)
+        // No pointer press has occurred. Discard both samples and the old
+        // hover even if the target returns to exactly its former position.
+        issue=status
+        last=hover=undefined
+      }
     }
     await wait(35)
   }
@@ -382,18 +412,27 @@ export async function clickOnce(page,g,review=async()=>true){
   g.clickStarted=true
   try{
     g.requestDeadline=performance.now()+requestWaitMs
-    g.button=await page.evaluateHandle(observeButton,g.original)
-    const issue=await prepareClick(page,g,review)
-    if(issue||g.bad||!g.allowed()||performance.now()>=g.requestDeadline){
-      g.clickIssue=issue||'application_expired'
-      g.bad=true
-      return false
-    }
-    // Use the already verified pointer position. A second selector lookup
-    // or automatic scroll here could direct the click at a different node.
-    g.clicked=true
-    await page.mouse.down()
-    await page.mouse.up()
+    const release=g.attended?await g.attended.acquirePointer():null
+    try{
+      if(g.bad||!g.allowed()||performance.now()>=g.requestDeadline||
+         g.attended&&(typeof release!=='function'||!g.expected?.contact)){
+        g.clickIssue='application_expired'
+        g.bad=true
+        return false
+      }
+      g.button=await page.evaluateHandle(observeButton,g.original,g.expected?.contact)
+      const issue=await prepareClick(page,g,review)
+      if(issue||g.bad||!g.allowed()||performance.now()>=g.requestDeadline){
+        g.clickIssue=issue||'application_expired'
+        g.bad=true
+        return false
+      }
+      // Use the already verified pointer position. A second selector lookup
+      // or automatic scroll here could direct the click at a different node.
+      g.clicked=true
+      await page.mouse.down()
+      await page.mouse.up()
+    }finally{release?.()}
     // Seeing the request only means it was intercepted. Keep the viewer
     // and form alive until the one authorization finishes. The request
     // handler independently enforces the same deadline before forwarding.
@@ -464,7 +503,8 @@ export async function attachTwoStep(page,target,guard,attended){
   const g={url,pair,query,locked:false,bad:false,files:[]}
   if(attended!==undefined){
     if(pair||!guard.beforeUpload||typeof attended?.current!=='function'||
-      typeof attended.waitForApplicant!=='function'||attended.current()!==true)bail()
+      typeof attended.waitForApplicant!=='function'||typeof attended.acquirePointer!=='function'||
+      typeof attended.finishFrames!=='function'||attended.current()!==true)bail()
     g.attended=Object.freeze({...attended})
     g.childRequests=0
     const present=()=>!g.bad&&g.attended.current()===true&&!page.isClosed()
@@ -540,6 +580,7 @@ export async function attachTwoStep(page,target,guard,attended){
           g.document=req
           // Keep the original response available until its body has been checked.
           if(!await until(g,()=>g.accepted!==undefined,3000)||!g.accepted||!g.active())return await req.abort()
+          if(g.attended&&(await g.attended.finishFrames()!==true||!g.attended.current()||!g.active()||g.bad))bail()
           return await req.continue()
         }
         if(main&&nav)g.bad=true

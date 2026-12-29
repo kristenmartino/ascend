@@ -532,6 +532,126 @@ test('an intercepted application waits for authorization under the original dead
   }
 })
 
+import {frameGuard} from './delivery-view.mjs'
+
+test('an active viewer capture drains first and no frames can start during the native press',async()=>{
+  let current=true,finish
+  const guard=frameGuard(()=>current)
+  const block=()=>guard.capture(()=>new Promise(resolve=>{finish=resolve}))
+  const frame=block()
+  const suspended=guard.acquirePointer()
+  const denied=()=>guard.capture(()=>assert.fail('overlapping capture'))
+  assert.equal(await denied(),null)
+  await assert.rejects(guard.acquirePointer())
+  finish('original')
+  assert.equal(await frame,'original')
+  const release=await suspended
+  assert.equal(await denied(),null)
+  release()
+  assert.equal(await guard.capture(()=>'next'),'next')
+  const next=await guard.acquirePointer()
+  release()
+  assert.equal(await denied(),null)
+  next()
+  const last=block()
+  const lost=guard.acquirePointer()
+  await denied()
+  current=false
+  finish('late')
+  await last
+  await assert.rejects(lost)
+  await assert.rejects(guard.acquirePointer())
+})
+
+test('confirmation retires original-document reads only and requires the viewer to remain current',async()=>{
+  for(const mode of ['valid','lost','read error']){
+    let live=true
+    const guard=frameGuard(()=>live)
+    const started=Promise.withResolvers(),read=Promise.withResolvers()
+    const frame=guard.capture(()=>{started.resolve();return read.promise})
+    await started.promise
+    let finished=false
+    const result=guard.finishFrames().then(ok=>{finished=true;return ok})
+    const stale=()=>guard.capture(()=>assert.fail('read after navigation'))
+    assert.equal(await stale(),null)
+    assert.equal(finished,false)
+    if(mode==='lost')live=false
+    if(mode==='read error'){
+      read.reject(Error('failed read'))
+      await Promise.all([assert.rejects(frame),assert.rejects(result)])
+    }else{
+      read.resolve('original frame')
+      assert.equal(await frame,'original frame')
+      assert.equal(await result,mode==='valid')
+    }
+    assert.equal(await stale(),null)
+    assert.equal(await guard.finishFrames(),false)
+    await assert.rejects(guard.acquirePointer())
+  }
+})
+
+test('the viewer resumes on mouseup, rejection or exception without a second press',async()=>{
+  for(const mode of ['ok','edited','exception','lost']){
+    const guard=frameGuard(()=>true)
+    const log=[]
+    const g={allowed:()=>true,expected:{contact:{}},attended:{...guard,current:()=>true}}
+    const page=simulatedPointer(()=>{g.post={};g.postSent=true})
+    const {move,down,up}=page.mouse
+    const during=async step=>{
+      log.push(step)
+      assert.equal(await guard.capture(()=>log.push('overlap')),null)
+    }
+    page.mouse.move=async(x,y)=>{await during('move');await move(x,y)}
+    page.mouse.down=async()=>{
+      await during('down')
+      await down()
+      if(mode==='exception')throw Error()
+    }
+    page.mouse.up=async()=>{await during('up');await up()}
+    if(mode==='lost')g.attended.acquirePointer=async()=>{throw Error()}
+    const review=async()=>{await during('review');return mode!=='edited'}
+    assert.equal(await clickOnce(page,g,review),mode==='ok')
+    assert.equal(await clickOnce(page,g,review),false)
+    assert.equal(await guard.capture(()=>'resumed'),'resumed')
+    assert.deepEqual(log,mode==='lost'?[]:mode==='edited'?['move','review']:
+      mode==='exception'?['move','review','down']:['move','review','down','up'])
+  }
+})
+
+test('a stale target invalidates the previous review and never repeats a press',async()=>{
+  for(const [mode,reason] of [['edited','application_form_changed'],['revoked','application_expired'],
+    ['prompt','application_verification'],['replaced','application_form_changed'],['stable',null]]){
+    let live=true,armed=false,checks=0,presses=0,moves=0
+    const gate={allowed:()=>live,expected:true}
+    const page=simulatedPointer(()=>{})
+    page.evaluate=async()=>mode==='prompt'&&checks?'human':'monitoring'
+    page.evaluateHandle=async()=>({evaluate:async(fn,p)=>fn(command=>{
+      if(command==='sample')return checks&&mode==='replaced'?'changed':{x:10,y:20,scrollX:0,scrollY:0}
+      assert.equal(command,'arm')
+      assert(!armed)
+      if(checks===1)return 'hover'
+      armed=true
+      return 'armed'
+    },p)})
+    page.mouse={
+      move:async()=>{moves++},
+      down:async()=>{assert(armed);presses++},
+      up:async()=>{gate.post={};gate.postSent=true}
+    }
+    const review=async()=>{
+      checks++
+      if(checks===2&&mode==='revoked')live=false
+      return !(checks===2&&mode==='edited')
+    }
+    assert.equal(await clickOnce(page,gate,review),!reason,mode)
+    assert.equal(await clickOnce(page,gate,review),false)
+    if(reason)assert.equal(stopStage(gate),reason)
+    assert.equal(presses,reason?0:1)
+    assert.equal(checks,['prompt','replaced'].includes(mode)?1:2)
+    assert.equal(moves,checks)
+  }
+})
+
 test('native pointer follows only the retained form and a stable, unobstructed control',
   {skip:!process.env.ASCEND_TEST_CHROME},async t=>{
   const {default:puppeteer}=await import('puppeteer-core')
@@ -543,7 +663,12 @@ test('native pointer follows only the retained form and a stable, unobstructed c
     disabled:'application_button_disabled',covered:'application_button_blocked',
     replaced:'application_form_changed',swapped:'application_form_changed',
     duplicate:'application_form_changed',revoked:'application_expired',edited:'application_form_changed',
-    moving:'application_button_moving',prompt:'application_verification'
+    'late reflow':null,'late scroll':null,'lost hover':null,'two shifts':null,
+    moving:'application_button_moving','scrolling':'application_button_scrolling',
+    'pointer drift':'application_hover_lost','slow review':'application_target_timeout',
+    'contact unchanged':null,'phone':'application_form_changed','email':'application_form_changed',
+    'first_name':'application_form_changed','last_name':'application_form_changed',
+    'edited after reflow':'application_form_changed',prompt:'application_verification'
   }
   for(const [mode,reason] of Object.entries(cases))await t.test(mode,async t=>{
     const page=await browser.newPage()
@@ -555,10 +680,20 @@ test('native pointer follows only the retained form and a stable, unobstructed c
     const g={allowed:()=>live&&!g.bad,expected:true}
     await page.setContent('<!doctype html><style>body{margin:0}button{width:240px;height:48px;margin-left:100px}</style>'+
       '<form id="application-form"><button type="submit"><span>Submit application</span></button></form>')
+    const contactCase=['contact unchanged','phone','email','first_name','last_name'].includes(mode)
+    if(contactCase){
+      g.expected={contact:{first:'Alex',last:'Taylor',email:'a@example.invalid',phone:'2025550111'}}
+      await page.evaluate(()=>{
+        document.querySelector('form').insertAdjacentHTML('afterbegin',
+          '<input id="first_name" value="Alex"><input id="last_name" value="Taylor">'+
+          '<input id="email" value="a@example.invalid"><input id="phone" value="+1 (202) 555-0111">')
+      })
+    }
     g.original=await page.evaluateHandle(()=>[document,document.querySelector('form')])
     await page.evaluate(mode=>{
       const button=document.querySelector('button'),form=button.form
       if(mode==='scroll'){form.style.paddingTop='1750px';document.body.style.scrollBehavior='smooth'}
+      if(['late scroll','scrolling'].includes(mode))form.style.padding='1700px 0'
       if(mode==='disabled')button.disabled=true
       if(mode==='duplicate')form.append(button.cloneNode(true))
       if(mode==='swapped')form.replaceWith(form.cloneNode(true))
@@ -593,9 +728,24 @@ test('native pointer follows only the retained form and a stable, unobstructed c
       else g.bad=true
     })
     t.after(()=>clearTimeout(pending))
+    let checks=0,presses=0
+    const down=page.mouse.down.bind(page.mouse)
+    t.mock.method(page.mouse,'down',async()=>{presses++;await down()})
     const review=async()=>{
+      checks++
       if(mode==='revoked')live=false
-      if(mode==='moving')await page.evaluate(()=>document.querySelector('button').style.marginLeft='500px')
+      if(contactCase&&mode!=='contact unchanged')await page.evaluate(id=>{
+        document.getElementById(id).value=''
+        document.querySelector('button').style.marginLeft='112px'
+      },mode)
+      if(mode==='moving'||mode==='two shifts'&&checks<=2||
+         ['late reflow','edited after reflow'].includes(mode)&&checks===1)
+        await page.evaluate(n=>document.querySelector('button').style.marginLeft=(n%2?112:100)+'px',checks)
+      if(mode==='scrolling'||mode==='late scroll'&&checks===1)
+        await page.evaluate(()=>window.scrollBy({top:12,behavior:'instant'}))
+      if(mode==='pointer drift'||mode==='lost hover'&&checks===1)await page.mouse.move(1,1)
+      if(mode==='slow review')await new Promise(resolve=>setTimeout(resolve,1830))
+      if(mode==='edited after reflow'&&checks===2)return false
       return mode!=='edited'
     }
     const first=clickOnce(page,g,review)
@@ -603,6 +753,9 @@ test('native pointer follows only the retained form and a stable, unobstructed c
     assert.equal(await first,!reason)
     if(reason)assert.equal(stopStage(g),reason)
     assert.equal(await clickOnce(page,g,review),false)
+    assert.equal(presses,reason?0:1)
+    if(['late reflow','late scroll','lost hover','edited after reflow'].includes(mode))assert.equal(checks,2)
+    if(['moving','scrolling','pointer drift','two shifts'].includes(mode))assert.equal(checks,3)
     assert.deepEqual(await page.evaluate(()=>window.counts),{button:reason?0:1,other:0,submit:0})
     assert.equal(requests,0)
   })
