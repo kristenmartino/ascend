@@ -78,6 +78,13 @@ export function connection(base,mode,config,connect=postgres){
   }
   return Object.freeze({
     mode,expires:account.expires,close,
+    ...(mode==='delivery'?{begin:async callback=>{
+      let issue
+      try{return await run(async tx=>{
+        try{return await callback(tx)}catch(error){issue=error;throw error}
+      },4000)}
+      catch(error){throw issue??error}
+    }}:{}),
     async call(operation,body,ms,mark){
       const allowed=operations[mode]
       if(typeof operation!=='string'||!Object.hasOwn(allowed,operation)||!body)refuse()

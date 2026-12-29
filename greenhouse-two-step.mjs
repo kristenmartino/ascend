@@ -9,7 +9,7 @@ import {viewStep} from './completion-frame.mjs'
 // retain its normal validation. Never synthesize a submission or retry a write.
 import {pairFor} from './greenhouse-pair.mjs'
 import {boardMatches,menuLayout,reviewedQuestions} from './greenhouse-menus.mjs'
-import {reviewedUpload,matchesApplication} from './greenhouse-packet.mjs'
+import {reviewedUpload,matchesApplication,rendererLayout} from './greenhouse-packet.mjs'
 import {screenPage,fillScreen,checkDropdowns,questionControls,cityReadback} from './employer-questions.mjs'
 import {makePdf,filename} from './application-pdf.mjs'
 import {currentProof} from './screening.mjs'
@@ -211,7 +211,7 @@ export function twoStepDocuments(target,docs){
 // Single-file Greenhouse can mount the phone search well after the form.
 // Both inspections and the sender require the real control on the same page.
 export const phoneReadyMs=15000
-export function twoStepShape(pair=null,probe=false,uploading=false){
+export function twoStepShape(pair=null,probe=false,uploading=false,authorizationKey){
   const form=document.querySelector('form#application-form')
   const exact=!!form&&form.method==='get'&&form.action===location.href&&!form.target&&
     !form.querySelector('input[type=hidden],input[type=radio],button[formaction],input:checked')&&
@@ -229,7 +229,7 @@ export function twoStepShape(pair=null,probe=false,uploading=false){
   // phone widget's own search control may still be mounting.
   const [country,city,authorization]=[boxes[0],boxes.at(-2),boxes.at(-1)]
   if(boxes.length<3||country.id!=='country'||city.id!=='candidate-location'||
-     authorization.id!=='question_9206145005'||!form.querySelector('input#phone:enabled'))return false
+     authorization.id!==(authorizationKey??'question_9206145005')||!form.querySelector('input#phone:enabled'))return false
   if(boxes.length===3)return probe?'phone_pending':false
   return boxes.length===4&&boxes[1].type==='search'&&/^iti-\d+__search-input$/.test(boxes[1].id)
 }
@@ -491,16 +491,18 @@ export function takeViewerGate(g,page,target,guard,current,original){
   continuations.set(g,record.bound.guard)
   return true
 }
-export async function attachTwoStep(page,target,guard,attended){
+export async function attachTwoStep(page,target,guard,attended,reviewedFields){
   const url=target.url,post=url.replace('https://job-boards.greenhouse.io',board)
   const done=url+'/confirmation',place=target.screen?.answers?.[1]
   const pair=pairFor(url)
-  if((!pair&&!boardMatches(url))||target.provider!=='greenhouse'||target.screen?.digest!==(pair?.digest??reviewedQuestions)||
+  const layout=reviewedFields&&rendererLayout(target,reviewedFields)
+  if(reviewedFields&&(!attended||pair||!layout))bail()
+  if((!pair&&!layout&&!boardMatches(url))||target.provider!=='greenhouse'||target.screen?.digest!==(pair?.digest??layout?.digest??reviewedQuestions)||
      !currentProof(target.screen)||target.screen.letter!==!!pair||typeof guard?.final!=='function'||
      pair&&(typeof guard.beforeLetter!=='function'||target.screen.answers.length!==pair.count)||
      typeof guard.beforeApplication!=='function'||typeof guard.budget?.canSend!=='function')bail()
   const query=pair?null:citySearch(place)
-  const g={url,pair,query,locked:false,bad:false,files:[]}
+  const g={url,pair,layout,query,locked:false,bad:false,files:[]}
   if(attended!==undefined){
     if(pair||!guard.beforeUpload||typeof attended?.current!=='function'||
       typeof attended.waitForApplicant!=='function'||typeof attended.acquirePointer!=='function'||
@@ -635,7 +637,7 @@ export async function attachTwoStep(page,target,guard,attended){
         const raw=new TextDecoder('utf-8',{fatal:true}).decode(body),payload=JSON.parse(raw)
         if(JSON.stringify(payload)!==raw||Object.keys(payload).some(k=>!['job_application','g-recaptcha-enterprise-token','fingerprint'].includes(k))||
            payload.job_application?.from_job_board_renderer!==true||payload.job_application.mapped_url_token!==null||
-           payload.job_application.appcast_click_id!==null||!matchesApplication({...g.expected,attachment:g.files[0].attachment,letterAttachment:g.files[1]?.attachment},u.href,payload))bail()
+           payload.job_application.appcast_click_id!==null||!matchesApplication({...g.expected,attachment:g.files[0].attachment,letterAttachment:g.files[1]?.attachment},u.href,payload,undefined,g.layout))bail()
         g.packetChecked=true
         const withinDeadline=()=>!g.button||performance.now()<g.requestDeadline
         if(!active()||!guard.budget.canSend()||!withinDeadline())bail()
@@ -754,6 +756,7 @@ export function stopStage(g){
   if(g.verificationRequired||g.resources?.failed?.())return 'employer_verification'
   if(g.attended?.current&&g.attended.current()!==true)return 'viewer_disconnected'
   if(g.resourceTimeout)return 'resource_timeout'
+  if(g.fieldIssue)return 'form_answers'
   if(!g.expected){
     if(!g.pair||g.pair.city){
       if(!g.lookup)return 'before_city_lookup'
@@ -807,7 +810,7 @@ export async function verifyBlank(page,g,meta,inspectForm){
   for(;;){
     const issue=invalid()
     if(issue)return verificationStop(issue)
-    const shape=await page.evaluate(twoStepShape,g.pair,true)
+    const shape=await page.evaluate(twoStepShape,g.pair,true,false,g.layout?.authorization)
     if(shape!==true&&(paired||shape!=='phone_pending'))return verificationStop('form_structure')
     const check=await page.evaluate(inspectForm,view)
     if(check.reason||check.letter!==paired)return verificationStop('form_inspection',check.reason||'changed')
@@ -839,7 +842,7 @@ export async function settledForProgress(page,g){
   return false
 }
 
-export async function driveTwoStep(page,g,meta,docs,guard,inspectForm,progress){
+export async function driveTwoStep(page,g,meta,docs,guard,inspectForm,progress,reviewedFiles){
   if(!g.pair&&guard.beforeUpload){
     guard=continuations.get(g)
     continuations.delete(g)
@@ -851,10 +854,12 @@ export async function driveTwoStep(page,g,meta,docs,guard,inspectForm,progress){
   const stop=await verifyBlank(page,g,meta,inspectForm)
   if(stop)return stop
   const report=await screenPage(page,view)
-  if(!menuLayout(view,{...report,literalMultipart:false,letter:paired})||report.digest!==screen.digest)return {reason:'changed'}
+  const matches=g.layout?report.screen&&!report.blocked&&!report.reason&&isDeepStrictEqual(report.questions,g.layout.questions):
+    menuLayout(view,{...report,literalMultipart:false,letter:paired})
+  if(!matches||report.digest!==screen.digest)return {reason:'changed'}
   const {first,last,email,phone}=docs,contact={first,last,email,phone}
   if(!first||!last||!email||!/^\d{10}$/.test(phone)||screen.answers[0]!=='United States +1'||
-     !paired&&!['Yes','No'].includes(screen.answers[5]))return {reason:'questions'}
+     !paired&&!['Yes','No'].includes(screen.answers.at(-1)))return {reason:'questions'}
   let range=null
   if(g.pair?.ranges){
     const index=report.questions.findIndex(q=>q.kind==='range')
@@ -864,7 +869,7 @@ export async function driveTwoStep(page,g,meta,docs,guard,inspectForm,progress){
     range={name:key,choice,ids:g.pair.options[key.slice(9,-2)].map(id=>key+'_'+id)}
   }
   for(const kind of paired?['resume','coverLetter']:['resume']){
-    const bytes=Buffer.from(await makePdf(docs,kind)),name=filename(docs,kind)
+    const bytes=Buffer.from(reviewedFiles===undefined?await makePdf(docs,kind):reviewedFiles[kind]),name=filename(docs,kind)
     g.files.push({name,bytes,config:paired?g.config[kind]:g.config})
   }
   const [resume,letter]=g.files
@@ -875,7 +880,7 @@ export async function driveTwoStep(page,g,meta,docs,guard,inspectForm,progress){
   try{
     await guard()
     if(g.verificationRequired)return verificationStop('employer_verification')
-    if(g.bad||page.url()!==g.url||!currentProof(screen)||!await page.evaluate(twoStepShape,g.pair)||
+    if(g.bad||page.url()!==g.url||!currentProof(screen)||!await page.evaluate(twoStepShape,g.pair,false,false,g.layout?.authorization)||
       g.bad||page.url()!==g.url)return verificationStop('pre_dispatch_change')
     const notify=async stage=>{
       if(!progress)return true
@@ -897,7 +902,12 @@ export async function driveTwoStep(page,g,meta,docs,guard,inspectForm,progress){
         await automatic.start()
       }
       const checkpoint=async()=>{if(!g.allowed())bail();if(automatic)await automatic.check()}
-      const {answers}=await fillScreen(page,meta,checkpoint,g.query,automatic?checkpoint:undefined)
+      const filledScreen=await fillScreen(page,meta,checkpoint,g.query,automatic?checkpoint:undefined)
+      const {answers}=filledScreen
+      if(g.layout&&!answers){
+        g.fieldIssue=filledScreen.reason==='changed'?'changed':'questions'
+        return {reason:g.fieldIssue}
+      }
       const cityMatches=async()=>!g.query||
         !!g.city&&await cityReadback(page)===g.city.label
       g.cityChecked=await cityMatches()
@@ -907,17 +917,17 @@ export async function driveTwoStep(page,g,meta,docs,guard,inspectForm,progress){
       if(!g.attended&&progress&&(!await notify('answers')||!await unchanged()))return held
       g.expected={contact,city:g.city,destination:g.url,screen,questions:report.questions}
       if(guard.beforeUpload){
-        if(!await page.evaluate(twoStepShape,null))return held
+        if(!await page.evaluate(twoStepShape,null,false,false,g.layout?.authorization))return held
         await automatic.contact(inspectForm,view,contact,unchanged)
         if(g.attended){
           if(!progress||!await notify('answers'))return held
           await automatic.check()
-          if(!await unchanged()||!await page.evaluate(twoStepShape,null)||
+          if(!await unchanged()||!await page.evaluate(twoStepShape,null,false,false,g.layout?.authorization)||
              !(await page.evaluate(inspectForm,view,contact,'readContact'))?.checked)return held
         }
         g.verifyUpload=async()=>{
           await automatic.check()
-          if(!g.allowed()||!await unchanged()||!await page.evaluate(twoStepShape,null,false,true))return false
+          if(!g.allowed()||!await unchanged()||!await page.evaluate(twoStepShape,null,false,true,g.layout?.authorization))return false
           const read=await page.evaluate(inspectForm,view,{...contact,resume:doc(resume)},'beforeUpload')
           return read?.checked===true&&g.allowed()
         }

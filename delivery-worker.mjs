@@ -1,3 +1,4 @@
+import {reviewedRenderer} from './greenhouse-packet.mjs'
 // This process has no storage credentials or permission to issue grants.
 import {readFile} from 'node:fs/promises'
 import {createRequire} from 'node:module'
@@ -50,7 +51,7 @@ async function start(){
   joined=true
   const packet=await request('attached')
   const {target}=packet
-  if(!alive()||!eligible()||!boardMatches(target.url)||target.screen.digest!==reviewedQuestions)throw Error()
+  if(!alive()||!eligible()||!(packet.reviewed?reviewedRenderer(packet):boardMatches(target.url)&&target.screen.digest===reviewedQuestions))throw Error()
   const preparing=()=>!uploading&&alive()&&eligible()
   const canSend=()=>uploading&&alive()&&eligible()
   const guard=Object.assign(async()=>{if(!preparing())throw Error()},{
@@ -73,14 +74,14 @@ async function start(){
   }
   let gate,result={reason:'uncertain'}
   try{
-    gate=await attachTwoStep(page,target,guard,{current,waitForApplicant,manualActive,acquirePointer,finishFrames})
+    gate=await attachTwoStep(page,target,guard,{current,waitForApplicant,manualActive,acquirePointer,finishFrames},packet.reviewed?packet.questions:undefined)
     if(!preparing())throw Error()
     const response=await page.goto(target.url,{waitUntil:'domcontentloaded',timeout:Math.min(15000,remaining())})
     if(response?.status()!==200||page.url()!==target.url||!preparing())throw Error()
     await page.waitForSelector('form#application-form',{timeout:4000})
     const original=await page.evaluateHandle(()=>[document,document.querySelector('form#application-form')])
     view.retain(original,target.url)
-    result=await submitInViewer({page,gate,original,current},packet,guard,progress)
+    result=await submitInViewer({page,gate,original,current},packet,guard,progress,packet.reviewed?{resume:Buffer.from(packet.files.resume,'base64')}:undefined)
   }catch{}
   // The detached process log is not the service log. Carry only a stage
   // with a failed result, never an exception, document, or request content.

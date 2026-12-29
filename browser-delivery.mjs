@@ -1,3 +1,4 @@
+import {reviewedRenderer} from './greenhouse-packet.mjs'
 import {createHash,randomBytes} from 'node:crypto'
 import {readFile} from 'node:fs/promises'
 import {join} from 'node:path'
@@ -18,6 +19,10 @@ const denied=Object.freeze({reason:'uncertain'})
 function selected(packet){
   const {target,docs,twoStep}=packet
   const {url,provider,screen}=target
+  if(packet.reviewed){
+    if(!reviewedRenderer(packet))throw Error('Unsupported packet')
+    return structuredClone(packet)
+  }
   if(twoStep!==true||provider!=='greenhouse'||!boardMatches(url)||!currentProof(screen)||
      screen.digest!==reviewedQuestions||screen.letter!==false||screen.answers.length!==6||
      docs.url!==url||docs.version!==2||docs.reqId!=='105'||docs.title!=='Systems Analyst'||

@@ -22,7 +22,18 @@ import {useEffect,useMemo,useRef,useState} from 'react'
 import {destination,packet,emailIn,validEmail,lockedRun,reasons} from './delivery.mjs'
 import s from './Workspace.module.css'
 
-export default function ApplyPanel({practice,supervisedStatus,oneReview,reviewRole,beginReview,recoverAttempt,readPosting,job,profile,data,busy,dirty,applyNow,checkForm,move,done,save,actor}:any){
+import ReviewPanel from './review/ReviewPanel'
+
+// Mutually exclusive with legacy delivery. A failed review must never
+// expose an old version's send control as a fallback.
+export default function ApplyPanel(props:any){
+  if(props.reviewEndpoint){
+    if(props.reviewRole==='helper'||props.busy||props.dirty)return <p>Open the saved application as the applicant to review changes.</p>
+    return <ReviewPanel key={props.job.id} id={props.job.id} endpoint={props.reviewEndpoint}/>
+  }
+  return <LegacyPanel {...props}/>
+}
+function LegacyPanel({practice,supervisedStatus,oneReview,reviewRole,beginReview,recoverAttempt,readPosting,job,profile,data,busy,dirty,applyNow,checkForm,move,done,save,actor}:any){
   const run=job.dispatch
   const paused=submissionsPaused(data)
   const locked=lockedRun(job)
