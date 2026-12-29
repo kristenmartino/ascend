@@ -133,6 +133,16 @@ export default function Home() {
       if(session.current!==auth||initial!==generation.current)throw Error('Sign in again.')
       setRole(eligible?'applicant':access==='helper'?'helper':'member')
       setReviewOwner(eligible?auth.user.id:'')
+      setReviewJobs([])
+      if(eligible){
+        void fetch('/api/review',{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',
+          headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token},
+          body:JSON.stringify({action:'list'})}).then(async res=>{
+          const result=await res.json()
+          if(initial===generation.current&&session.current===auth&&res.ok&&Array.isArray(result.ids))
+            setReviewJobs(result.ids)
+        }).catch(()=>{})
+      }
       setImportIssue(false)
       if(pending&&eligible){
         const start=generation.current
@@ -146,6 +156,7 @@ export default function Home() {
   }
 
   const [role,setRole]=useState('member')
+  const [reviewJobs,setReviewJobs]=useState<string[]>([])
   const [reviewOwner,setReviewOwner]=useState('')
   const [importIssue,setImportIssue]=useState(false)
   async function materialsAccess(action:string,change?:any){
@@ -260,6 +271,26 @@ export default function Home() {
     if(response.status===202)return {status:202,reason:'pending'}
     if(response.status===422||response.status===200)return {...await response.json(),status:response.status}
     throw Error('Delivery paused. Check your inbox and refresh the workspace. Do not resend. The application status may have changed.')
+  }
+  async function reviewRequest(action:string,id:string,input:any,show:any,current:()=>boolean){
+    const start=generation.current
+    const auth=await activeSession()
+    const live=()=>current()&&start===generation.current&&auth===session.current&&
+      auth.user.id===reviewOwner&&reviewJobs.includes(id)&&role==='applicant'
+    if(!live())throw Error('session')
+    const link=action==='approveOnce'?deliveryLink(live,show):null
+    try{
+      const response=await fetch('/api/review',{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',
+        headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token,...(link?{Accept:media}:{})},
+        signal:link?.signal,body:JSON.stringify({action,id,input})})
+      if(link&&response.headers.get('content-type')?.split(';')[0]===media){
+        const result:{reason:string,detail?:string}=await readCompletion(response,link.step,link.ticket,link.retire)
+        return {detail:result.reason==='confirmed'?'verified':result.detail||'receipt'}
+      }
+      const result=await response.json()
+      if(!response.ok||!live()||link)throw Error(result.error||'session')
+      return result
+    }finally{link?.close()}
   }
   async function practice(body:object,signal:AbortSignal){
     const start=generation.current
@@ -484,7 +515,8 @@ export default function Home() {
   const workspaceView=snapshot?<Workspace reviewRole={snapshot.preview?'applicant':role} key={refreshId} data={snapshot.data} actor={snapshot.actor} preview={snapshot.preview}
       practice={submissionHold&&!snapshot.preview&&role==='applicant'&&reviewOwner&&session.current?.user.id===reviewOwner?practice:undefined}
       supervisedStatus={submissionHold&&!snapshot.preview&&role==='applicant'&&reviewOwner&&session.current?.user.id===reviewOwner?supervisedStatus:undefined}
-      oneReview={!snapshot.preview&&role==='applicant'&&afterEight(snapshot.revision)&&!submissionsPaused(snapshot.data)?{action:oneReview,renew,revision:snapshot.revision}:undefined}
+      manualReview={!snapshot.preview&&role==='applicant'&&reviewOwner===session.current?.user.id?
+        {ids:reviewJobs,request:reviewRequest}:undefined}
       privatePanel={!snapshot.preview&&reviewOwner&&session.current?.user.id===reviewOwner?
         (props:any)=><SignedMaterials {...props} key={reviewOwner} access={materialsAccess} issue={importIssue}/>:null}
       profileAccess={profileAccess} careerAccess={careerAccess} studyLinks={studyLinks} planHistory={planHistory} owner={session.current?.user.id||"preview"}

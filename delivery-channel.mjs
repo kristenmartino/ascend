@@ -115,11 +115,12 @@ export async function coordinate({box,run,packet,guard,viewer,progress,grant,cur
       if(type==='result'){
         if(value?.reason==='confirmed'){
           if(!mayHaveSent||n!==steps.length||value.receiptVerified!==true||value.letter!==false||
-             value.contact?.length!==4||value.responses?.length!==6)stop()
+             value.contact?.length!==4||value.responses?.length!==(packet.reviewed?packet.questions.length:6))stop()
           return value
         }
         report(stages.has(value?.stop)?value.stop:phase)
-        return {reason:!mayHaveSent&&['unverified','verification','changed','login','questions','closed'].includes(value?.reason)?
+        return {...(packet.reviewed&&!mayHaveSent&&stages.has(value?.stop)?{stop:value.stop}:{}),
+          reason:!mayHaveSent&&['unverified','verification','changed','login','questions','closed'].includes(value?.reason)?
           value.reason:'uncertain'}
       }
       if(type!==steps[n]||value!==null)stop()

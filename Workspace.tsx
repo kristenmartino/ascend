@@ -76,7 +76,7 @@ const pageSize = 20
 const filters = {q:'', stage:'', source:'', track:'', sort:'Priority'}
 const tabNames = ['Today','Pipeline','Review']
 
-export default function Workspace({practice,supervisedStatus,oneReview,reviewRole,personal,recoverAttempt,data,profileAccess,careerAccess,actor,preview,busy,error,save,refresh,lock,readPosting,applyNow,planAccess,studyLinks,planHistory,owner,applySelected,checkForm,privatePanel}:any) {
+export default function Workspace({practice,supervisedStatus,manualReview,oneReview,reviewRole,personal,recoverAttempt,data,profileAccess,careerAccess,actor,preview,busy,error,save,refresh,lock,readPosting,applyNow,planAccess,studyLinks,planHistory,owner,applySelected,checkForm,privatePanel}:any) {
   const tabs = careerAccess ? ['Today',...(planAccess?['Planner','Activity']:[]),'Applications','Network','Insights','Review'] : planAccess ? ['Today','Planner','Activity','Pipeline','Review'] : tabNames
   const [preparing,prepare]=useState(false)
   const lockedUI=busy||preparing
@@ -186,7 +186,7 @@ export default function Workspace({practice,supervisedStatus,oneReview,reviewRol
   },[view,filter,jobs,weights,day,privateRole,privatePanel])
   const start = Math.max(0,Math.min(page, Math.ceil(list.length/pageSize)-1))*pageSize
   const filtered = !!(filter.stage || filter.source || filter.track || filter.q)
-  const props = {practice,supervisedStatus,oneReview,reviewRole,recoverAttempt,data,actor,busy,error,save,done,close:()=>setModal('')}
+  const props = {practice,supervisedStatus,manualReview,oneReview,reviewRole,recoverAttempt,data,actor,busy,error,save,done,close:()=>setModal('')}
   const title = view === 'Review' ? 'Application review' : view
   const stageOptions = view==='Today' ? ['Saved','Preparing','Approved','Due'] : view === 'Review' ? ['Saved','Preparing',...(privateRole?.status==='Approved'?['Approved']:[])] : [...stages,'Due']
   const shell = useRef<HTMLElement>(null)
@@ -491,7 +491,7 @@ function Posting({url}) {
   return href?<a className={s.link} href={href} target="_blank" rel="noopener noreferrer">Open posting <Icon name="out" size={15}/></a>:null
 }
 
-function Role({practice,supervisedStatus,oneReview,reviewRole,personal,recoverAttempt,threads,setThreads,revision,data,actor,busy,error,save,close,done,original,initialTab,profile,readPosting,applyNow,checkForm}:any) {
+function Role({practice,supervisedStatus,manualReview,oneReview,reviewRole,personal,recoverAttempt,threads,setThreads,revision,data,actor,busy,error,save,close,done,original,initialTab,profile,readPosting,applyNow,checkForm}:any) {
   const [job,edit]=useState<any>(()=>({
     ...blankJob(),...original,...revision,
     ...(revision&&original?.tailoring?{tailoring:{...original.tailoring,edited:true}}:{}),
@@ -513,7 +513,8 @@ function Role({practice,supervisedStatus,oneReview,reviewRole,personal,recoverAt
   const last=versions[versions.length-1]
   const approved=original?.status==='Approved' && job.status==='Approved'
   const revised=approved&&['title','company','url','reqId',...Object.keys(materials)].some(k=>job[k]!== (original[k]??''))
-  const canSubmit=approved&&!revised
+  const reviewEndpoint=manualReview?.ids.includes(original?.id)?manualReview.request:undefined
+  const canSubmit=!!reviewEndpoint||approved&&!revised
   const canRecordExternal=!submitted&&!lockedRun(original)&&original?.dispatch?.state!=='confirmed'
   const fit=scoreJob(job,data.weights)
   const allowTailor=!submitted && job.status!=='Closed'&&!lockedRun(job)
@@ -521,7 +522,7 @@ function Role({practice,supervisedStatus,oneReview,reviewRole,personal,recoverAt
   const prior=previousAttempt(original)
   const note=useEvidence(original,flow,actor,personal)
   const mayRecord=!prior||note.available&&(flow.same||note.renewed&&!revised)&&note.status==='received'&&!note.waiting
-  const tabs=flow.renewing?steps.slice(1):flow.active?[...steps,'Role',...(allowTailor?['Tailor']:[]),'Fit','Versions',...(canRecordExternal?['External submission']:[])]:['Role',...(allowTailor?['Tailor']:[]),'Materials','Fit',...(versions.length?['Versions']:[]),...(canSubmit?lockedRun(original)||note.renewed?['Apply']:['Apply','Submission']:[]),...(canRecordExternal?['External submission']:[])]
+  const tabs=flow.renewing?steps.slice(1):flow.active?[...steps,'Role',...(allowTailor?['Tailor']:[]),'Fit','Versions',...(canRecordExternal?['External submission']:[])]:['Role',...(allowTailor?['Tailor']:[]),'Materials','Fit',...(versions.length?['Versions']:[]),...(canSubmit?reviewEndpoint||lockedRun(original)||note.renewed?['Apply']:['Apply','Submission']:[]),...(canRecordExternal?['External submission']:[])]
   const [newMatch,match]=useState('')
   const top=useRef<HTMLDivElement>(null)
   useEffect(()=>{
@@ -694,13 +695,13 @@ function Role({practice,supervisedStatus,oneReview,reviewRole,personal,recoverAt
   return <Dialog wide title={original ? original.title:'Add role'} subtitle={original?original.company+' · '+original.status:'New opportunity'}
     busy={busy} error={issue||newMatch||error} close={cancel} footer={footer}
     tabs={<ReviewSteps {...{tabs,section,move}} disabled={pending||busy} ready={section===steps[2]||section===steps[1]&&(flow.canPreview||flow.incomplete)}/>}>
-    <div ref={top}/>
+    <div ref={top}/>{reviewEndpoint&&section==='Materials'&&<p>Open Review application for the latest private draft. This tab shows the workspace copy.</p>}
     {(flow.held||note.renewed)&&<div className={s.caution} role="status">
       <strong>Review only · Previous attempt on file</strong>
       <p>Version {original.dispatch.version} stopped for {original.dispatch.reason==='changed'?'a changed posting or form':'employer questions'}. Saving or approving keeps that record. Ascend will not retry. Check for an earlier submission before taking any action.</p>
       {original.nextAction&&<p>{original.nextAction}</p>}
       <EarlierAttempt {...{note,original,busy,move}}/>
-      {note.renewed&&!dirty&&section==='Apply'&&<OneTimeReview job={original} {...{data,note,actor,busy,checkForm,applyNow}}/>}
+      {!reviewEndpoint&&note.renewed&&!dirty&&section==='Apply'&&<OneTimeReview job={original} {...{data,note,actor,busy,checkForm,applyNow}}/>}
     </div>}
     {manualMaterials&&canApprove&&<div className={s.notice}>
       <p>The employer form needs a manual step. You can approve the materials and reopen this role to download PDFs. The form stays unconfirmed and nothing is sent.</p>
@@ -816,8 +817,8 @@ function Role({practice,supervisedStatus,oneReview,reviewRole,personal,recoverAt
       <p>Paste the exact questions and answers so both members can see them in Submitted archive. Leave unknowns blank and omit sensitive identifiers.</p>
       <label className={s.confirm}><input type="checkbox" checked={confirmed} onChange={e=>confirmSubmit(e.target.checked)}/>I confirm the application was already submitted outside Ascend on this date.</label>
     </>}
-    {section==='Apply'&&canSubmit&&<ApplyPanel practice={practice} supervisedStatus={supervisedStatus} oneReview={oneReview} reviewRole={reviewRole} beginReview={value=>{if(!dirty&&!busy&&flow.beginReview(value))move(steps[1])}} {...{recoverAttempt,readPosting,job,profile,data,busy,dirty,applyNow,checkForm,move,done,save,actor}}/>}
-    {section==='Submission' && canSubmit && !lockedRun(original) && <>
+    {section==='Apply'&&canSubmit&&<ApplyPanel reviewEndpoint={reviewEndpoint} practice={practice} supervisedStatus={supervisedStatus} oneReview={oneReview} reviewRole={reviewRole} beginReview={value=>{if(!dirty&&!busy&&flow.beginReview(value))move(steps[1])}} {...{recoverAttempt,readPosting,job,profile,data,busy,dirty,applyNow,checkForm,move,done,save,actor}}/>}
+    {section==='Submission' && !reviewEndpoint && canSubmit && !lockedRun(original) && <>
       <h3>{job.company} · {job.title}</h3>
       <p>Version {last?.number} approved by {last?.approvedBy}. Complete your application on the employer’s site, then record it here.</p>
       <Posting url={job.url}/>

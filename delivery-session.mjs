@@ -1,3 +1,4 @@
+import {reviewedRenderer} from './greenhouse-packet.mjs'
 // Server only. The stream can carry short-lived tickets, never a session URL
 // supplied by the client, an answer, a frame, a document or a control command.
 import {senderCallbacks} from './sender-callbacks.mjs'
@@ -12,10 +13,10 @@ export function attendedSender(deliver,authorize){
     if(used)throw Error('Delivery unavailable')
     used=true
     const {target,docs,twoStep}=packet
-    if(!receiptSyncHold||twoStep!==true||target.provider!=='greenhouse'||
+    if(!receiptSyncHold||twoStep!==true||(packet.reviewed?!reviewedRenderer(packet):target.provider!=='greenhouse'||
       !boardMatches(target.url)||target.screen?.digest!==reviewedQuestions||target.screen.letter!==false||
       target.screen.answers?.length!==6||docs.version!==2||docs.url!==target.url||docs.reqId!=='105'||
-      docs.coverLetter!==''||typeof stream!=='function')throw Error('Delivery unavailable')
+      docs.coverLetter!=='')||typeof stream!=='function')throw Error('Delivery unavailable')
     const preparing=guard.preparing
     let ended=false,renewing=false,origin,until=0
     const current=()=>{

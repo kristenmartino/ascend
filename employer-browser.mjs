@@ -172,7 +172,7 @@ export function inspectForm(meta,values=null,verify=false){
   return {letter}
 }
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
-export async function drive(page,meta,docs,beforeSubmit,guard=async()=>{}){
+export async function drive(page,meta,docs,beforeSubmit,guard=async()=>{},reviewedFiles){
   const {screen,...view}=meta
   Object.assign(view,{priorReceipt,delivering:true,expectedLetter:screen?.letter})
   if(screen)view.screened=true
@@ -184,7 +184,7 @@ export async function drive(page,meta,docs,beforeSubmit,guard=async()=>{}){
   view.expectedLetter=check.letter
   const values={first:docs.first,last:docs.last,name:docs.first+' '+docs.last,email:docs.email,phone:docs.phone}
   for(const key of check.letter?['resume','coverLetter']:['resume']){
-    const bytes=await makePdf(docs,key)
+    const bytes=reviewedFiles===undefined?await makePdf(docs,key):reviewedFiles[key]
     values[key]={name:filename(docs,key),size:bytes.length,data:Buffer.from(bytes).toString('base64')}
   }
   let answers
@@ -257,20 +257,20 @@ export async function inspectDirect(target,job,privateReview=false){
 }
 // Server-side worker entry only. The blank viewer has neither an application
 // gate nor an approved packet. It can only run the read-only beforeFill check.
-export async function submitInViewer(viewer,packet,guard,progress){
+export async function submitInViewer(viewer,packet,guard,progress,reviewedFiles){
   const stop={reason:'unverified'}
   try{
     const {page,original,gate,current}=viewer
     const {target,docs,twoStep}=structuredClone(packet)
     if(!takeViewerGate(gate,page,target,guard,current,original)||twoStep!==true||
-      target.assist||target.screen.letter!==false||!boardMatches(target.url)||target.screen.answers.length!==6||
+      target.assist||target.screen.letter!==false||(gate.layout?!reviewedFiles?.resume:!boardMatches(target.url)||target.screen.answers.length!==6)||
       !guard.preparing()||page.url()!==target.url)return stop
     const selected=twoStepDocuments(target,docs)
     if(!selected)return stop
     return await retainedForm({page,url:target.url,original,current}).use(async view=>{
       if(!view.current()||!guard.preparing())return stop
       return driveTwoStep(view.page,gate,{...target,title:selected.title,withLetter:false,priorReceipt},
-        selected,guard,inspectForm,progress)
+        selected,guard,inspectForm,progress,reviewedFiles)
     })
   }catch{return stop}
 }

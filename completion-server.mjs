@@ -1,3 +1,4 @@
+import {reviewedRenderer} from './greenhouse-packet.mjs'
 import {viewerOrigin} from './viewer-state.mjs'
 import {media,stages,validFrame} from './completion-view.mjs'
 import {boardMatches,reviewedQuestions} from './greenhouse-menus.mjs'
@@ -41,9 +42,9 @@ export async function completeInView(res,submit,deliver){
   }
   if(!update('opening'))return
   const sender=async(packet,guard)=>{
-    if(started||!packet.twoStep||packet.target.provider!=='greenhouse'||!boardMatches(packet.target.url)||
+    if(started||!packet.twoStep||(packet.reviewed?!reviewedRenderer(packet):packet.target.provider!=='greenhouse'||!boardMatches(packet.target.url)||
       packet.target.screen?.letter!==false||packet.target.screen.digest!==reviewedQuestions||
-      packet.target.screen.answers?.length!==6||next!==1||res.destroyed||finished)throw Error('Stopped')
+      packet.target.screen.answers?.length!==6)||next!==1||res.destroyed||finished)throw Error('Stopped')
     started=true
     return submit(packet,guard,update,stream)
   }
@@ -55,6 +56,9 @@ export async function completeInView(res,submit,deliver){
     const reason=status===200&&result.reason==='confirmed'&&next===stages.length?'confirmed':
       status===202?'pending':status===200?'uncertain':'stopped'
     final={type:'result',status,reason,preclaim:status===422&&result.preclaim===true}
+    if(reason!=='confirmed'&&typeof result.detail==='string'&&
+        ['receipt','connection','changed','upload','verification','questions','form','closed','moving','prior','locked','session','expired','stale','history','held','duplicate'].includes(result.detail))
+      final.detail=result.detail
     if(final.preclaim&&result.verificationRequired===true)final.verificationRequired=true
   }catch{final={type:'result',status:409,reason:'stopped'}}
   write(final)

@@ -6,7 +6,7 @@ export const stages=['opening','form','answers','attached','checking']
 export const captions=[
   'Opening the reviewed application in Ascend’s browser…',
   'Form checked. Filling your answers and contact details…',
-  'Six answers verified. Preparing your résumé…',
+  'Answers verified. Preparing your résumé…',
   'Résumé attached. Checking the completed form…',
   'Résumé uploaded. Waiting for Greenhouse to start the application request. Do not resend.'
 ]
@@ -57,6 +57,7 @@ export async function readCompletion(response,show,onViewer=null,retire=null){
             row.reason==='confirmed'&&row.status!==200||
             row.status===422&&(next>3||row.preclaim!==true))fail()
           result={status:row.status,reason:row.reason,preclaim:row.status===422}
+          if(typeof row.detail==='string'&&row.reason!=='confirmed'&&row.detail!=='verified')result.detail=row.detail
           if('verificationRequired' in row){
             if(!result.preclaim||row.reason!=='stopped'||row.verificationRequired!==true)fail()
             result.verificationRequired=true
