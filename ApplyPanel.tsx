@@ -51,7 +51,7 @@ export default function ApplyPanel({practice,supervisedStatus,oneReview,reviewRo
     }catch{return {job,issue:'Refresh the workspace to check prior applications.',input:null,expired:expiredHistory(display)}}
   },[boundary,oneReview?.revision,data,display,job,actor,email,check,dirty])
   // Renew only when reconstructing an expired held review. A timer or
-  // unrelated render must never replace the packet under a checked box.
+  // unrelated render must never replace the packet during a submission.
   useEffect(()=>{
     if(!boundary||!row?.expired||renewal?.failed||busy||forms.reading)return
     let active=true
@@ -108,7 +108,7 @@ export default function ApplyPanel({practice,supervisedStatus,oneReview,reviewRo
       <strong>Application outcome unresolved</strong>
       <p>Version {prior.version??'unknown'} · {prior.at||'Time unavailable'} · Reference {prior.id||'unavailable'}</p>
       {locked&&direct?.provider==='greenhouse'&&prior.state==='uncertain'&&prior.screenDigest===formKey&&
-        (boundary?<p>The original attempt stays locked. A new submission requires a check of all eight records and your explicit approval. Check MyGreenhouse and your email for a receipt before continuing.</p>:<p>Check MyGreenhouse and your confirmation email for this job. A résumé upload alone does not confirm an application. Ascend cannot complete an employer verification challenge for you. Keep this application on hold while its status is unclear. Do not resend.</p>)}
+        (boundary?<p>The original attempt stays locked. Ascend checks all eight records automatically. Only approve if you found no receipt in MyGreenhouse or your email.</p>:<p>Check MyGreenhouse and your confirmation email for this job. A résumé upload alone does not confirm an application. Ascend cannot complete an employer verification challenge for you. Keep this application on hold while its status is unclear. Do not resend.</p>)}
       <AttemptRecovery key={prior.id} job={job} data={data} busy={busy||dirty} recover={recoverAttempt}/>
       <p>Refresh the workspace to check for a recorded receipt. A missing email does not rule out delivery.</p>
     </div>}
@@ -117,7 +117,7 @@ export default function ApplyPanel({practice,supervisedStatus,oneReview,reviewRo
       <p>Continue personally only if you confirm the application was never received. If it was received, record it once in Submission.</p>
       {route&&<p>{route.text}</p>}
       {!dirty&&!busy&&docs&&listing&&<a className={s.link} href={listing} target="_blank" rel="noopener noreferrer">Open the saved {route?'Dice ':''}posting</a>}
-    </div>:boundary?<p>Eight prior attempts remain on file. A résumé may still be stored. Checking prior attempts verifies the current application and duplicate history without sending anything.</p>:locked?<p>Check for confirmation before continuing. Do not resend.</p>:target?<p>Destination · <a className={s.link} href={target.url} target="_blank" rel="noopener noreferrer">{new URL(target.url).hostname}</a></p>:
+    </div>:boundary?<p>Eight prior attempts remain on file. Greenhouse may have kept an earlier résumé.</p>:locked?<p>Check for confirmation before continuing. Do not resend.</p>:target?<p>Destination · <a className={s.link} href={target.url} target="_blank" rel="noopener noreferrer">{new URL(target.url).hostname}</a></p>:
       (route||screen)&&!locked?<p>{row?.issue||route?.text}</p>:<p>Use the approved files to finish on the employer site.</p>}
     {showQuestions&&<>
       {boundary&&!row.target&&<p role="status">{row.expired&&!renewal?.failed?'Checking for prior applications…':row.issue}</p>}

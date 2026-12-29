@@ -17,11 +17,30 @@ function stub(mode,settings={}){
    const role='ascend_'+mode+'_runtime'
    const sql=async()=>[{login:role,acting:settings.wrong?'anonymous':role}]
    sql.json=postgres({max:1}).json
-   sql.unsafe=async(q,args)=>{seen.push({q,args});return settings.rows??[]}
+   sql.unsafe=async(q,args)=>{
+     seen.push({q,args})
+     if(settings.fail)return settings.fail()
+     return settings.rows??[]
+   }
    return {begin:async f=>f(sql),end:async()=>{closed=true}}
  })
  return {channel,seen,closed:()=>closed}
 }
+test('upload transaction errors stay ambiguous and private, without another call',async()=>{
+ const args={member_id:randomUUID(),expected:85,proposed:{jobs:[]},entry:{kind:'start'}}
+ for(const [code,label] of [['57014','db_cancelled'],['55P03','db_locked'],['42501','db_access'],
+   ['P0001','db_refused'],['private','db_unavailable'],[null,'db_deadline']]){
+   const {channel,seen,closed}=stub('delivery',{fail:()=>{
+     if(code===null)return new Promise(()=>{})
+     throw Object.assign(Error('private'),{code})
+   }})
+   const marks=[]
+   await assert.rejects(channel.call('eighth_start',args,code?200:10,m=>marks.push(m)),/^Error: Receipt storage unavailable$/)
+   assert.deepEqual(marks,[label])
+   assert.equal(seen.length,1)
+   assert(closed())
+ }
+})
 test('role, project, TLS host and expiry are fixed before connection',()=>{
  for(const change of [{role:'ascend_recovery_runtime'},{project:'y'.repeat(20)},{host:'aws-0-test.pooler.supabase.com.invalid'},{expires:Date.now()+1000}])
    assert.throws(()=>connection(base,'delivery',conf('delivery',change)))

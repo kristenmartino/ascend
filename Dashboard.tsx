@@ -19,7 +19,7 @@ import {sharedRole} from './helper-access.mjs'
 
 import {accountProfile,previewProfile} from './career-profile.mjs'
 import {records,localRecords} from './career-store.mjs'
-import {pauseMessage,submissionsPaused,submissionHold} from './submission-pause.mjs'
+import {otherApplicationsHeld,pauseMessage,submissionsPaused,submissionHold} from './submission-pause.mjs'
 import {localDay,remoteDay,localPeriod,remotePeriod} from './planner-store.mjs'
 import Head from 'next/head'
 import { useEffect, useRef, useState } from 'react'
@@ -493,7 +493,7 @@ export default function Home() {
       checkForm={snapshot.preview?undefined:checkForm}
       applySelected={undefined}
       recoverAttempt={snapshot.preview||role!=='applicant'?undefined:recoverAttempt}
-      applyNow={snapshot.preview||role==='member'?undefined:applyNow} readPosting={snapshot.preview?undefined:readPosting} busy={busy} error={error} save={sync} refresh={()=>sync()} lock={lock}/>:null
+      applyNow={otherApplicationsHeld||snapshot.preview||role==='member'?undefined:applyNow} readPosting={snapshot.preview?undefined:readPosting} busy={busy} error={error} save={sync} refresh={()=>sync()} lock={lock}/>:null
   return <>
     <Head>
       <title>Ascend · Applications, answer drafts and day planner</title>

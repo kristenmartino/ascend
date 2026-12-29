@@ -612,9 +612,9 @@ export async function attachTwoStep(page,target,guard,attended){
         file.attachment=await reviewedUpload(req.url(),form,file.name,file.bytes)
         if(!file.attachment||!active()||file!==g.ready)bail()
         if(guard.beforeUpload){
-          // The POST remains intercepted. Check the actual bytes, selections,
-          // contact and security state before starting the database transaction.
-          if(pair||!g.verifyUpload||!await g.verifyUpload()||!active())bail()
+          // The attended worker has already reserved this attempt. Its local
+          // gate verifies the selected file and original form before release.
+          if(pair||!g.verifyUpload||(!g.attended&&!await g.verifyUpload())||!active())bail()
           const intact=()=>live()&&g.ready===file&&file.req===req&&!g.clicked
           file.authorizing=true
           if(!await guard.beforeUpload(intact,g.verifyUpload)||!intact()||!guard.budget.canSend())bail()
@@ -904,11 +904,17 @@ export async function driveTwoStep(page,g,meta,docs,guard,inspectForm,progress){
       const unchanged=async()=>await checkDropdowns(page,answers)&&await cityMatches()&&
         (await page.evaluate(questionControls,meta.provider,'verify',answers))?.ok&&g.allowed()
       if(!answers||!g.cityChecked||!g.allowed()||(!paired||g.pair.city)&&!await until(g,()=>g.city,1100)||!await unchanged())return held
-      if(progress&&(!await notify('answers')||!await unchanged()))return held
+      if(!g.attended&&progress&&(!await notify('answers')||!await unchanged()))return held
       g.expected={contact,city:g.city,destination:g.url,screen,questions:report.questions}
       if(guard.beforeUpload){
         if(!await page.evaluate(twoStepShape,null))return held
         await automatic.contact(inspectForm,view,contact,unchanged)
+        if(g.attended){
+          if(!progress||!await notify('answers'))return held
+          await automatic.check()
+          if(!await unchanged()||!await page.evaluate(twoStepShape,null)||
+             !(await page.evaluate(inspectForm,view,contact,'readContact'))?.checked)return held
+        }
         g.verifyUpload=async()=>{
           await automatic.check()
           if(!g.allowed()||!await unchanged()||!await page.evaluate(twoStepShape,null,false,true))return false

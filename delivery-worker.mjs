@@ -40,7 +40,7 @@ async function start(){
     port.server.once('error',reject)
     port.server.listen(8080,'0.0.0.0',resolve)
   })
-  let joined=false,uploaded=false
+  let joined=false,reserved=false,uploading=false
   const channel=workerChannel(run,()=>running()&&(!joined||current()))
   const {request,alive}=channel
   await request('ready')
@@ -51,22 +51,26 @@ async function start(){
   const packet=await request('attached')
   const {target}=packet
   if(!alive()||!eligible()||!boardMatches(target.url)||target.screen.digest!==reviewedQuestions)throw Error()
-  const preparing=()=>!uploaded&&alive()&&eligible()
-  const canSend=()=>uploaded&&alive()&&eligible()
+  const preparing=()=>!uploading&&alive()&&eligible()
+  const canSend=()=>uploading&&alive()&&eligible()
   const guard=Object.assign(async()=>{if(!preparing())throw Error()},{
     preparing,final:()=>{throw Error()},
     budget:{canSend,canObserve:alive,observationMs:remaining,timeout:max=>Math.min(max,remaining())},
     beforeFill:async()=>preparing()&&await request('fill')===true&&preparing(),
     beforeUpload:async(live,verify)=>{
-      if(!preparing()||!live())throw Error()
-      await request('upload',null,async()=>preparing()&&live()&&await verify()===true&&preparing()&&live())
-      if(!preparing()||!live())throw Error()
-      uploaded=true
+      // The authenticated answers acknowledgement covers this file. Check
+      // the retained document locally. Never request a second authorization.
+      if(!reserved||!preparing()||!live()||await verify()!==true||!live()||!preparing())throw Error()
+      uploading=true
       return canSend()
     },
     beforeApplication:async()=>canSend()&&await request('application')===true&&canSend()
   })
-  const progress=async stage=>alive()&&await request(stage==='attached'?'attachedFile':stage)===true&&alive()
+  const progress=async stage=>{
+    if(!alive()||await request(stage==='attached'?'attachedFile':stage)!==true||!alive())return false
+    if(stage==='answers')reserved=true
+    return true
+  }
   let gate,result={reason:'uncertain'}
   try{
     gate=await attachTwoStep(page,target,guard,{current,waitForApplicant,manualActive,acquirePointer,finishFrames})
