@@ -19,8 +19,20 @@ function Match({row,query}:any){
 function Copy({label,text}:any){
   return text?<div className={s.copy}><h3>{label}</h3><p>{text}</p></div>:null
 }
-function Submission({row:r,hub,ui,close,open}:any){
+function Submission({row:r,hub,ui,close,open,manualReview}:any){
   const {Modal,dateLabel,err}=ui
+  const digest=r.job?.versions?.find(v=>v.submittedAt&&v.number===r.version)?.reviewDigest
+  const [downloadError,report]=useState(false)
+  async function download(){
+    report(false)
+    try{
+      const data=await manualReview.request('submitted',r.job.id,{revision:r.version,digest},null,()=>true)
+      const link=document.createElement('a')
+      link.href='data:application/pdf;base64,'+data.resume
+      link.download='submitted-resume-v'+r.version+'.pdf'
+      link.click()
+    }catch{report(true)}
+  }
   const model=manual?.manualModel(hub,r)
   const [text,set]=useState(''),[error,warn]=useState('')
   async function save(){
@@ -56,6 +68,8 @@ function Submission({row:r,hub,ui,close,open}:any){
       'No copy of the screening answers was found. Current saved answers are excluded.':
       'Ascend found no additional screening questions on this form.'}</p>}
     <Copy label="Contact fields sent" text={r.contact}/>
+    {digest&&manualReview?.ids.includes(r.job.id)&&<button className={s.btn} onClick={download}>Download submitted résumé PDF</button>}
+    {downloadError&&<p role="alert">Could not verify the submitted file. Reopen your account.</p>}
     {r.docs.map(([label,text],i)=><details className={s.copy} key={label+i}><summary>{label}</summary><p>{text}</p></details>)}
     {!r.hasAnswers&&r.availability==='Unavailable'&&<details className={s.copy}><summary>Add a private copy</summary>
       <label>Questions and answers you submitted<textarea value={text} onChange={e=>set(e.target.value)} maxLength={30000} rows={5}/></label>
@@ -69,7 +83,7 @@ function Submission({row:r,hub,ui,close,open}:any){
     </div>
   </Modal>
 }
-export default function SubmittedArchive({hub,go,open,upload,ui}:any){
+export default function SubmittedArchive({manualReview,hub,go,open,upload,ui}:any){
   const {Filter,Paged,dateLabel,num}=ui
   const [q,search]=useState(''),[source,pick]=useState(''),[filter,limit]=useState(''),[key,select]=useState('')
   const [order,change]=useState('-Applied')
@@ -98,6 +112,6 @@ export default function SubmittedArchive({hub,go,open,upload,ui}:any){
           <td>{r.hasAnswers?<span className={s.badge}>{r.availability}</span>:r.availability}</td>
         </tr>}/>
     </section>
-    {current&&<Submission row={current} {...{hub,ui,open}} close={()=>select('')}/>}
+    {current&&<Submission manualReview={manualReview} row={current} {...{hub,ui,open}} close={()=>select('')}/>}
   </>
 }

@@ -94,3 +94,29 @@ test('scoped hosted packet keeps reviewed bytes, arbitrary version and answer co
  await assert.rejects(send(input))
  assert.deepEqual(seen,['verified','file','sent','end'])
 })
+
+import {eligible} from './service.mjs'
+import {matchJob} from '../workflow.mjs'
+import {readCompletion} from '../completion-view.mjs'
+test('an empty archive or scope cannot clear a prior warning or older submission evidence',async()=>{
+ const now=Date.now()
+ const saved={packet:material(context,{answers,resume:await file('Fictional résumé')}),revision:3}
+ const c={...context,job:{...job,versions:[]},form:{...form,at:now,screen:true},
+   held:false,workspacePaused:false,permitted:true,complete:true,live:true,verified:true,running:false,
+   history:[],jobs:[],archive:[],duplicate:false,receipt:false}
+ eligible(c,saved,[],now)
+ assert.equal(matchJob({...job,priorFlag:'review'},[]).kind,'possible')
+ for(const patch of [{priorFlag:'review'},{historyDuplicate:true},{submittedAt:'2026-01-03'},
+   {status:'Interview'},{status:'Offer'},{versions:[{number:1,dispatch:{state:'running'}}]},
+   {versions:[{number:1,attemptIds:['prior']}]}]){
+    assert.throws(()=>eligible({...c,job:{...c.job,...patch}},saved,[],now),/duplicate/)
+ }
+ assert.throws(()=>eligible({...c,priorIssue:'verify'},saved,[],now),/history/)
+})
+test('a verified receipt can report pending tracker reconciliation without inviting replay',async()=>{
+ const stream=['opening','form','answers','attached','checking'].map(stage=>({type:'step',stage}))
+ const read=reason=>readCompletion(new Response([...stream,{type:'result',status:200,reason,trackingPending:true}]
+   .map(row=>JSON.stringify(row)+'\n').join('')),()=>{})
+ assert.equal((await read('confirmed')).trackingPending,true)
+ assert.equal((await read('uncertain')).trackingPending,undefined)
+})
