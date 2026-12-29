@@ -10,7 +10,7 @@ import {completeInView} from '../../completion-server.mjs'
 import {attendedSender} from '../../delivery-session.mjs'
 import {deliverInBrowser} from '../../browser-delivery.mjs'
 import {reviewService} from '../../review/service.mjs'
-import {Refused} from '../../review/material.mjs'
+import {Refused,hash} from '../../review/material.mjs'
 import {readContext,hostedTransport} from '../../review/host.mjs'
 import {receiptSyncHold} from '../../recovery-policy.mjs'
 import {submissionHold} from '../../submission-pause.mjs'
@@ -45,6 +45,16 @@ export default async function handler(req:NextApiRequest,res:NextApiResponse){
     if(action==='list'){
       const ids=await sql.begin(async(tx:any)=>tx`select job_id from application_review.scope where owner_id=${owner}`)
       return res.status(200).json({ids:ids.map((x:any)=>x.job_id)})
+    }
+    if(action==='submitted'){
+      if(!Number.isSafeInteger(input?.revision)||typeof input.digest!=='string')return deny()
+      const [copy]=await sql.begin(async(tx:any)=>tx`select m.packet from application_review.material m
+        join application_review.intent i using(owner_id,job_id,revision,digest)
+        join application_review.projected p on p.intent_id=i.id
+        where m.owner_id=${owner} and m.job_id=${id} and m.revision=${input.revision}
+          and m.digest=${input.digest}`)
+      if(!copy||hash(copy.packet)!==input.digest)return deny()
+      return res.status(200).json({resume:copy.packet.files.resume})
     }
     const context=await readContext({owner,sid,expires:exp*1000,actor,store,sql,id})
     const secret=createHmac('sha256',db).update('manual-review-v1:'+sid).digest()

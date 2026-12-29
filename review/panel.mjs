@@ -20,6 +20,7 @@ const messages={
   receipt:'Receipt unverified. Check the employer record. Do not resend.',
   prior:'The employer page indicates a previous application. Check that record.',
   closed:'The posting has closed. Keep this draft for your records.',
+  tracking:'Receipt verified. The tracker still needs reconciliation. Do not resend.',
   verified:'Application receipt verified and recorded.',
   recorded:'A confirmed receipt already exists for this posting. Check the recorded application.',
   questions:'An answer did not match the employer field. Recheck the question and its choices.',

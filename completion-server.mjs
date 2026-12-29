@@ -59,6 +59,7 @@ export async function completeInView(res,submit,deliver){
     if(reason!=='confirmed'&&typeof result.detail==='string'&&
         ['receipt','connection','changed','upload','verification','questions','form','closed','moving','prior','locked','session','expired','stale','history','held','duplicate'].includes(result.detail))
       final.detail=result.detail
+    if(reason==='confirmed'&&result.detail==='tracking')final.trackingPending=true
     if(final.preclaim&&result.verificationRequired===true)final.verificationRequired=true
   }catch{final={type:'result',status:409,reason:'stopped'}}
   write(final)

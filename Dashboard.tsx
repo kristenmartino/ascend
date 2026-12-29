@@ -284,8 +284,8 @@ export default function Home() {
         headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token,...(link?{Accept:media}:{})},
         signal:link?.signal,body:JSON.stringify({action,id,input})})
       if(link&&response.headers.get('content-type')?.split(';')[0]===media){
-        const result:{reason:string,detail?:string}=await readCompletion(response,link.step,link.ticket,link.retire)
-        return {detail:result.reason==='confirmed'?'verified':result.detail||'receipt'}
+        const result:{reason:string,detail?:string,trackingPending?:boolean}=await readCompletion(response,link.step,link.ticket,link.retire)
+        return {detail:result.reason==='confirmed'?(result.trackingPending?'tracking':'verified'):result.detail||'receipt'}
       }
       const result=await response.json()
       if(!response.ok||!live()||link)throw Error(result.error||'session')

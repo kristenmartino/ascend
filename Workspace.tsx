@@ -227,7 +227,7 @@ export default function Workspace({practice,supervisedStatus,manualReview,oneRev
       {!preview&&reviewRole==='applicant'&&readPosting&&<StrategyPreview profile={account.profile} readPosting={readPosting} disabled={lockedUI} visible={view==='Review'}/>}
       {preview && <div className={s.preview}>Local preview · Fictional data only. Changes stay in this browser.</div>}
       {careerAccess&&['Applications','Network','Insights','Archive'].includes(view)?
-        <CareerHub key={view} {...{hub,day,open,go,view,focus,toHub,counts,data}} />:
+        <CareerHub key={view} {...{manualReview,hub,day,open,go,view,focus,toHub,counts,data}} />:
         (view==='Planner'||view==='Activity') && planAccess ? <>
         {error && !modal && <div className={s.error} role="alert">{error}</div>}
         <Planner activity={view==='Activity'} showActivity={(show:boolean)=>go(show?'Activity':'Planner')}

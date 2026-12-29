@@ -1,4 +1,4 @@
-import {bindHistory} from '../history/prior.mjs'
+import {bindHistory,priorIssue} from '../history/prior.mjs'
 import {rendererLayout} from '../greenhouse-packet.mjs'
 import {workspacePaused} from '../submission-pause.mjs'
 import {matchJob} from '../workflow.mjs'
@@ -39,7 +39,7 @@ function privateContext({owner,sid,expires,actor,row,archive,fence,readScope}){
     return {owner,member:owner,session:sid,expires,revision,epoch:scope.generation,job,jobs,archive,contact,
       form:{...form,at:Date.now()},held:!scope.enabled,manual:true,workspacePaused:workspacePaused(data),
       permitted:true,live,verified:scope.recent===true,complete:true,running:scope.running,
-      duplicate:matchJob(job,jobs).kind==='duplicate',receipt:scope.receipt!==false,history:prior?[{unresolved:true}]:[],
+      priorIssue:priorIssue(data,job),duplicate:matchJob(job,jobs).kind==='duplicate',receipt:scope.receipt!==false,history:prior?[{unresolved:true}]:[],
       supported:saved=>{
         const screen={at:Date.now(),digest:form.digest,letter:form.letter,answers:saved.packet.answers}
         return !!rendererLayout({url:job.url,provider:'greenhouse',screen},form.questions)&&
