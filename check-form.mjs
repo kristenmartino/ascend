@@ -1,5 +1,5 @@
 import {submissionHold} from './submission-pause.mjs'
-import {afterSeven} from './release-window.mjs'
+import {afterEight} from './release-window.mjs'
 import {boundaryReview} from './boundary-review.mjs'
 import {boardMatches} from './greenhouse-menus.mjs'
 import {parsePreview} from './question-review.mjs'
@@ -23,17 +23,17 @@ export async function inspectJob(store,input,visit=visitForm,directVisit=inspect
   const path=browserPath(job)
   const target=destination(job)
   const reviewing=((row.revision===66&&lockedRun(job))||
-    (afterSeven(row.revision)&&lockedRun(job)&&job.attemptIds?.length===7)||
+    (afterEight(row.revision)&&lockedRun(job)&&job.attemptIds?.length===8)||
     (row.revision===73&&lockedRun(job)&&job.attemptIds?.length===4)||
     (row.revision===70&&lockedRun(job)&&job.attemptIds?.length===3)||
-    (row.revision===68&&job.dispatch?.state==='manual'))&&row.data.automatedSubmissionsPaused===submissionHold&&(submissionHold||afterSeven(row.revision))&&
+    (row.revision===68&&job.dispatch?.state==='manual'))&&row.data.automatedSubmissionsPaused===submissionHold&&(submissionHold||afterEight(row.revision))&&
     directVisit!==privateInspection&&boardMatches(target?.url)&&typeof store.account==='function'&&
     boundaryReview(job,await store.account(),row.revision)
   if(isSubmitted(job)||job.dispatch?.state==='confirmed'||(lockedRun(job)&&!reviewing)||job.dispatch?.state==='manual'&&!reviewing&&!recoverable(job)||
     !['Saved','Preparing','Approved'].includes(job.status))return {status:422,reason:'unverified'}
   const {company,title,reqId}=job
   if(needsScreen(target)){
-    const inspect=reviewing&&(row.revision===73||afterSeven(row.revision))&&directVisit===inspectDirect?inspectAttended:directVisit
+    const inspect=reviewing&&(row.revision===73||afterEight(row.revision))&&directVisit===inspectDirect?inspectAttended:directVisit
     const result=await inspect(target,{company,title,reqId,hasLetter:!!job.coverLetter})
     if(result&&Object.hasOwn(result,'preview')){
       const report={status:200,...result}

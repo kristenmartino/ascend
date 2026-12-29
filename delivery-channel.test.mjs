@@ -73,6 +73,7 @@ test('only a fixed stop code reaches the service log and no diagnostics go to th
   const records=[]
   t.mock.method(console,'warn',(...args)=>records.push(args))
   for(const stop of ['attachment_network','resource_timeout','application_authorization_timeout',
+    'application_button_scrolling','application_hover_lost','application_target_timeout',
     'application_button_moving','application_button_blocked','application_button_disabled',
     'application_click_off_target','application_click_multiple',
     'unknown private data',{raw:'sensitive'},['attachment_network'],null]){
@@ -82,6 +83,7 @@ test('only a fixed stop code reaches the service log and no diagnostics go to th
   await assert.rejects(play(normal,'lost',[]))
   assert.deepEqual(records,[
     'attachment_network','resource_timeout','application_authorization_timeout',
+    'application_button_scrolling','application_hover_lost','application_target_timeout',
     'application_button_moving','application_button_blocked','application_button_disabled',
     'application_click_off_target','application_click_multiple',
     'channel_after_upload','channel_after_upload','channel_after_upload','channel_after_upload',

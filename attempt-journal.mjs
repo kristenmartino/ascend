@@ -1,4 +1,4 @@
-import {afterSeven} from './release-window.mjs'
+import {afterEight} from './release-window.mjs'
 import {createHash} from 'node:crypto'
 import {isDeepStrictEqual} from 'node:util'
 import {destination,packet,reviewCommitment} from './delivery.mjs'
@@ -99,7 +99,7 @@ export function journal(base,apiKey,token,request=fetch,timeout=()=>4000,member=
     // The applicant-only deferred path receives no reusable pin. All three
     // writes commit together. Failure after entering the RPC is ambiguous.
     async startUpload(member_id,expected,proposed,event,enter){
-      if(!delivery(member_id)||!canFinish()||(![68,70,73].includes(expected)&&!(afterSeven(expected)&&event.seq===21&&event.payload?.decisionId&&event.payload?.previousResult&&event.payload?.retryOf))||event.kind!=='start'||
+      if(!delivery(member_id)||!canFinish()||(![68,70,73].includes(expected)&&!(afterEight(expected)&&event.seq===24&&event.payload?.decisionId&&event.payload?.previousResult&&event.payload?.retryOf))||event.kind!=='start'||
         !await reviewed(proposed,event))fail()
       const entry={...event,destination:key(event.destination)}
       if(!canFinish()||!enter())fail()

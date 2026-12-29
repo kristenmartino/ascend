@@ -67,6 +67,7 @@ const stages=new Set([
   'attachment_setup','attachment_status','attachment_timeout','attachment_type',
   'attachment_unreadable','attachment_verification','attachment_xml',
   'application_authorization','application_authorization_timeout','application_click_failed',
+  'application_button_scrolling','application_hover_lost','application_target_timeout',
   'application_button_blocked','application_button_disabled','application_button_moving',
   'application_click_multiple','application_click_off_target','application_click_missed','application_email','application_expired','application_form_changed',
   'application_invalid','application_login','application_payload','application_preflight_timeout',

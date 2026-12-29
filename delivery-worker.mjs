@@ -34,7 +34,7 @@ async function start(){
   const page=await browser.newPage()
   await page.setViewport({width:1280,height:800,deviceScaleFactor:0.75,isMobile:false,hasTouch:false})
   const view=await deliveryView(page,origin,running,eligible)
-  const {current,waitForApplicant,manualActive}=view
+  const {current,waitForApplicant,manualActive,acquirePointer,finishFrames}=view
   port=view.port
   await new Promise((resolve,reject)=>{
     port.server.once('error',reject)
@@ -69,7 +69,7 @@ async function start(){
   const progress=async stage=>alive()&&await request(stage==='attached'?'attachedFile':stage)===true&&alive()
   let gate,result={reason:'uncertain'}
   try{
-    gate=await attachTwoStep(page,target,guard,{current,waitForApplicant,manualActive})
+    gate=await attachTwoStep(page,target,guard,{current,waitForApplicant,manualActive,acquirePointer,finishFrames})
     if(!preparing())throw Error()
     const response=await page.goto(target.url,{waitUntil:'domcontentloaded',timeout:Math.min(15000,remaining())})
     if(response?.status()!==200||page.url()!==target.url||!preparing())throw Error()
