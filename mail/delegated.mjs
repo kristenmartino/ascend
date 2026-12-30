@@ -15,7 +15,7 @@ export function microsoft({tenant,clientId,clientCertificate}){
 
 // Each operation runs under the owner's private transaction lock. A new MSAL
 // instance isolates accounts. Persist a rotated cache only after identity proof.
-export function delegated({config,app=microsoft(config),request=fetch,now=Date.now}){
+export function delegated({config,app=microsoft(config),request=fetch,now=Date.now,trace=()=>{}}){
   const {tenant,redirectUri,mailbox,owner}=config
   const cache=app.getTokenCache()
   async function verified(result,record){
@@ -24,7 +24,7 @@ export function delegated({config,app=microsoft(config),request=fetch,now=Date.n
       grants?.includes('mail.read')&&grants.includes('user.read')&&grants.every(x=>allowed.has(x)),'scope')
     const user=result.account.localAccountId
     need(user&&(!record.user||user===record.user),'identity')
-    const mail=await graphMailbox({token:result.accessToken,user,mailbox,owner,request})
+    const mail=await graphMailbox({token:result.accessToken,user,mailbox,owner,request,trace})
     record.user=user
     record.home=result.account.homeAccountId
     record.cache=cache.serialize()
@@ -53,10 +53,15 @@ export function delegated({config,app=microsoft(config),request=fetch,now=Date.n
     },
     async reader(record,forceRefresh=false){
       need(record.cache&&record.user&&record.home,'sign_in_required')
+      trace('cache')
       cache.deserialize(record.cache)
       const account=await cache.getAccountByHomeId(record.home)
       need(account?.tenantId===tenant&&account.localAccountId===record.user,'identity')
-      const result=await app.acquireTokenSilent({account,scopes,forceRefresh})
+      trace('renewal')
+      const result=await app.acquireTokenSilent({account,scopes,forceRefresh}).catch(error=>{
+        need(!['interaction_required','invalid_grant','login_required','consent_required'].includes(error?.errorCode),'sign_in_required')
+        throw Error('renewal')
+      })
       return verified(result,record)
     }
   }

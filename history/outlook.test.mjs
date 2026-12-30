@@ -147,3 +147,53 @@ test('linking a private past application keeps the original email trail and bloc
  const view={...linked,owner,get:k=>record.notes[k]??linked.get(k)}
  assert.equal(timeline(view,archiveRows(view)[0]).length,2)
 })
+
+test('Outlook continues an Inbox read when Graph canonicalizes me and quotes the folder',async()=>{
+  for(const path of ["me/mailFolders('inbox')/messages","users('account')/mailfolders('Inbox')/messages",
+    'users/account/mailFolders/inbox/messages','me/mailFolders/FolderID%3D/messages']){
+    let pages=0
+    const link='https://graph.microsoft.com/v1.0/'+path+'?$skiptoken=opaque%2Bmarker'
+    const api=await graphMailbox({owner,user,mailbox,token:'test',request:async url=>{
+      if(url.includes('userPrincipalName'))return Response.json(profile)
+      if(url.includes('inbox?$select=id'))return Response.json({id:'FolderID='})
+      if(++pages===1)return Response.json({value:[receipt],'@odata.nextLink':link})
+      assert.equal(url,link)
+      return Response.json({value:[reply]})
+    }})
+    assert.deepEqual(await api.read({since:now-1000,until:now}),[receipt,reply])
+    assert.equal(pages,2)
+  }
+})
+test('Graph never follows a different mailbox, folder, host, resource, redirect or fragment',async()=>{
+  for(const path of ['users/other/mailFolders/inbox/messages','me/mailFolders/sentitems/messages',
+    'me/mailFolders/Folderid%3D/messages','me/mailFolders/inbox/messages/extra','me/mailFolders/inbox/messages#x',
+    'me/mailFolders/inbox/messages/../messages','me/mailFolders/inbox/messages/$value','me/messages',
+    'https://graph.microsoft.com.invalid/v1.0/me/mailFolders/inbox/messages','https://user@graph.microsoft.com/v1.0/me/mailFolders/inbox/messages']){
+    let pages=0
+    const link=(path.startsWith('https:')?path:'https://graph.microsoft.com/v1.0/'+path)+'?$skip=10'
+    const api=await graphMailbox({owner,user,mailbox,token:'test',request:async url=>{
+      if(url.includes('userPrincipalName'))return Response.json(profile)
+      if(url.includes('inbox?$select=id'))return Response.json({id:'FolderID='})
+      pages++
+      return Response.json({value:[receipt],'@odata.nextLink':link})
+    }})
+    await assert.rejects(api.read({since:now-1000,until:now}),/pagination/)
+    assert.equal(pages,1)
+  }
+})
+test('diagnostics identify the failed phase and discard untrusted provider details',async()=>{
+ const {diagnostics}=await import('../mail/issues.mjs')
+ const d=diagnostics()
+ for(const [phase,issue] of [['account','session'],['workspace','history'],['cache','renewal'],['folder','inbox'],['save','storage']]){
+   d.trace(phase)
+   d.trace('untrusted')
+   const result=d.result(Error('untrusted'))
+   assert.equal(result.issue,issue)
+   assert.equal(result.summary,phase+' '+phase)
+ }
+ d.trace('first_page')
+ assert.equal(d.result(Error('sign_in_required')).issue,'consent')
+ assert.equal(d.result(Error('pagination')).issue,'inbox')
+ d.trace('canonical_page')
+ assert.equal(d.result().summary,'complete canonical_page')
+})
