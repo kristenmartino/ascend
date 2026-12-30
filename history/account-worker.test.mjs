@@ -270,3 +270,70 @@ test('registration and activation share one browser, then fresh login proves cre
    assert.deepEqual(stages.filter(s=>s==='form_cookies'),['form_cookies','form_cookies'])
  }finally{await rm(root,{recursive:true,force:true})}
 })
+
+import {completePending} from '../accounts/activation.mjs'
+test('pending registration proof can activate once and sign back in but never register or skip the proof',async()=>{
+ for(const mode of ['success','changed','used','expired','activation','login']){
+   const f=mailFixture()
+   const scope={...f.scope,posting:f.scope.home,session:randomUUID(),packet:randomUUID(),continuation:true,account:randomUUID(),requested:f.window.since}
+   if(mode==='expired')scope.requested-=1800000
+   const actions=[]
+   const result=completePending(scope,{
+     read:async window=>invitation(await f.reader(),scope,window),
+     claim:async()=>mode!=='used',
+     release:()=>({ref:scope.account,owner:scope.applicant,portal:scope.portal,
+       tenant:mode==='changed'?'another':scope.tenant,email:scope.mailbox}),
+     isolate:(s,use)=>use(async p=>{
+       actions.push(p.phase)
+       if(mode===p.phase)return 'challenge'
+       return p.phase==='activation'?'activated':'verified'
+     })
+   })
+   if(mode==='success')assert.equal(await result,'verified')
+   else await assert.rejects(result)
+   assert.deepEqual(actions,['expired','used'].includes(mode)?[]:['changed','activation'].includes(mode)?['activation']:['activation','login'])
+ }
+})
+test('email proof can resolve a quiet registration page, never duplicate a click or ignore explicit rejection',
+ {skip:!process.env.ASCEND_TEST_CHROME},async()=>{
+ const puppeteer=(await import('puppeteer-core')).default
+ for(const mode of ['quiet','rejected']){
+   const root=await mkdtemp(join(await realpath(tmpdir()),'ascend-invite-'))
+   let writes=0
+   try{
+     const result=await executeTask({task:demo,config,isolate:(scope,run)=>run(async p=>{
+       const site=portal(scope,join(root,'site'))
+       const launch=opts=>puppeteer.launch({...opts,pipe:true,executablePath:process.env.ASCEND_TEST_CHROME,args:['--disable-background-networking']})
+       const mock=r=>{
+         if(r.url().endsWith('/register')){
+           writes++
+           const send=r.respond.bind(r)
+           r.respond=opts=>send({...opts,body:mode==='quiet'?'Thank you':'Account already exists'})
+         }
+         return site(r)
+       }
+       return accountStep({...p,root,launch,mock,stage:()=>{}})
+     })})
+     assert.equal(result,mode==='quiet'?'verified':'registration')
+     assert.equal(writes,1)
+   }finally{await rm(root,{recursive:true,force:true})}
+ }
+})
+
+import {loginControl} from '../accounts/portal.mjs'
+test('a generic visible submit requires a single hidden native Sign In bound to those two inputs',
+ {skip:!process.env.ASCEND_TEST_CHROME},async()=>{
+ const puppeteer=(await import('puppeteer-core')).default
+ const browser=await puppeteer.launch({pipe:true,executablePath:process.env.ASCEND_TEST_CHROME,args:['--disable-background-networking']})
+ try{
+   const page=await browser.newPage()
+   const widget='<div role="button" aria-label="Submit" style="width:100px;height:40px"></div>'
+   const html='<form><input type=email><input type=password><button type=submit aria-hidden=true>Sign In</button>'+widget+'</form>'
+   for(const sample of [html,html.replace('Sign In','Apply'),html.replace('aria-hidden=true',''),html.replace(widget,widget+widget),html.replace('<form>','<form action="https://example.invalid">'),html.replace('<form><input type=email>','<input type=email><form>')]){
+     await page.setContent(sample)
+     const found=await page.evaluateHandle(loginControl,await page.$('input[type=email]'),await page.$('input[type=password]'))
+     const kind=await found.evaluate(node=>node?.getAttribute('aria-label')||node?.innerText||null)
+     assert.equal(kind,sample===html?'Submit':sample===html.replace('aria-hidden=true','')?'Sign In':null,sample)
+   }
+ }finally{await browser.close()}
+})
