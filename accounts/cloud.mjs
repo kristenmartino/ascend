@@ -30,7 +30,7 @@ export async function isolated(scope,run){
    need(setup.exitCode===0,'setup')
    await box.writeFiles(await Promise.all(files.map(async path=>({path,content:await readFile(join(process.cwd(),path))}))),{signal})
    await box.updateNetworkPolicy(hosts.length?{allow:hosts}:'deny-all',{signal})
-   let active
+   let active,continued=false
    const finish=async cmd=>{
      const result=await cmd.wait({signal})
      need(result.exitCode===0,'setup')
@@ -39,14 +39,19 @@ export async function isolated(scope,run){
    return await run(async payload=>{
      need(Date.now()<scope.expires,'expired')
      need(payload.scope===scope,'identity')
-     if(payload.phase==='activation'){
+     // A trusted host may resume only from an independently confirmed,
+     // unconsumed invitation. This path cannot issue another registration.
+     if(scope.continuation){
+       need(scope.mode==='register'&&payload.phase===(continued?'login':'activation'),'activation')
+       continued=true
+     }else if(payload.phase==='activation'){
        need(active&&payload.activation,'activation')
        const cmd=active
        active=null
        await box.writeFiles([{path:'/dev/shm/activation',content:Buffer.from(payload.activation),mode:0o600}],{signal})
        return finish(cmd)
      }
-     need(!active&&['registration','login'].includes(payload.phase),'setup')
+     need(!active&&(scope.continuation||['registration','login'].includes(payload.phase)),'setup')
      await box.writeFiles([{path:'/dev/shm/task.json',content:Buffer.from(JSON.stringify(payload)),mode:0o600}],{signal})
      const cmd=await box.runCommand({cmd:'node',args:['accounts/runtime.mjs'],detached:true,signal})
      if(payload.phase==='registration'){

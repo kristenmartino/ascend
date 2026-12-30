@@ -27,3 +27,27 @@ export async function activate(scope,requested,{read,claim,visit}){
  }
  return false
 }
+
+// Explicit operator recovery only. The existing task remains immutable and a
+// single claim must bind the independently received invitation to its login.
+// No access to a registration action, password reset or application.
+export async function completePending(scope,{read,claim,release,isolate}){
+ const {requested,applicant,account,portal,tenant,mailbox,expires}=scope
+ need(scope.posting===scope.home&&scope.packet&&scope.session&&scope.mode==='register'&&scope.continuation===true&&scope.approved===true&&scope.purpose==='registration'&&
+   Number.isSafeInteger(requested)&&requested<=Date.now()&&Date.now()-requested<1800000&&
+   expires>Date.now()&&expires<=Date.now()+105000,'identity')
+ return isolate(scope,async invoke=>{
+   let claimed=false
+   const ok=await activate(scope,requested,{read,claim:async(ref,key)=>{
+     if(claimed||ref!==account||!await claim(ref,key))return false
+     claimed=true
+     return true
+   },visit:async activation=>claimed&&await invoke({scope,phase:'activation',activation})==='activated'})
+   need(ok&&claimed&&Date.now()<expires,'activation')
+   const entry=await release()
+   need(entry&&entry.ref===account&&entry.owner===applicant&&entry.portal===portal&&
+     entry.tenant===tenant&&entry.email===mailbox&&Date.now()<expires,'identity')
+   need(await invoke({scope,phase:'login',entry})==='verified','login')
+   return 'verified'
+ })
+}

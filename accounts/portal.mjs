@@ -24,8 +24,8 @@ export function accountReturn(scope,value){
    const u=new URL(value)
    if(u.origin!==scope.portal||u.username||u.password||u.hash)return false
    const base='/'+scope.tenant
-   if(![base,'/en-US'+base].some(path=>[path,path+'/login',path+'/signIn'].includes(u.pathname)))return false
-   return !u.search||([...u.searchParams].length===1&&[base,'/en-US'+base].includes(u.searchParams.get('redirect')))
+   if(![base,'/en-US'+base].some(path=>[path,path+'/login',path+'/signIn',path+'/userHome'].includes(u.pathname)))return false
+   return !u.search||([...u.searchParams].length===1&&[base,'/en-US'+base,base+'/userHome','/en-US'+base+'/userHome'].includes(u.searchParams.get('redirect')))
  }catch{return false}
 }
 
@@ -97,6 +97,7 @@ async function open(browser,scope,stage,mock,activation){
    const outcome=await page.waitForFunction(()=>{
      const t=document.body?.innerText||''
      if(/expired|invalid (?:link|token)|no longer valid|unable to verify|verification failed|could not verify|error occurred|verify you are human|verification code/i.test(t))return 'stop'
+     if(/\bsign out\b/i.test(t)&&/candidate home/i.test(t))return 'login'
      if(/account (?:has been |is )?(?:successfully )?(?:activated|verified)|verification complete/i.test(t))return 'ok'
      if([...document.querySelectorAll('button,a,[role=button]')].some(n=>n.offsetWidth&&/^sign in$/i.test(n.innerText?.trim())))return 'login'
    })
@@ -182,6 +183,25 @@ async function form(view,creating){
  mark('form')
  await inspect(view,creating)
 }
+// A visible keyboard control may say Submit while its native sign-in
+// button is hidden from assistive technology. Require proof from the exact
+// enclosing sign-in form before considering that generic label.
+export function loginControl(email,password){
+ const owner=password.form||password.closest('[role=dialog]')
+ if(!owner||!owner.contains(email)||owner.querySelectorAll('input[type=password]').length!==1)return null
+ const native=[...owner.querySelectorAll('button[type=submit],input[type=submit]')]
+ const hiddenSignIn=owner.tagName==='FORM'&&email.form===owner&&native.length===1&&
+   native[0].getAttribute('aria-hidden')==='true'&&!native[0].disabled&&
+   native[0].innerText?.trim()==='Sign In'&&(!owner.hasAttribute('action')||new URL(owner.action,location.href).origin===location.origin)
+ const items=[...owner.querySelectorAll('button,[role=button]')].filter(n=>{
+   if(!n.offsetWidth||!n.offsetHeight||n.disabled||n.closest('[hidden],[aria-hidden=true],[inert],[aria-disabled=true]'))return false
+   const name=(n.getAttribute('aria-label')||n.innerText).trim()
+   if(name!=='Sign In'&&!(hiddenSignIn&&name==='Submit'&&n.getAttribute('role')==='button'))return false
+   const rect=n.getBoundingClientRect()
+   return n.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2))
+ })
+ return items.length===1?items[0]:null
+}
 async function fill(view,entry,creating){
  const {page,check}=view
  const field=async(type,index=0)=>(await page.waitForFunction((type,index)=>{
@@ -209,12 +229,8 @@ async function fill(view,entry,creating){
    }
  }
  return async()=>{
-   const submit=creating?await registrationAction(page,'Create Account'):(await page.waitForFunction(()=>{
-     const items=[...document.querySelectorAll('button,[role=button]')].filter(n=>n.offsetWidth&&!n.disabled&&
-       !n.closest('[inert],[hidden],[aria-hidden=true]')&&(n.getAttribute('aria-label')||n.innerText).trim()==='Sign In'&&
-       n.closest('form,[role=dialog]')?.querySelector('input[type=password]'))
-     if(items.length===1)return items[0]
-   })).asElement()
+   const submit=creating?await registrationAction(page,'Create Account'):
+     (await page.waitForFunction(loginControl,{},await field('email'),await field('password'))).asElement()
    for(const [type,i,v] of targets)need(await (await field(type,i)).evaluate((x,s)=>x.value===s,v),'form')
    const labels=await inspect(view,creating)
    need(!creating||hash(labels)===view.terms,'form')
@@ -227,14 +243,15 @@ export async function accountStep({scope,entry,phase,activation,root,launch,stag
  sites(scope)
  need((scope.mode==='rehearse')===!!mock&&Date.now()<scope.expires,'home')
  if(phase==='activation'){
-   need(scope.mode!=='login'&&new URL(activation).origin===scope.portal,'activation')
+   const prefix=scope.portal+'/'+scope.tenant+'/activate/'
+   need(scope.mode!=='login'&&activation?.startsWith(prefix)&&/^[\w-]{32,128}\/?$/.test(activation.slice(prefix.length)),'activation')
    const browser=await launch({})
    try{await open(browser,scope,stage,mock,activation);return 'activated'}finally{await browser.close()}
  }
  need(entry.owner===scope.applicant&&entry.email===scope.mailbox&&entry.portal===scope.portal&&
    entry.tenant===scope.tenant&&entry.ref===scope.account&&entry.password?.length>=16,'identity')
  if(phase==='registration'){
-   need(scope.mode!=='login','registration')
+   need(scope.mode!=='login'&&!scope.continuation,'registration')
    const browser=await launch({})
    try{
      const view=await open(browser,scope,stage,mock)
@@ -247,12 +264,23 @@ export async function accountStep({scope,entry,phase,activation,root,launch,stag
        inspect:async()=>({purpose:scope.purpose,home:scope.home,challenge:false,terms:hash(await inspect(view,true))}),
        fill:async()=>!!(submit=await fill(view,entry,true)),create:async()=>{
          await submit()
-         await view.page.waitForFunction(()=>{
+         // A registration may send the invitation without replacing the
+         // form. Only the host's matched email can advance to activation.
+         const status=await view.page.waitForFunction(()=>{
            const t=document.body.innerText
-           return !/already exists|already in use|invalid password|an error occurred/i.test(t)&&
-             /check your (?:e-?mail|inbox)|verify your e-?mail|verification e-?mail|activate your account|e-?mail has been sent|we(?:'ve| have) sent|verify your candidate account|verification message|sent.*?to your e-?mail/i.test(t)&&
-             ![...document.querySelectorAll('input[type=password]')].some(x=>x.offsetWidth)
+           if(/already exists|already in use|invalid password|an error occurred|unable to create|verify you are (?:a )?human|verification code/i.test(t))return 'stop'
+           if(/check your (?:e-?mail|inbox)|verify your e-?mail|verification e-?mail|activate your account|e-?mail has been sent|we(?:'ve| have) sent|verify your candidate account|verification message|sent.*?to your e-?mail/i.test(t)&&
+             ![...document.querySelectorAll('input[type=password]')].some(x=>x.offsetWidth))return 'pending'
+         },{timeout:7000}).catch(e=>{
+           if(e.name!=='TimeoutError')throw e
+           return null
          })
+         need(!status||await status.jsonValue()==='pending','registration')
+         if(!status){
+           const blocked=await view.page.evaluate(()=>[...document.querySelectorAll('iframe,[role=alert],[aria-invalid=true]')].some(
+             x=>x.offsetWidth&&x.offsetHeight&&(x.tagName!=='IFRAME'||/challenge|verification|captcha/i.test(x.title+' '+x.src))))
+           need(!blocked,'challenge')
+         }
          view.check()
          return 'pending'
        }})
