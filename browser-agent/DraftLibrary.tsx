@@ -1,3 +1,4 @@
+import ApproveDraft from './ApproveDraft'
 import {useRef,useState} from 'react'
 import s from './DraftLibrary.module.css'
 
@@ -58,7 +59,7 @@ export default function DraftLibrary({access,jobs,disabled}:any){
   {visible&&<>
    <p>Only you can open these saved versions. Opening a draft doesn’t visit an employer website or send an application.</p>
    <div role="status">{message}</div>
-   {item?<><button disabled={off} onClick={()=>open(null)}>Back to versions</button><DocumentView item={item}/></>:<>
+   {item?<><button disabled={off} onClick={()=>open(null)}>Back to versions</button><DocumentView item={item}/><ApproveDraft key={item.id} item={item} access={access} onBusy={working} disabled={off}/></>:<>
     {rows.map(r=><button className={s.row} key={r.version_id} disabled={off} onClick={()=>run('open',r.version_id)}>
      <strong>{r.company} · {r.title}</strong>
      <span>{r.req_id} · {new Date(r.created_at).toLocaleString()} · {r.version_id.slice(0,10)}</span>

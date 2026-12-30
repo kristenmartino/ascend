@@ -241,7 +241,15 @@ async function fill(view,entry,creating){
    await submit.click()
  }
 }
-export async function accountStep({scope,entry,phase,activation,root,launch,stage,mock,awaitLink}){
+export const accountStep=input=>runAccount(input)
+// Separate trusted entry point. Scheduled account tasks never get this callback.
+export function prepareWithLogin(input,prepare,finish){
+ const {scope,phase}=input
+ need(phase==='login'&&scope.mode==='login'&&scope.purpose==='draft'&&scope.approved===true&&
+  scope.posting.startsWith(scope.home+'/job/')&&typeof prepare==='function','scope')
+ return runAccount(input,prepare,finish)
+}
+async function runAccount({scope,entry,phase,activation,root,launch,stage,mock,awaitLink},prepare,finish){
  sites(scope)
  need((scope.mode==='rehearse')===!!mock&&Date.now()<scope.expires,'home')
  if(phase==='activation'){
@@ -313,13 +321,20 @@ export async function accountStep({scope,entry,phase,activation,root,launch,stag
    return {...scope,...proof}
  },signIn:async()=>{
    await form(view,false)
+   // A modal can still be mounting when the inputs first become visible.
+   // Allow focus transitions to settle before typing, never retry a login.
+   if(prepare){
+     await new Promise(done=>setTimeout(done,750))
+     await inspect(view,false)
+   }
    const submit=await fill(view,entry,false)
    await submit()
    await view.page.waitForFunction(()=>/sign out|candidate home|verification code|verify your|invalid email|incorrect/i.test(document.body.innerText),{timeout:17000})
    if(await view.page.evaluate(()=>/verification code|verify your/i.test(document.body.innerText)))view.mark('challenge')
    return true
- }},async({restored,current})=>{
+ }},async({browser,restored,current})=>{
    need(!restored&&await current(),'identity')
+   if(prepare)return prepare({browser,current})
    return 'verified'
- })
+ },finish)
 }

@@ -54,7 +54,7 @@ export function archiveRows(hub){
     const count=pairs.length
     const incomplete=!!receipt&&((receipt.answerCount!=null&&receipt.answerCount!==count)||
       (v.responses!=null&&(!Array.isArray(v.responses)||v.responses.length!==count)))
-    const availability=answers?(incomplete?'Partial':'Captured'):recorded?'Recovered':reported?'Recorded':
+    const availability=receipt&&/^[0-9a-f]{64}$/.test(job?.privateDraft||'')?'Private draft':answers?(incomplete?'Partial':'Captured'):recorded?'Recovered':reported?'Recorded':
       receipt&&!incomplete&&(receipt.answerCount===0||v.responses?.length===0)?'No screening questions':'Unavailable'
     const evidence=receipt?'Employer receipt confirmed':external?
       'External submission · Applied by '+(appliedBy||'Unknown')+' · Recorded by '+(recordedBy||'Unknown'):

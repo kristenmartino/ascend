@@ -24,6 +24,13 @@ export async function readLibrary({base,key},session,action,input,request=fetch)
  valid(owner&&session.access_token)
  const headers={apikey:key,Authorization:'Bearer '+session.access_token}
  const options={headers,credentials:'omit',cache:'no-store',redirect:'error'}
+ if(action==='approval'){
+  valid(idOK(input.id)&&['check','approve-once'].includes(input.action))
+  const response=await request('/api/approved-draft',{...options,method:'POST',
+   headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(input)})
+  valid(response.ok)
+  return response.json()
+ }
  if(action==='prepare'){
   const r=await request('/api/prepare-draft',{...options,headers:{...headers,'Content-Type':'application/json'},method:'POST',
    body:JSON.stringify({jobId:input.jobId,revision:input.revision,action:'prepare-private-draft'})})

@@ -11,7 +11,7 @@ async function privateDir(path){
   const st=await lstat(path)
   need(st.isDirectory()&&st.uid===process.getuid()&&!(st.mode&0o077)&&await realpath(path)===path,'storage')
 }
-export async function withPortal({root,scope,launch,attest,signIn,now=Date.now},use){
+export async function withPortal({root,scope,launch,attest,signIn,now=Date.now},use,finish){
   const expected=Object.freeze({...scope})
   const {applicant,portal,account,tenant,expires}=expected
   need(tenant?.trim()&&new URL(portal).origin===portal&&Number.isSafeInteger(expires)&&now()<expires,'session')
@@ -41,6 +41,7 @@ export async function withPortal({root,scope,launch,attest,signIn,now=Date.now},
     need(await current(),'session')
     const result=await use({browser,current,restored})
     need(await current(),'session')
+    if(finish)await finish(browser)
     return result
   }finally{
     try{await browser?.close()}finally{inUse.delete(dir)}

@@ -9,3 +9,11 @@ Install drafts.sql once on the same database as career_profiles. The owner is th
 For a hosted browser run, inject cloudStore with the owner's current authorization into the shared writer and storedPreparation on the trusted host. With a fresh applicant context, store.restore checks the profile, posting, document bytes and prior history. Keep the store and authorization outside the disposable worker. Saved form fields are review evidence. Recheck all current values against a fresh form. Do not reuse a portal session, an old control ID, a signature or a submission approval. A browser review may be preserved as a new version using saveReview. A saved version is never evidence of submission.
 
 The local file adapter is for a private, durable host outside source control. Its owner-only files contain readable application data. Never use local serverless storage for live drafts.
+
+### Reviewed delivery
+
+Opening a version remains read-only. The separate readiness check binds a short review window to the applicant, login, workspace, private version, history generation, observed form and verified account. A freshly checked confirmation in the UI allows one browser run. No scheduler can initiate it.
+
+Install review/browser.sql after the account vault, history, private drafts and review migrations. Only the operator records a verified field inventory and normalized final review digest for an exact version in application_review.browser_form. Store these private observations outside source control. A newly generated version, unsupported portal or missing inventory cannot send. This release handles a résumé-only Workday form with no prior tracker match. A new field, a changed review, an existing application or a human challenge stops the run. Never convert a failed or disconnected run into a retry.
+
+Use the restricted runtime for browser_gate only. Only a confirmed response and matching signed-in page can record a receipt. The tracker uses the private draft digest. The applicant reopens the original in Review. A tracker conflict after receipt needs record repair. Global holds, private history and submitted materials must survive rollback. Revoke execute on the new function and revert the web release to disable this entry without deleting evidence.

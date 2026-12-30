@@ -96,6 +96,8 @@ function Submission({row:r,hub,ui,close,open,manualReview}:any){
   return <Modal title={r.company} close={close} busy={hub.saving}>
     <div className={s.copy}><h3>{r.title}</h3>
       <p>{[r.source,r.location,r.applied?dateLabel(r.applied):'Date unavailable',r.status].filter(Boolean).join(' · ')}</p>
+      {r.receipt&&/^[0-9a-f]{64}$/.test(r.job?.privateDraft||'')&&
+       <p>The applicant can reopen the submitted résumé and entries in Review → Open saved drafts, version {r.job.privateDraft.slice(0,10)}. The cover letter was kept private.</p>}
       <small>{r.evidence}{r.version?' · Version '+r.version:''}</small>
       {r.actorConflict?<p className={s.warn}>Conflicting submission records. Verify who applied.</p>:
         !r.job?.externalSubmission&&<p>Applied by {r.appliedBy||'Unknown'}{!r.receivedDecision&&r.recordedBy?' · Self-reported':''}</p>}
