@@ -37,7 +37,10 @@ export async function executeTask({task,config,release,isolate=isolated}){
      const step=async(phase,expected,values)=>{
        stage=phase
        const state=await invoke({scope,phase,...values})
-       if(failures.includes(state))stage=state
+       if(['form_choice','form_email','form_fields'].includes(state)){
+         console.info('account-worker form step',phase,state)
+         stage='form'
+       }else if(failures.includes(state))stage=state
        need(state===expected,'stage')
        return true
      }

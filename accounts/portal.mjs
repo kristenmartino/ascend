@@ -102,25 +102,61 @@ async function inspect(view,creating){
  need(state.passwords===(creating?2:1),'form')
  return state.terms
 }
+// Runs in Chromium. A loading modal can leave the background controls in
+// the DOM. Inspect only the currently visible, enabled account choices.
+function accountChoice(phase,creating){
+ const visible=n=>n.offsetWidth&&n.offsetHeight&&n.checkVisibility({visibilityProperty:true,opacityProperty:true})&&
+   !n.closest('[inert],[hidden],[aria-hidden=true]')
+ const body=document.body?.innerText||''
+ if(/verify you are (?:a )?human|verification code|two.factor authentication|enter (?:the )?security code|too many requests|access denied/i.test(body)||
+    [...document.querySelectorAll('iframe')].some(n=>visible(n)&&n.offsetHeight>90&&/captcha|verification|challenge/i.test(n.title+' '+n.src)))return 'challenge'
+ if(creating&&/account already exists|email (?:address )?(?:is )?already (?:in use|registered)/i.test(body))return 'existing'
+ const passwords=[...document.querySelectorAll('input[type=password]')].filter(visible)
+ const actions=[...document.querySelectorAll('a,button,[role=button]')].filter(n=>visible(n)&&!n.disabled&&!n.closest('[aria-disabled=true]'))
+ const unique=name=>{
+   const matches=actions.filter(n=>(n.innerText?.trim()||n.getAttribute('aria-label')||'').trim().replace(/\s+/g,' ').toLowerCase()===name)
+   if(matches.length===1)return matches[0]
+ }
+ if(phase==='home')return !passwords.length&&unique('sign in')||null
+ if(passwords.length===(creating?2:1)&&passwords.every(i=>!i.disabled&&!i.readOnly))return 'ready'
+ if(phase==='fields'||passwords.length>1)return null
+ if(!passwords.length&&phase==='choice'){
+   const email=unique('sign in with email')
+   if(email)return email
+ }
+ if(creating){
+   const link=unique('create account')
+   // Never treat a submit control in an existing form as navigation.
+   if(!link||link.form&&link.type==='submit')return null
+   if(passwords.length===1&&passwords[0].autocomplete!=='new-password')return link
+   if(!passwords.length&&!link.closest('form')&&link.matches('a,button[type=button]')&&
+     ![...(link.closest('[role=dialog],dialog')||document).querySelectorAll('input')].some(visible))return link
+ }
+ return null
+}
 async function form(view,creating){
  const {page,check,mark}=view
- const click=async label=>{
-   const h=await page.waitForFunction(name=>{
-     const items=[...document.querySelectorAll('a,button,[role=button]')].filter(n=>n.innerText?.trim()===name&&n.offsetWidth&&!n.closest('[inert],[hidden],[aria-hidden=true]'))
-     if(items.length===1)return items[0]
-   },{},label)
+ let phase='home'
+ const until=Date.now()+30000
+ while(true){
+   if(phase!=='home')mark('form_'+phase)
+   const node=await page.waitForFunction(accountChoice,{timeout:Math.max(1,Math.min(20000,until-Date.now()))},phase,creating)
    check()
-   await h.asElement().click()
+   const button=node.asElement()
+   if(!button){
+     const state=await node.jsonValue()
+     need(state!=='challenge','challenge')
+     need(state==='ready','form')
+     break
+   }
+   const label=await button.evaluate(n=>(n.innerText?.trim()||n.getAttribute('aria-label')||'').trim().replace(/\s+/g,' ').toLowerCase())
+   need(phase==='home'?label==='sign in':phase==='choice'&&label==='sign in with email'||
+     creating&&phase!=='fields'&&label==='create account','form')
+   check()
+   await button.click()
+   phase=label==='sign in'?'choice':label==='sign in with email'?'email':'fields'
  }
- await click('Sign In')
  mark('form')
- const chooser=await page.waitForFunction(()=>document.querySelector('input[type=password]')?'form':
-   [...document.querySelectorAll('button,a,[role=button]')].some(n=>n.innerText?.trim()==='Sign in with email')?'chooser':null)
- if(await chooser.jsonValue()==='chooser')await click('Sign in with email')
- if(creating)await click('Create Account')
- await page.waitForFunction(n=>[...document.querySelectorAll('input[type=password]')].filter(
-   i=>i.offsetWidth&&i.offsetHeight&&!i.disabled&&!i.readOnly&&!i.closest('[inert],[hidden],[aria-hidden=true]')
- ).length===n,{},creating?2:1)
  await inspect(view,creating)
 }
 async function fill(view,entry,creating){
