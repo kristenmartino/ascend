@@ -175,6 +175,10 @@ export function historyItems(owner,rows,count){
 // PostgREST reads are only veto inputs. The server must fence the history
 // generation across this read, reservation and the final dispatch boundary.
 export async function readHistory(base,key,auth,owner,request=fetch,timeout=()=>8000){
+  const rows=await readHistoryRows(base,key,auth,owner,request,timeout)
+  return historyItems(owner,rows,rows.length)
+}
+export async function readHistoryRows(base,key,auth,owner,request=fetch,timeout=()=>8000){
   try{
     ok(text(owner)&&text(auth)&&text(key)&&text(base))
     const rows=[]
@@ -189,7 +193,7 @@ export async function readHistory(base,key,auth,owner,request=fetch,timeout=()=>
       const page=await r.json()
       const range=r.headers.get('content-range')
       ok(Array.isArray(page))
-      if(count===undefined&&!page.length&&range==='*/0')return historyItems(owner,[],0)
+      if(count===undefined&&!page.length&&range==='*/0')return []
       const bounds=/^(\d+)-(\d+)\/(\d+)$/.exec(range)
       ok(bounds&&page.length>0&&page.length<=500&&+bounds[1]===rows.length&&
         +bounds[2]===rows.length+page.length-1&&Number.isSafeInteger(+bounds[3])&&
@@ -197,7 +201,7 @@ export async function readHistory(base,key,auth,owner,request=fetch,timeout=()=>
       count=+bounds[3]
       rows.push(...page)
     }while(rows.length<count)
-    return historyItems(owner,rows,count)
+    return rows
   }catch{throw Error(unavailable)}
 }
 

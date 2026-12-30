@@ -14,6 +14,6 @@ export default {
   // builds paused. Offline builds can explicitly exercise the same gate.
   env:{ASCEND_REVIEWED_DELIVERY:process.env.VERCEL_ENV==='production'||
     (!process.env.VERCEL_ENV&&process.env.ASCEND_REVIEWED_DELIVERY==='single')?'single':'held'},
-  serverExternalPackages:['@vercel/sandbox','@sparticuz/chromium','puppeteer-core'],
+  serverExternalPackages:['@azure/msal-node','@vercel/sandbox','@sparticuz/chromium','puppeteer-core'],
   outputFileTracingIncludes:{'/api/private-rehearsal':['./private-page.cjs'],'/api/supervised-status':['./viewer-page.cjs','./viewer-runner.mjs','./sender-session.mjs','./automatic-form.mjs','./visible-step.mjs','./viewer-port.cjs','./viewer.html','./live-page.cjs','./readonly-page.cjs','./held-page.cjs','./node_modules/@sparticuz/chromium/bin/**/*'],'/api/check-form':['./node_modules/@sparticuz/chromium/bin/**/*'],'/api/review':[...workerFiles,'./node_modules/@sparticuz/chromium/bin/**/*']}
 }

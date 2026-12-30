@@ -1,5 +1,6 @@
-import {useMemo,useState} from 'react'
+import {useMemo,useState,useEffect} from 'react'
 import {archiveRows,findSubmissions} from './archive.mjs'
+import {timeline,kinds} from './mail/timeline.mjs'
 import {orderRows} from './table-order.mjs'
 import s from './CareerHub.module.css'
 // Keep the reader and reducer out of builds unless manual checks are enabled.
@@ -19,6 +20,46 @@ function Match({row,query}:any){
 function Copy({label,text}:any){
   return text?<div className={s.copy}><h3>{label}</h3><p>{text}</p></div>:null
 }
+function Outlook({request,mail,update}:any){
+  const [busy,setBusy]=useState(false),[message,say]=useState('')
+  useEffect(()=>{
+    let active=true
+    request('status').then(x=>{if(active)update(x)}).catch(()=>{})
+    return ()=>{active=false}
+  },[])
+  async function run(action:string){
+    if(busy)return
+    setBusy(true)
+    say('')
+    try{
+      const response=await request(action)
+      if(action==='connect'){
+        const url=new URL(response.url)
+        if(url.origin!=='https://login.microsoftonline.com')throw Error()
+        say(url.href)
+      }else{
+        update(response)
+        say(action==='disconnect'?'Removed saved access and email matches from Ascend.':'Inbox checked.')
+      }
+    }catch{say('Could not verify Outlook access. Reconnect or check the original inbox.')}
+    finally{setBusy(false)}
+  }
+  if(!mail)return null
+  return <section className={s.panel}>
+    <h2>Private Outlook connection</h2>
+    <p>{mail.connected?'Connected. ':''}Read-only access. Check recent confirmations and employer replies without changing application status.</p>
+    {mail.scanned&&<p>Last checked {new Date(mail.scanned).toLocaleString()} · {mail.review} messages to verify in Outlook</p>}
+    {!!mail.unassigned?.length&&<details><summary>Messages without a reliable match</summary>
+      <ul>{mail.unassigned.map((m,i)=><li key={i}>{new Date(m.at).toLocaleDateString()} · {kinds[m.kind]}</li>)}</ul>
+    </details>}
+    <div className={s.bar}>
+      <button className={s.btn} disabled={busy} onClick={()=>run('connect')}>{mail.connected?'Reconnect':'Connect Outlook'}</button>
+      <button className={s.btn} disabled={busy} onClick={()=>run('check')}>Check email</button>
+      {mail.connected&&<button className={s.link} disabled={busy} onClick={()=>run('disconnect')}>Disconnect and remove email matches</button>}
+    </div>
+    {message.startsWith('https://')?<p><a target="_blank" rel="noopener noreferrer" href={message}>Continue with Microsoft</a> · Return here and choose Check email after sign-in.</p>:<p role="status">{busy?'Checking connection…':message}</p>}
+  </section>
+}
 function Submission({row:r,hub,ui,close,open,manualReview}:any){
   const {Modal,dateLabel,err}=ui
   const digest=r.job?.versions?.find(v=>v.submittedAt&&v.number===r.version)?.reviewDigest
@@ -33,6 +74,7 @@ function Submission({row:r,hub,ui,close,open,manualReview}:any){
       link.click()
     }catch{report(true)}
   }
+  const mail=timeline(hub,r)
   const model=manual?.manualModel(hub,r)
   const [text,set]=useState(''),[error,warn]=useState('')
   async function save(){
@@ -54,6 +96,11 @@ function Submission({row:r,hub,ui,close,open,manualReview}:any){
       {r.receipt&&<p>{r.receipt.email} · {new Date(r.receipt.finishedAt).toLocaleString()}</p>}
     </div>
     {model&&<manual.ManualPanel key={JSON.stringify([hub.owner,model.key])} hub={hub} row={r} model={model}/>}
+    {mail.length>0&&<section className={s.copy}>
+      <h3>Private email history</h3>
+      <p>Check the original messages in your mailbox. These matches leave your tracker status unchanged.</p>
+      <ul>{mail.map((m,i)=><li key={i}>{dateLabel(m.date.slice(0,10))} · {m.label}</li>)}</ul>
+    </section>}
     {r.incomplete&&<p className={s.warn}>Incomplete answer record. Check the original application for missing answers.</p>}
     {r.pairs.length>0&&<section className={s.copy}>
       <h3>{r.incomplete?'Partial submission record':'Submitted questions and answers'}</h3>
@@ -87,6 +134,8 @@ export default function SubmittedArchive({manualReview,hub,go,open,upload,ui}:an
   const {Filter,Paged,dateLabel,num}=ui
   const [q,search]=useState(''),[source,pick]=useState(''),[filter,limit]=useState(''),[key,select]=useState('')
   const [order,change]=useState('-Applied')
+  const [inbox,update]=useState<any>(null)
+  const privateHub={...hub,get:(k:string)=>inbox?.notes?.[k]??hub.get(k)}
   const all=useMemo(()=>archiveRows(hub),[hub.roles])
   const matches=orderRows(findSubmissions(all,q,filter,source),order,fields)
   const current=all.find(x=>x.key===key||x.historyKey===key)
@@ -97,6 +146,7 @@ export default function SubmittedArchive({manualReview,hub,go,open,upload,ui}:an
         <p>{num(all.length)} applications · {num(all.filter(x=>x.hasAnswers).length)} with saved responses</p></div>
       <button className={s.btn} onClick={()=>upload('h')}>Import history</button>
     </div>
+    {manualReview?.outlook&&<Outlook request={manualReview.outlook} mail={inbox} update={update}/>}
     <section className={s.panel}>
       <div className={s.bar}>
         <input type="search" aria-label="Search submitted applications" placeholder="Company, role, who applied, question or answer" value={q} onChange={e=>search(e.target.value)}/>
@@ -107,11 +157,11 @@ export default function SubmittedArchive({manualReview,hub,go,open,upload,ui}:an
       <Paged key={JSON.stringify([q,filter,source])} rows={matches} headers={Object.keys(fields)} order={order} change={change}
         render={r=><tr key={r.key}>
           <td><button className={s.link} onClick={()=>select(r.key)}>{r.company}</button></td>
-          <td>{r.title}{r.linkConflict&&<small className={s.warn}>Review matching ID</small>}{manual&&<manual.WorkdayLine model={manual.manualModel(hub,r)}/>}<Match row={r} query={q}/></td><td>{dateLabel(r.applied)}</td>
+          <td>{r.title}{timeline(privateHub,r).length>0&&<small className={s.excerpt}>{timeline(privateHub,r).at(-1)?.label}</small>}{r.linkConflict&&<small className={s.warn}>Review matching ID</small>}{manual&&<manual.WorkdayLine model={manual.manualModel(hub,r)}/>}<Match row={r} query={q}/></td><td>{dateLabel(r.applied)}</td>
           <td>{r.actorConflict?'Verify submitter':r.appliedBy||'Unknown'}</td><td>{r.source}</td>
           <td>{r.hasAnswers?<span className={s.badge}>{r.availability}</span>:r.availability}</td>
         </tr>}/>
     </section>
-    {current&&<Submission manualReview={manualReview} row={current} {...{hub,ui,open}} close={()=>select('')}/>}
+    {current&&<Submission manualReview={manualReview} row={current} hub={privateHub} {...{ui,open}} close={()=>select('')}/>}
   </>
 }
