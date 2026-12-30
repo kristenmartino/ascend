@@ -75,7 +75,7 @@ test('create, email activation, then a fresh executor login, all traffic interce
     const launch=opts=>puppeteer.launch({...opts,pipe:true,executablePath:process.env.ASCEND_TEST_CHROME,args:['--disable-background-networking']})
     return accountStep({...p,root,launch,mock:portal(scope,join(root,'site')),stage:s=>steps.push(s)})
   })})
-  assert.deepEqual([result,phases,steps],['verified',['registration','activation','login'],['form','registration','form','login']])
+  assert.deepEqual([result,phases,steps],['verified',['registration','activation','login'],['form_choice','form_fields','form','registration','form_choice','form','login']])
  }finally{await rm(root,{recursive:true,force:true})}
 })
 test('legitimate careers site names are distinct from job routes',()=>{
@@ -152,5 +152,52 @@ test('email activation can lead only to the current tenant sign-in page or home'
  }
  for(const url of [task.home+'/job/12',task.home+'/login?redirect=https://example.invalid',origin+'/another/login',origin+'/General/activate/abc']){
    assert.ok(!accountReturn(task,url))
+ }
+})
+
+test('intercepted delayed account choices ignore hidden fields and handle direct registration and email login',
+ {skip:!process.env.ASCEND_TEST_CHROME},async()=>{
+ const puppeteer=(await import('puppeteer-core')).default
+ const root=await mkdtemp(join(await realpath(tmpdir()),'ascend-dialog-'))
+ const stages=[],writes=[]
+ try{
+   const result=await executeTask({task:demo,config,isolate:(scope,run)=>run(async p=>{
+     const site=portal(scope,join(root,'site'))
+     const mock=r=>{
+       if(r.method()==='POST')writes.push(p.phase)
+       if(r.url()===scope.home){
+         const respond=r.respond.bind(r)
+         const link=p.phase==='registration'?'<button type=button onclick="create()">Create Account</button>':
+           '<button onclick="document.body.innerHTML=sign">Sign In   With Email</button>'
+         const dialog='<input type=password hidden><div role=dialog>'+link+'</div>'
+         r.respond=opts=>respond({...opts,body:opts.body.replace('document.body.innerHTML=sign','choose()')+
+           '<script>function choose(){document.body.innerHTML="Loading";setTimeout(()=>document.body.innerHTML='+JSON.stringify(dialog)+',220)}</script>'})
+       }
+       return site(r)
+     }
+     const launch=opts=>puppeteer.launch({...opts,pipe:true,executablePath:process.env.ASCEND_TEST_CHROME,args:['--disable-background-networking']})
+     return accountStep({...p,root,launch,mock,stage:s=>stages.push(s)})
+   })})
+   assert.equal(result,'verified')
+   assert.deepEqual(writes,['registration','login'])
+   assert.ok(stages.includes('form_email'))
+ }finally{await rm(root,{recursive:true,force:true})}
+})
+test('applicant checks and existing-account notices stop before credentials or a registration action',
+ {skip:!process.env.ASCEND_TEST_CHROME},async()=>{
+ const puppeteer=(await import('puppeteer-core')).default
+ for(const [message,reason] of [['Verify you are human','challenge'],['Account already exists','form']]){
+   const stages=[],writes=[]
+   const result=await executeTask({task:demo,config,isolate:(scope,run)=>run(async p=>{
+     const launch=opts=>puppeteer.launch({...opts,pipe:true,executablePath:process.env.ASCEND_TEST_CHROME,args:['--disable-background-networking']})
+     const mock=r=>{
+       if(r.method()!=='GET')writes.push(r.method())
+       return r.respond({contentType:'text/html',body:'<button onclick="document.body.innerText=\''+message+'\'">Sign In</button>'})
+     }
+     return accountStep({...p,launch,mock,stage:s=>stages.push(s)}).catch(e=>e.message)
+   })})
+   assert.equal(result,reason)
+   assert.deepEqual(stages,['form_choice'])
+   assert.deepEqual(writes,[])
  }
 })
