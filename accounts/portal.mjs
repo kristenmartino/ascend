@@ -17,11 +17,23 @@ export function sites({home,portal,tenant,mode}){
  return [u.hostname,wd+'.myworkday.com','prod-'+wd+'.myworkdaycdn.com']
 }
 
+// Workday can return the user to a tenant login page after activation.
+// This handoff permits a fresh login check, never a verified result by itself.
+export function accountReturn(scope,value){
+ try{
+   const u=new URL(value)
+   if(u.origin!==scope.portal||u.username||u.password||u.hash)return false
+   const base='/'+scope.tenant
+   if(![base,'/en-US'+base].some(path=>[path,path+'/login',path+'/signIn'].includes(u.pathname)))return false
+   return !u.search||([...u.searchParams].length===1&&[base,'/en-US'+base].includes(u.searchParams.get('redirect')))
+ }catch{return false}
+}
+
 export function permit(scope,{url,method,type,top},step,activation){
  try{
   const u=new URL(url)
   if(u.protocol!=='https:'||u.username||u.password)return false
-  if(top)return method==='GET'&&(url===scope.home||(step==='activation'&&url===activation))
+  if(top)return method==='GET'&&(url===scope.home||(step==='activation'&&(url===activation||accountReturn(scope,url))))
   if(u.origin!==scope.portal)return method==='GET'&&sites(scope).slice(1).includes(u.hostname)&&
     !u.port&&['script','stylesheet','font','fetch','image'].includes(type)
   const path=decodeURIComponent(u.pathname)
@@ -33,7 +45,10 @@ export function permit(scope,{url,method,type,top},step,activation){
   if(/\/(?:job|jobapplications?|apply\w*|application\w*|submit\w*|reset\w*|upload\w*|resumes?|changepassword|attachments?|withdraw\w*|forgot\w*)(?:\/|$|\.)/i.test(action))return false
   if(['GET','HEAD','OPTIONS'].includes(method))return true
   if(method!=='POST'||!['xhr','fetch'].includes(type))return false
-  if(cxs&&action==='/jobs')return step==='home'
+  // Allow the site's own browser-managed startup resource. Never read its
+  // payload or interact with a human verification prompt.
+  if(path.startsWith('/cdn-cgi/challenge-platform/'))return step==='home'||step==='activation'
+  if(cxs&&action==='/jobs')return step==='home'||step==='activation'
   if(step==='login')return /\/(?:login|signIn|authenticate|loginWithEmail)(?:\.htmld?)?\/?$/i.test(path)
   if(step==='registration')return /\/(?:createAccount|register|registration)(?:\.htmld?)?\/?$/i.test(path)
   return step==='activation'&&/\/(?:activate|verify)\/?$/i.test(path)
@@ -57,11 +72,18 @@ async function open(browser,scope,stage,mock,activation){
    const action=!allow?req.abort():mock?mock(req):req.continue()
    action.catch(()=>{blocked=true})
  })
- await page.goto(activation||scope.home,{waitUntil:'domcontentloaded',timeout:22000})
+ const response=await page.goto(activation||scope.home,{waitUntil:'domcontentloaded',timeout:22000})
+ need(![403,429].includes(response?.status()),'challenge')
+ need(response?.ok(),activation?'activation':'home')
  if(activation){
-   await page.waitForFunction(()=>/account (?:has been |is )?(?:successfully )?(?:activated|verified)|verification complete/i.test(document.body.innerText)&&
-     !/expired|invalid link|no longer valid/i.test(document.body.innerText))
-   need(!blocked&&[scope.home,activation].includes(page.url()),'activation')
+   const outcome=await page.waitForFunction(()=>{
+     const t=document.body?.innerText||''
+     if(/expired|invalid (?:link|token)|no longer valid|unable to verify|verification failed|could not verify|error occurred|verify you are human|verification code/i.test(t))return 'stop'
+     if(/account (?:has been |is )?(?:successfully )?(?:activated|verified)|verification complete/i.test(t))return 'ok'
+     if([...document.querySelectorAll('button,a,[role=button]')].some(n=>n.offsetWidth&&/^sign in$/i.test(n.innerText?.trim())))return 'login'
+   })
+   need(await outcome.jsonValue()!=='stop'&&!blocked&&Date.now()<scope.expires&&
+     (page.url()===activation||accountReturn(scope,page.url())),'activation')
  }
  return {page,check,mark}
 }
@@ -74,7 +96,7 @@ async function inspect(view,creating){
    return {terms:inputs.filter(x=>x.type==='checkbox').map(x=>x.labels?.[0]?.innerText.trim()),
     passwords:inputs.filter(x=>x.type==='password').length,
     challenge:[...document.querySelectorAll('iframe')].some(x=>visible(x)&&x.offsetHeight>90&&/captcha|verification|challenge/i.test(x.title+' '+x.src))||
-      /verify you are human|verification code|two.factor authentication|enter (?:the )?security code/i.test(document.body.innerText)}
+      /verify you are human|verify you are a human|verification code|two.factor authentication|enter (?:the )?security code/i.test(document.body.innerText)}
  })
  need(!state.challenge,'challenge')
  need(state.passwords===(creating?2:1),'form')
@@ -96,7 +118,9 @@ async function form(view,creating){
    [...document.querySelectorAll('button,a,[role=button]')].some(n=>n.innerText?.trim()==='Sign in with email')?'chooser':null)
  if(await chooser.jsonValue()==='chooser')await click('Sign in with email')
  if(creating)await click('Create Account')
- await page.waitForFunction(n=>document.querySelectorAll('input[type=password]').length===n,{},creating?2:1)
+ await page.waitForFunction(n=>[...document.querySelectorAll('input[type=password]')].filter(
+   i=>i.offsetWidth&&i.offsetHeight&&!i.disabled&&!i.readOnly&&!i.closest('[inert],[hidden],[aria-hidden=true]')
+ ).length===n,{},creating?2:1)
  await inspect(view,creating)
 }
 async function fill(view,entry,creating){
@@ -164,7 +188,12 @@ export async function accountStep({scope,entry,phase,activation,root,launch,stag
        inspect:async()=>({purpose:scope.purpose,home:scope.home,challenge:false,terms:hash(await inspect(view,true))}),
        fill:async()=>!!(submit=await fill(view,entry,true)),create:async()=>{
          await submit()
-         await view.page.waitForFunction(()=>/check your email|verify your email|verification email|activate your account|email has been sent/i.test(document.body.innerText))
+         await view.page.waitForFunction(()=>{
+           const t=document.body.innerText
+           return !/already exists|already in use|invalid password|an error occurred/i.test(t)&&
+             /check your (?:e-?mail|inbox)|verify your e-?mail|verification e-?mail|activate your account|e-?mail has been sent|we(?:'ve| have) sent|verify your candidate account|verification message|sent.*?to your e-?mail/i.test(t)&&
+             ![...document.querySelectorAll('input[type=password]')].some(x=>x.offsetWidth)
+         })
          view.check()
          return 'pending'
        }})
