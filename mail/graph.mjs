@@ -28,7 +28,12 @@ export async function graphMailbox({token,owner,mailbox,user,request=fetch,trace
   trace('profile')
   const profile=await get(me+'?$select=id,mail,userPrincipalName')
   need(user&&profile.id===user&&(profile.mail||profile.userPrincipalName)?.toLowerCase()===mailbox,'identity')
-  return Object.freeze({owner,mailbox,async read({since,until}){
+  const listed=new WeakMap()
+  return Object.freeze({owner,mailbox,async registrationMessage(candidate){
+    need(listed.has(candidate)&&listed.get(candidate)===candidate.id&&/^[A-Za-z0-9_+=-]{1,512}$/.test(candidate.id),'identity')
+    listed.delete(candidate)
+    return get(inbox+'/'+encodeURIComponent(candidate.id)+'?$select='+fields+',body')
+  },async read({since,until}){
     need(Number.isSafeInteger(since)&&Number.isSafeInteger(until)&&since<until&&
       until-since<=31*86400000&&until<=Date.now()+30000,'window')
     const range='receivedDateTime ge '+new Date(since).toISOString()+' and receivedDateTime lt '+new Date(until).toISOString()
@@ -39,6 +44,7 @@ export async function graphMailbox({token,owner,mailbox,user,request=fetch,trace
       trace(page?'next_page':'first_page')
       const batch=await get(url)
       need(Array.isArray(batch.value)&&batch.value.length<=50,'mail_unavailable')
+      for(const item of batch.value)listed.set(item,item.id)
       items.push(...batch.value)
       url=batch['@odata.nextLink']
       if(!url)return items

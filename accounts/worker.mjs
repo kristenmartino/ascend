@@ -1,3 +1,4 @@
+import {invitation} from './invitation.mjs'
 import postgres from 'postgres'
 import {randomBytes,randomUUID} from 'node:crypto'
 import {ca} from '../journal-connection.mjs'
@@ -49,7 +50,7 @@ export async function executeTask({task,config,release,isolate=isolated}){
        const verified=await activate(scope,requested,{
          read:window=>demo?[message]:vault(config,async record=>{
            need(record.cache&&!record.paused,'account')
-           return (await delegated({config}).reader(record)).read(window)
+           return invitation(await delegated({config}).reader(record),scope,window)
          }),
          claim:async(ref,key)=>{
            if(ref!==scope.account||consumed)return false

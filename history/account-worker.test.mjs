@@ -88,3 +88,69 @@ test('legitimate careers site names are distinct from job routes',()=>{
    }
  }
 })
+
+import {graphMailbox} from '../mail/graph.mjs'
+import {invitation} from '../accounts/invitation.mjs'
+import {accountReturn} from '../accounts/portal.mjs'
+function mailFixture(){
+ const sender='test@otp.workday.com',address=address=>({emailAddress:{address}})
+ const scope={...task,mailbox:config.mailbox,applicant:config.owner,mode:'register',purpose:'registration',
+  sender,subject:'Verify your candidate account',approved:true,expires:Date.now()+90000}
+ const prefix=origin+'/General/activate/'
+ const link=prefix+'x'.repeat(48)
+ const meta={id:'sample-Q_01=',internetMessageId:'event',isDraft:false,sender:address(sender),from:address(sender),
+   toRecipients:[address(config.mailbox)],receivedDateTime:new Date(Date.now()-5000).toISOString(),
+   subject:scope.subject,bodyPreview:'Please verify your account '+prefix}
+ const window={since:Date.now()-7000,until:Date.now()}
+ const list=[meta],detail={...meta,body:{contentType:'html',content:'<a href="'+link+'">Verify your account</a>'}}
+ let reads=0
+ const reader=()=>graphMailbox({...config,token:'fake',user:'fixture',request:async(url,options)=>{
+   assert.equal(options.method,'GET')
+   assert.equal(options.redirect,'error')
+   if(url.includes('/me?'))return Response.json({mail:config.mailbox,id:'fixture'})
+   if(url.includes('/messages?'))return Response.json({value:list})
+   assert.match(url,/\/mailFolders\/inbox\/messages\/sample-Q_01%3D\?\$select=.+,body$/)
+   reads++
+   return Response.json(detail)
+ }})
+ return {scope,meta,window,link,list,detail,reader,count:()=>reads,check:async()=>invitation(await reader(),scope,window)}
+}
+test('truncated Inbox previews resolve to a single matching activation in the full message',async()=>{
+ for(const type of ['text','html']){
+   const f=mailFixture()
+   if(type==='text')f.detail.body={contentType:type,content:'Verify your account\n'+f.link}
+   assert.equal((await f.check())[0].bodyPreview,f.link)
+   assert.equal(f.count(),1)
+ }
+})
+test('no body fetch for a different sender, recipient, stale registration or duplicate message',async()=>{
+ for(const mismatch of [{sender:null,from:null},{subject:'Password reset'},{toRecipients:[]},{receivedDateTime:new Date(0).toISOString()}]){
+   const f=mailFixture()
+   Object.assign(f.meta,mismatch)
+   assert.deepEqual(await f.check(),[])
+   assert.equal(f.count(),0)
+ }
+ const f=mailFixture()
+ f.list.push(f.meta)
+ await assert.rejects(f.check(),/ambiguous/)
+ assert.equal(f.count(),0)
+})
+test('unlisted IDs, changed mail, reset links, other hosts, unapproved redirects and multiple activations stop',async()=>{
+ const f=mailFixture()
+ await assert.rejects((await f.reader()).registrationMessage(f.meta),/identity/)
+ for(const patch of [{id:'another'},{sender:null},{internetMessageId:'unrelated'},{toRecipients:[]},
+   ...[f.link+'?redirect=bad',f.link.replace('activate','reset'),f.link.replace('test.','other.'),f.link+' '+f.link+'z']
+   .map(content=>({body:{contentType:'text',content}}))]){
+   const x=mailFixture()
+   Object.assign(x.detail,patch)
+   await assert.rejects(x.check())
+ }
+})
+test('email activation can lead only to the current tenant sign-in page or home',()=>{
+ for(const url of [task.home,task.home+'/login',origin+'/General/login?redirect=%2FGeneral']){
+   assert.ok(accountReturn(task,url))
+ }
+ for(const url of [task.home+'/job/12',task.home+'/login?redirect=https://example.invalid',origin+'/another/login',origin+'/General/activate/abc']){
+   assert.ok(!accountReturn(task,url))
+ }
+})
