@@ -337,3 +337,20 @@ test('a generic visible submit requires a single hidden native Sign In bound to 
    }
  }finally{await browser.close()}
 })
+test('an offscreen login scrolls inside its panel and cannot click through a cover or choose a duplicate',
+ {skip:!process.env.ASCEND_TEST_CHROME},async()=>{
+ const puppeteer=(await import('puppeteer-core')).default
+ const browser=await puppeteer.launch({pipe:true,executablePath:process.env.ASCEND_TEST_CHROME,args:['--disable-background-networking']})
+ try{
+   const page=await browser.newPage()
+   const control='<button type=button>Sign In</button>'
+   for(const variant of ['outer','panel','cover','duplicate']){
+     const panel=variant==='outer'?'':'height:125px;overflow:auto'
+     const cover=variant==='cover'?'<div style="position:fixed;inset:0"></div>':''
+     await page.setContent('<form style="'+panel+'"><input type=email><input type=password><div style="height:1800px"></div>'+control+
+       (variant==='duplicate'?'<div style="height:1800px"></div>'+control:'')+'</form>'+cover)
+     const found=await page.evaluateHandle(loginControl,await page.$('input[type=email]'),await page.$('input[type=password]'))
+     assert.equal(!!found.asElement(),['outer','panel'].includes(variant),variant)
+   }
+ }finally{await browser.close()}
+})
