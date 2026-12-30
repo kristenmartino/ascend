@@ -6,15 +6,15 @@ import {requireStep as need} from '../executor/observe.mjs'
 
 export const files=('accounts/portal.mjs accounts/runtime.mjs accounts/rehearsal.mjs accounts/registration.mjs '+
  'executor/continuity.mjs executor/session.mjs executor/observe.mjs review/material.mjs posting.mjs screening.mjs us-work.mjs mail/message.mjs').split(' ')
-export async function isolated(scope,run){
+async function privateCloud(scope,prefix,lifetime,sourcesToCopy,run){
  const hosts=sites(scope)
- const signal=AbortSignal.timeout(108000)
+ const signal=AbortSignal.timeout(lifetime-12000)
  const {Sandbox}=await import('@vercel/sandbox')
- const name='ascend-account-'+randomUUID()
- const box=await Sandbox.create({name,image:'vercel/sandbox/node:24',region:'iad1',timeout:120000,
+ const name=prefix+randomUUID()
+ const box=await Sandbox.create({name,image:'vercel/sandbox/node:24',region:'iad1',timeout:lifetime,
    persistent:false,ports:[],resources:{vcpus:2},networkPolicy:{allow:['archive.ubuntu.com','security.ubuntu.com']},signal})
  try{
-   need(box.name===name&&box.persistent===false&&!box.routes.length&&box.status==='running'&&box.timeout<=120000,'setup')
+   need(box.name===name&&box.persistent===false&&!box.routes.length&&box.status==='running'&&box.timeout<=lifetime,'setup')
    const sources='/tmp/ascend-ubuntu.list'
    const list=['archive.ubuntu.com/ubuntu/ resolute','archive.ubuntu.com/ubuntu/ resolute-updates',
      'security.ubuntu.com/ubuntu/ resolute-security'].map(s=>'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://'+s+' main').join('\n')
@@ -28,8 +28,16 @@ export async function isolated(scope,run){
    const setup=await box.runCommand({cmd:'npm',args:['install','--ignore-scripts','--no-audit','--no-fund',
      '--fetch-retries=1','puppeteer-core@26.1.0','@sparticuz/chromium@158.0.1'],signal})
    need(setup.exitCode===0,'setup')
-   await box.writeFiles(await Promise.all(files.map(async path=>({path,content:await readFile(join(process.cwd(),path))}))),{signal})
+   await box.writeFiles(await Promise.all(sourcesToCopy.map(async path=>({path,content:await readFile(join(process.cwd(),path))}))),{signal})
    await box.updateNetworkPolicy(hosts.length?{allow:hosts}:'deny-all',{signal})
+   return await run(box,signal)
+ }finally{
+   await box.stop({signal:AbortSignal.timeout(6000)}).catch(()=>{throw Error('shutdown')})
+ }
+}
+
+export async function isolated(scope,run){
+ return privateCloud(scope,'ascend-account-',120000,files,async(box,signal)=>{
    let active,continued=false
    const finish=async cmd=>{
      const result=await cmd.wait({signal})
@@ -66,7 +74,14 @@ export async function isolated(scope,run){
      }
      return finish(cmd)
    })
- }finally{
-   await box.stop({signal:AbortSignal.timeout(6000)}).catch(()=>{throw Error('shutdown')})
- }
+ })
+}
+export const draftFiles=files.filter(x=>!['accounts/runtime.mjs','accounts/rehearsal.mjs'].includes(x)).concat(
+ ['accounts/draft-runtime.mjs','executor/reviewed.mjs','executor/vision.mjs','executor/prepare-session.mjs','adapters/workday-controls.mjs','adapters/workday-draft.mjs'])
+
+// Trusted operator entry only. Neither the scheduler nor a page may enqueue this.
+export function privateDraft(scope,run){
+ need(scope.mode==='login'&&scope.purpose==='draft'&&scope.approved===true&&
+  scope.posting.startsWith(scope.home+'/job/')&&scope.expires>Date.now()&&scope.expires<=Date.now()+1200000,'scope')
+ return privateCloud(scope,'ascend-draft-',scope.delivery?285000:1200000,draftFiles,run)
 }

@@ -15,3 +15,6 @@
 .item{margin-top:1.2rem}
 .item h3{margin:.2rem 0}
 @media(max-width:680px){.box dl>div{grid-template-columns:1fr;gap:.25rem}.box{padding:.9rem}.box .row{padding:.6rem}}
+.approval{margin:1rem 0 0;padding:1rem;border:1px solid #80ada4;border-radius:.7rem;background:white}
+.approval label{display:block;margin-bottom:1rem}
+.approval button:enabled{color:white;background:#105e54}
