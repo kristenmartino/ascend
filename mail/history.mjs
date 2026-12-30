@@ -6,7 +6,7 @@ import {trails,noteKey} from './timeline.mjs'
 const fold=t=>String(t||'').normalize('NFKC').toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/g,' ').trim()
 const phrase=(text,value)=>(' '+text.replace(/[^\p{L}\p{N}]+/gu,' ')+' ').includes(' '+fold(value).replace(/[^\p{L}\p{N}]+/gu,' ').trim()+' ')
 function classify(text){
-  if(/password|verification code|sign.in code|one.time|security code|log.in code|job alert|unsubscribe from alerts|^fwd?:/i.test(text))return
+  if(/password|verification code|sign.in code|one.time|security code|log.?in code|(?:verify|confirm|activate) (?:your )?(?:account|e-?mail)|account activation|job alert|unsubscribe from alerts|^fwd?:/i.test(text))return
   if(/move forward with other candidates|not (?:be )?(?:moving forward|selected|proceeding)|decided (?:not to proceed|to pursue other)|regret to inform/.test(text))return 'rejection'
   if(/(?:invite|schedule|arrange|availability).{0,55}interview|interview invitation/.test(text))return 'interview'
   if(/(?:invite|complete|take).{0,40}assessment/.test(text))return 'assessment'

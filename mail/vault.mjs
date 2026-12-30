@@ -30,7 +30,7 @@ export async function locked(sql,config,fn){
     need(row,'storage')
     const record=row.envelope===null?{}:box.open(row.envelope)
     const before=JSON.stringify(record)
-    const value=await fn(record)
+    const value=await fn(record,tx)
     if(before!==JSON.stringify(record)){
       const blob=Object.keys(record).length?box.seal(record):null
       const result=await tx`update ascend_mail.store set envelope=${blob} where owner_id=${owner}`

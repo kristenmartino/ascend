@@ -40,7 +40,7 @@ function Outlook({request,mail,update}:any){
         say(url.href)
       }else{
         update(response)
-        say(action==='disconnect'?'Removed saved access and email matches from Ascend.':'Inbox checked.')
+        say(action==='disconnect'?'Removed saved access and email matches from Ascend.':action==='pause'?'Background checks paused.':action==='resume'?'Background checks resumed.':'Inbox checked.')
       }
     }catch(error){
       const key=error instanceof Error?error.message:''
@@ -53,6 +53,9 @@ function Outlook({request,mail,update}:any){
   return <section className={s.panel}>
     <h2>Private Outlook connection</h2>
     <p>{mail.connected?'Connected. ':''}Read-only access. Check recent confirmations and employer replies without changing application status.</p>
+    {mail.connected&&<p>{mail.paused?'Background checks paused.':'Cloud checks every 10 minutes.'}
+      {mail.automatic&&<> Last automatic check {new Date(mail.automatic).toLocaleString()}.</>}</p>}
+    {mail.problem&&Object.hasOwn(advice,mail.problem)&&<p role="alert">{advice[mail.problem]}</p>}
     {mail.scanned&&<p>Last checked {new Date(mail.scanned).toLocaleString()} · {mail.review} messages to verify in Outlook</p>}
     {!!mail.changed&&<p role="status">{mail.changed} changed records need review. Their original email matches are preserved separately.</p>}
     {!!mail.unassigned?.length&&<details><summary>Messages without a reliable match</summary>
@@ -61,6 +64,7 @@ function Outlook({request,mail,update}:any){
     <div className={s.bar}>
       <button className={s.btn} disabled={busy} onClick={()=>run('connect')}>{mail.connected?'Reconnect':'Connect Outlook'}</button>
       <button className={s.btn} disabled={busy} onClick={()=>run('check')}>Check email</button>
+      {mail.connected&&<button className={s.link} disabled={busy} onClick={()=>run(mail.paused?'resume':'pause')}>{mail.paused?'Resume background checks':'Pause background checks'}</button>}
       {mail.connected&&<button className={s.link} disabled={busy} onClick={()=>run('disconnect')}>Disconnect and remove email matches</button>}
     </div>
     {message.startsWith('https://')?<p><a target="_blank" rel="noopener noreferrer" href={message}>Continue with Microsoft</a> · Return here and choose Check email after sign-in.</p>:<p role="status">{busy?'Checking connection…':message}</p>}

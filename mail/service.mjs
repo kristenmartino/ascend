@@ -64,7 +64,7 @@ export async function service(req,config,{authorize=applicant,transaction=vault,
   }
   need(type==='application/json'&&req.headers.origin===viewerParent&&req.headers['sec-fetch-site']==='same-origin','origin')
   const action=req.body?.action
-  need(['connect','check','status','disconnect'].includes(action),'action')
+  need(['connect','check','status','disconnect','pause','resume'].includes(action),'action')
   trace('account')
   const load=await authorize(config,req.headers.authorization)
   trace('history')
@@ -79,14 +79,19 @@ export async function service(req,config,{authorize=applicant,transaction=vault,
       const start=await provider({config}).start(record)
       return {cookie:cookie(start.cookie,600),data:{url:start.url}}
     }
+    if(action==='pause'||action==='resume'){
+      need(record.cache,'sign_in_required')
+      record.paused=action==='pause'
+    }
     if(action==='check'){
       // Deliberately verify renewal on the first independent read after consent.
       trace('reader')
       const reader=await provider({config,trace}).reader(record,!record.scanned)
       trace('matching')
       await inspectMail({config,hub,reader,record})
+      delete record.problem
       trace('save')
     }
-    return {data:{connected:!!record.cache,scanned:record.scanned,changed:record.changed,review:record.review,unassigned:record.queue?.filter(x=>x.reason!=='sender').map(({at,kind})=>({at,kind})),notes:record.notes??{}}}
+    return {data:{connected:!!record.cache,paused:!!record.paused,automatic:record.automatic,problem:record.problem,scanned:record.scanned,changed:record.changed,review:record.review,unassigned:record.queue?.filter(x=>x.reason!=='sender').map(({at,kind})=>({at,kind})),notes:record.notes??{}}}
   })
 }
