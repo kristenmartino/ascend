@@ -1,0 +1,197 @@
+// Trusted host. Only an approved account page and the relevant static assets.
+// Neither job URLs nor arbitrary user-provided actions enter this adapter.
+import {withPortal} from '../executor/continuity.mjs'
+import {requireStep as need} from '../executor/observe.mjs'
+import {register,registrationAction} from './registration.mjs'
+import {hash} from '../review/material.mjs'
+
+export function sites({home,portal,tenant,mode}){
+ const u=new URL(home)
+ need(u.origin===portal&&home===portal+'/en-US/'+tenant&&/^[\w-]+$/.test(tenant)&&u.href===home,'home')
+ if(mode==='rehearse'){
+   need(portal==='https://candidate.invalid','home')
+   return []
+ }
+ const wd=u.hostname.match(/^[a-z0-9-]+\.(wd\d+)\.myworkdayjobs\.com$/)?.[1]
+ need(['register','login'].includes(mode)&&wd&&portal==='https://'+u.hostname,'home')
+ return [u.hostname,wd+'.myworkday.com','prod-'+wd+'.myworkdaycdn.com']
+}
+
+export function permit(scope,{url,method,type,top},step,activation){
+ try{
+  const u=new URL(url)
+  if(u.protocol!=='https:'||u.username||u.password)return false
+  if(top)return method==='GET'&&(url===scope.home||(step==='activation'&&url===activation))
+  if(u.origin!==scope.portal)return method==='GET'&&sites(scope).slice(1).includes(u.hostname)&&
+    !u.port&&['script','stylesheet','font','fetch','image'].includes(type)
+  const path=decodeURIComponent(u.pathname)
+  if(/%|\\/.test(path))return false
+  // Ignore only the two routing identifiers in a recognized careers prefix.
+  const cxs=path.match(/^\/wday\/cxs\/([\w-]+)\/([\w-]+)(\/.*)$/)
+  if(cxs&&cxs[2]!==scope.tenant)return false
+  const action=cxs?cxs[3]:path
+  if(/\/(?:job|jobapplications?|apply\w*|application\w*|submit\w*|reset\w*|upload\w*|resumes?|changepassword|attachments?|withdraw\w*|forgot\w*)(?:\/|$|\.)/i.test(action))return false
+  if(['GET','HEAD','OPTIONS'].includes(method))return true
+  if(method!=='POST'||!['xhr','fetch'].includes(type))return false
+  if(cxs&&action==='/jobs')return step==='home'
+  if(step==='login')return /\/(?:login|signIn|authenticate|loginWithEmail)(?:\.htmld?)?\/?$/i.test(path)
+  if(step==='registration')return /\/(?:createAccount|register|registration)(?:\.htmld?)?\/?$/i.test(path)
+  return step==='activation'&&/\/(?:activate|verify)\/?$/i.test(path)
+ }catch{return false}
+}
+async function open(browser,scope,stage,mock,activation){
+ const page=await browser.newPage()
+ await page.setViewport({width:1440,height:1420})
+ page.setDefaultTimeout(12000)
+ await page.setBypassServiceWorker(true)
+ await page.setRequestInterception(true)
+ let step=activation?'activation':'home',blocked=false
+ const mark=s=>{stage(s);step=s}
+ const check=()=>{
+   need(!blocked&&page.url()===scope.home&&Date.now()<scope.expires,'home')
+ }
+ page.on('request',req=>{
+   const top=req.isNavigationRequest()&&req.frame()===page.mainFrame()
+   const allow=Date.now()<scope.expires&&permit(scope,{top,url:req.url(),method:req.method(),type:req.resourceType()},step,activation)
+   if(!allow&&(top||req.method()==='POST'&&new URL(req.url()).origin===scope.portal&&!req.url().endsWith('/jobs')))blocked=true
+   const action=!allow?req.abort():mock?mock(req):req.continue()
+   action.catch(()=>{blocked=true})
+ })
+ await page.goto(activation||scope.home,{waitUntil:'domcontentloaded',timeout:22000})
+ if(activation){
+   await page.waitForFunction(()=>/account (?:has been |is )?(?:successfully )?(?:activated|verified)|verification complete/i.test(document.body.innerText)&&
+     !/expired|invalid link|no longer valid/i.test(document.body.innerText))
+   need(!blocked&&[scope.home,activation].includes(page.url()),'activation')
+ }
+ return {page,check,mark}
+}
+async function inspect(view,creating){
+ const {page,check}=view
+ check()
+ const state=await page.evaluate(()=>{
+   const visible=x=>x.offsetWidth&&x.offsetHeight&&!x.closest('[inert],[aria-hidden=true],[hidden]')
+   const inputs=[...document.querySelectorAll('input')].filter(visible)
+   return {terms:inputs.filter(x=>x.type==='checkbox').map(x=>x.labels?.[0]?.innerText.trim()),
+    passwords:inputs.filter(x=>x.type==='password').length,
+    challenge:[...document.querySelectorAll('iframe')].some(x=>visible(x)&&x.offsetHeight>90&&/captcha|verification|challenge/i.test(x.title+' '+x.src))||
+      /verify you are human|verification code|two.factor authentication|enter (?:the )?security code/i.test(document.body.innerText)}
+ })
+ need(!state.challenge,'challenge')
+ need(state.passwords===(creating?2:1),'form')
+ return state.terms
+}
+async function form(view,creating){
+ const {page,check,mark}=view
+ const click=async label=>{
+   const h=await page.waitForFunction(name=>{
+     const items=[...document.querySelectorAll('a,button,[role=button]')].filter(n=>n.innerText?.trim()===name&&n.offsetWidth&&!n.closest('[inert],[hidden],[aria-hidden=true]'))
+     if(items.length===1)return items[0]
+   },{},label)
+   check()
+   await h.asElement().click()
+ }
+ await click('Sign In')
+ mark('form')
+ const chooser=await page.waitForFunction(()=>document.querySelector('input[type=password]')?'form':
+   [...document.querySelectorAll('button,a,[role=button]')].some(n=>n.innerText?.trim()==='Sign in with email')?'chooser':null)
+ if(await chooser.jsonValue()==='chooser')await click('Sign in with email')
+ if(creating)await click('Create Account')
+ await page.waitForFunction(n=>document.querySelectorAll('input[type=password]').length===n,{},creating?2:1)
+ await inspect(view,creating)
+}
+async function fill(view,entry,creating){
+ const {page,check}=view
+ const field=async(type,index=0)=>(await page.waitForFunction((type,index)=>{
+  const items=[...document.querySelectorAll('input')].filter(i=>i.offsetWidth&&i.offsetHeight&&!i.disabled&&!i.readOnly&&
+   !i.closest('[inert],[hidden],[aria-hidden=true]')&&(type==='email'?/^Email Address/i.test(i.labels?.[0]?.innerText.trim()||''):i.type===type))
+  if(type!=='email'||items.length===1)return items[index]
+ },{},type,index)).asElement()
+ const targets=[['email',0,entry.email],['password',0,entry.password]]
+ if(creating)targets.push(['password',1,entry.password])
+ for(const [type,index,value] of targets){
+   const el=await field(type,index)
+   await inspect(view,creating)
+   need(await el.evaluate(i=>!i.value),'form')
+   await el.type(value,{delay:18})
+ }
+ if(creating){
+   const terms=await inspect(view,true)
+   need(hash(terms)===view.terms,'form')
+   for(const [i,label] of terms.entries()){
+     need(label&&!/optional|marketing|subscribe|opt in/i.test(label),'form')
+     const el=await field('checkbox',i)
+     check()
+     if(!await el.evaluate(x=>x.checked))await el.click()
+     need(await el.evaluate(x=>x.checked),'form')
+   }
+ }
+ return async()=>{
+   const submit=creating?await registrationAction(page,'Create Account'):(await page.waitForFunction(()=>{
+     const items=[...document.querySelectorAll('button,[role=button]')].filter(n=>n.offsetWidth&&!n.disabled&&
+       !n.closest('[inert],[hidden],[aria-hidden=true]')&&(n.getAttribute('aria-label')||n.innerText).trim()==='Sign In'&&
+       n.closest('form,[role=dialog]')?.querySelector('input[type=password]'))
+     if(items.length===1)return items[0]
+   })).asElement()
+   for(const [type,i,v] of targets)need(await (await field(type,i)).evaluate((x,s)=>x.value===s,v),'form')
+   const labels=await inspect(view,creating)
+   need(!creating||hash(labels)===view.terms,'form')
+   check()
+   view.mark(creating?'registration':'login')
+   await submit.click()
+ }
+}
+export async function accountStep({scope,entry,phase,activation,root,launch,stage,mock}){
+ sites(scope)
+ need((scope.mode==='rehearse')===!!mock&&Date.now()<scope.expires,'home')
+ if(phase==='activation'){
+   need(scope.mode!=='login'&&new URL(activation).origin===scope.portal,'activation')
+   const browser=await launch({})
+   try{await open(browser,scope,stage,mock,activation);return 'activated'}finally{await browser.close()}
+ }
+ need(entry.owner===scope.applicant&&entry.email===scope.mailbox&&entry.portal===scope.portal&&
+   entry.tenant===scope.tenant&&entry.ref===scope.account&&entry.password?.length>=16,'identity')
+ if(phase==='registration'){
+   need(scope.mode!=='login','registration')
+   const browser=await launch({})
+   try{
+     const view=await open(browser,scope,stage,mock)
+     view.terms=scope.terms
+     await form(view,true)
+     // The durable reservation and single handoff already happened on the host.
+     let state='staged',submit
+     const result=await register({scope,storage:{find:()=>null,reserve:()=>entry.ref,use:(s,r,cb)=>cb(entry),
+       transition:(s,r,from,to)=>state===from&&!!(state=to)},
+       inspect:async()=>({purpose:scope.purpose,home:scope.home,challenge:false,terms:hash(await inspect(view,true))}),
+       fill:async()=>!!(submit=await fill(view,entry,true)),create:async()=>{
+         await submit()
+         await view.page.waitForFunction(()=>/check your email|verify your email|verification email|activate your account|email has been sent/i.test(document.body.innerText))
+         view.check()
+         return 'pending'
+       }})
+     return result.state
+   }finally{await browser.close()}
+ }
+ need(phase==='login','login')
+ let view
+ return withPortal({scope,root,launch,attest:async browser=>{
+   view??=await open(browser,scope,stage,mock)
+   view.check()
+   const proof=await view.page.evaluate(email=>{
+     const t=document.body?.innerText||''
+     const signed=/sign out|candidate home/i.test(t)&&!document.querySelector('input[type=password]')
+     return {signedIn:signed&&t.toLowerCase().split(/\s+/).includes(email),
+       challenge:/verify you are human|enter (?:the )?security code|verification code/i.test(t),priorApplication:/you already applied/i.test(t)}
+   },entry.email)
+   return {...scope,...proof}
+ },signIn:async()=>{
+   await form(view,false)
+   const submit=await fill(view,entry,false)
+   await submit()
+   await view.page.waitForFunction(()=>/sign out|candidate home|verification code|verify your|invalid email|incorrect/i.test(document.body.innerText),{timeout:17000})
+   if(await view.page.evaluate(()=>/verification code|verify your/i.test(document.body.innerText)))view.mark('challenge')
+   return true
+ }},async({restored,current})=>{
+   need(!restored&&await current(),'identity')
+   return 'verified'
+ })
+}
