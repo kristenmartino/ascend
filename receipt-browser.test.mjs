@@ -131,7 +131,8 @@ test('two-step receipt requires sustained confirmation after acceptance on the e
               unexpected++
               return void req.abort()
             }
-            const body='<main>'+receipt.message+(mode==='ambiguous'?' Pending review.':'')+'</main>'
+            // Keep Chrome from requesting a default favicon from the offline fixture.
+            const body='<link rel="icon" href="data:,"><main>'+receipt.message+(mode==='ambiguous'?' Pending review.':'')+'</main>'
             void req.respond({status:200,contentType:'text/html',body})
           })
           const navigate=async()=>{

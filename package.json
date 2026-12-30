@@ -10,6 +10,7 @@
     "prebuild": "node prepare.mjs && node --test career.test.mjs"
   },
   "dependencies": {
+    "@azure/msal-node": "7.2.5",
     "@sparticuz/chromium": "158.0.1",
     "@vercel/sandbox": "5.4.1",
     "fflate": "0.8.2",

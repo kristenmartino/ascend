@@ -512,11 +512,21 @@ export default function Home() {
     if(isLocal()) location.reload()
   }
 
+  async function outlook(action:string){
+    const auth=await activeSession()
+    if(!reviewOwner||reviewOwner!==auth.user.id||role!=='applicant'||snapshot?.preview)throw Error('Sign in again.')
+    const result=await fetch('/api/outlook',{method:'POST',cache:'no-store',credentials:'same-origin',
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token},
+      body:JSON.stringify({action})})
+    const data=await result.json()
+    if(!result.ok||auth!==session.current)throw Error('Connection unavailable')
+    return data
+  }
   const workspaceView=snapshot?<Workspace reviewRole={snapshot.preview?'applicant':role} key={refreshId} data={snapshot.data} actor={snapshot.actor} preview={snapshot.preview}
       practice={submissionHold&&!snapshot.preview&&role==='applicant'&&reviewOwner&&session.current?.user.id===reviewOwner?practice:undefined}
       supervisedStatus={submissionHold&&!snapshot.preview&&role==='applicant'&&reviewOwner&&session.current?.user.id===reviewOwner?supervisedStatus:undefined}
       manualReview={!snapshot.preview&&role==='applicant'&&reviewOwner===session.current?.user.id?
-        {ids:reviewJobs,request:reviewRequest}:undefined}
+        {ids:reviewJobs,request:reviewRequest,outlook}:undefined}
       privatePanel={!snapshot.preview&&reviewOwner&&session.current?.user.id===reviewOwner?
         (props:any)=><SignedMaterials {...props} key={reviewOwner} access={materialsAccess} issue={importIssue}/>:null}
       profileAccess={profileAccess} careerAccess={careerAccess} studyLinks={studyLinks} planHistory={planHistory} owner={session.current?.user.id||"preview"}
