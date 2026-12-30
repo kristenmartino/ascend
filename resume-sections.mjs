@@ -1,10 +1,12 @@
+import {metricGuide} from './quality/metric-judgment.mjs'
+import {contributionGuide} from './quality/contribution.mjs'
 // Shared by the passage editor and application chat. Offsets refer to the original
 // text, including any CRLF endings, indentation and Unicode bullet characters.
 export const sections={
   summary:{label:'Professional summary',max:55,guide:'Position the candidate for this role in 2–3 short sentences. Lead with relevant expertise and at most one concrete result. Synthesize strengths. Leave task lists and detailed examples in Experience.'},
   skills:{label:'Skills',max:45,guide:'List relevant, verified skills in concise phrases. Keep the existing delimiter and any category label. No narrative, achievements or metrics.'},
-  experience:{label:'Experience',max:45,guide:'Describe one contribution for this employer. Lead with an action verb and connect the decision or work to a supported result. Preserve scope, tense and ownership.'},
-  project:{label:'Projects',max:40,guide:'Focus on one project, the problem it solves, what was built and its value. Distinguish personal projects, coursework and production work. Preserve course project names.'},
+  experience:{label:'Experience',max:45,guide:'Describe one contribution for this employer. Lead with a decision or action. Show what someone could check or change. Use outcomes only when documented. Preserve scope, tense and ownership.'},
+  project:{label:'Projects',max:40,guide:'Show how one feature works and the decision it enables. Distinguish directing AI-assisted development from writing the code. Distinguish personal projects, coursework and production work. Preserve course project names.'},
   education:{label:'Education & credentials',max:35,guide:'Only adjust spacing and punctuation. Preserve institution, qualification, dates and completion status exactly.'},
   other:{label:'Other résumé content',max:45,guide:'Preserve the existing purpose and format. Make one concise point.'}
 }
@@ -48,7 +50,7 @@ export function resumeLines(value){
 }
 export function guidance(section){
   const spec=sections[section]
-  return spec?spec.label+' · '+spec.max+' words maximum. '+spec.guide:''
+  return spec?spec.label+' · '+spec.max+' words maximum. '+spec.guide+(['summary','experience','project'].includes(section)?' '+metricGuide+' '+contributionGuide:''):''
 }
 const words=s=>s.toLowerCase().match(/[\p{L}\p{N}]+/gu)||[]
 const firstPerson=text=>/\b(?:I|me|my|mine|myself|we|our|ours|ourselves)\b/.test(text.replace(/\b(?:Level|Part|Phase|Exam|Type|Class|Series) I\b/g,''))||/\b(?:my|myself|we|our|ourselves)\b/i.test(text)

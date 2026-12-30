@@ -1,3 +1,4 @@
+import {projectOrder} from './work-evidence.mjs'
 import {internalAudience} from './finish.mjs'
 
 // Employment metadata stays local. Missing endpoints must never create
@@ -20,9 +21,12 @@ export function chronology(jobs){
     (b.end||'').localeCompare(a.end||'')||b.start.localeCompare(a.start))
 }
 
+export function needsAssistanceLabel(item){
+  return item.job==='EMP-INDEPENDENT'&&/AI-assisted/i.test(item.contribution||'')
+}
 export function scopedBullet(item){
   if(internalAudience(item))return 'Internal customers — '+item.text
-  if(item.job==='EMP-INDEPENDENT'&&/AI-assisted/i.test(item.contribution||'')&&!/AI-assisted|AI assistance/i.test(item.text))
+  if(needsAssistanceLabel(item)&&!/AI-assisted|AI assistance/i.test(item.text))
     return 'AI-assisted project — '+item.text
   return item.text
 }
@@ -38,7 +42,9 @@ export function supportingWork(profile,plan,chosen,group,role={title:''}){
   // independent projects compete for the same space.
   const focus=/sales|commissions?|revenue/i.test(role.title)?/sales|commercial|revenue|pricing/i:
     /procurement|purchasing/i.test(role.title)?/vendor|purchas|procurement|financial analysis/i:null
-  const relevance=i=>Number(!!focus&&focus.test(i.text))
+  const independent=projectOrder(plan.selected,role)
+  const relevance=i=>Number(!!focus&&focus.test(i.text))+
+    (independent.includes(i.id)?2/(1+independent.indexOf(i.id)):0)
   const pool=[...plan.selected].sort((a,b)=>relevance(b)-relevance(a))
   const added=[]
   const count=id=>chosen.concat(added).filter(i=>i.job===id).length

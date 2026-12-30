@@ -1,3 +1,4 @@
+import DraftLibrary from './browser-agent/DraftLibrary'
 import StrategyPreview from './quality/StrategyPreview'
 import {FoundationImport} from './FoundationControls'
 import {ProfileContext,ProfileDialog,ProfileLink,useCareerProfile} from './CareerProfile'
@@ -76,7 +77,7 @@ const pageSize = 20
 const filters = {q:'', stage:'', source:'', track:'', sort:'Priority'}
 const tabNames = ['Today','Pipeline','Review']
 
-export default function Workspace({practice,supervisedStatus,manualReview,oneReview,reviewRole,personal,recoverAttempt,data,profileAccess,careerAccess,actor,preview,busy,error,save,refresh,lock,readPosting,applyNow,planAccess,studyLinks,planHistory,owner,applySelected,checkForm,privatePanel}:any) {
+export default function Workspace({draftAccess,practice,supervisedStatus,manualReview,oneReview,reviewRole,personal,recoverAttempt,data,profileAccess,careerAccess,actor,preview,busy,error,save,refresh,lock,readPosting,applyNow,planAccess,studyLinks,planHistory,owner,applySelected,checkForm,privatePanel}:any) {
   const tabs = careerAccess ? ['Today',...(planAccess?['Planner','Activity']:[]),'Applications','Network','Insights','Review'] : planAccess ? ['Today','Planner','Activity','Pipeline','Review'] : tabNames
   const [preparing,prepare]=useState(false)
   const lockedUI=busy||preparing
@@ -266,6 +267,7 @@ export default function Workspace({practice,supervisedStatus,manualReview,oneRev
       </section>}
       {view==='Today'&&planAccess&&<TodayGuide data={data} day={day} history={planHistory} disabled={lockedUI} go={()=>go('Planner')}/>}
       {view==='Today'&&careerAccess&&<Coach {...{hub,day,toHub}}/>}
+      {view==='Review'&&draftAccess&&<DraftLibrary key={"library-"+owner} access={draftAccess} jobs={data.jobs} disabled={lockedUI}/>}
       {view==='Review'&&!preview&&privatePanel?.({Dialog,onSummary:setPrivateRole,show:()=>setModal('private'),open:modal==='private',close:()=>setModal('')})}
       {view==='Review'&&<p className={s.notice}>Open a draft to review its materials, employer questions and application together. {submissionsPaused(data)&&'Submission is paused.'}</p>}
       {(view!=='Review'||counts.review>0||privateRole)&&<section ref={shell} inert={view==='Review'&&lockedUI} tabIndex={-1} className={s.list} aria-label="Opportunities">
