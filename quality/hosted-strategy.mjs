@@ -93,8 +93,10 @@ export function stage(persona,x){
      extra=bulletAudit
    }
    if(experience){
+     // Unedited employment text keeps the source limit checked in records().
      safe(u.passages.length>0&&u.records.length===u.passages.length&&u.records.every(r=>!r.independent)&&
-       u.passages.every((p,n)=>p.ids.length===1&&p.ids[0]===u.records[n].id&&text(p.text,260)))
+       u.passages.every((p,n)=>p.ids.length===1&&p.ids[0]===u.records[n].id&&
+         (text(p.text,260)||p.text===u.records[n].text)))
      extra+=employmentAudit
    }
    if(i>=2&&!bullets&&!experience){safe(i<14);question(u.question)}
