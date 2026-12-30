@@ -19,11 +19,14 @@ export async function applicant(config,auth){
   const store=workspaceStore(base,key,auth)
   const email=await store.account()
   need(store.owner()===config.owner&&await matchesRecipient(email),'identity')
-  return async()=>{
+  return async(trace=()=>{})=>{
+    trace('history')
     const history=await readHistoryRows(base,key,auth,config.owner)
     historyItems(config.owner,history,history.length)
+    trace('workspace')
     const {data}=await store.read()
     need(data.applicationEmail?.toLowerCase()===config.mailbox,'identity')
+    trace('archive')
     const records=history.map(r=>({key:r.record_key,rev:r.revision,data:JSON.parse(r.payload)}))
     return joinCareer(records,data.jobs,data.weights,new Date().toISOString().slice(0,10))
   }
@@ -48,7 +51,7 @@ export async function inspectMail({config,hub,reader,record,now=Date.now()}){
 
 // The callback accepts only Microsoft's form post bound to the initiating
 // browser. The cookie and authorization code are never returned to the app.
-export async function service(req,config,{authorize=applicant,transaction=vault,provider=delegated}={}){
+export async function service(req,config,{authorize=applicant,transaction=vault,provider=delegated,trace=()=>{}}={}){
   need(req.method==='POST'&&config?.redirectUri===callback&&config.owner&&config.mailbox,'session')
   const type=req.headers['content-type']?.split(';')[0]
   if(type==='application/x-www-form-urlencoded'){
@@ -62,8 +65,11 @@ export async function service(req,config,{authorize=applicant,transaction=vault,
   need(type==='application/json'&&req.headers.origin===viewerParent&&req.headers['sec-fetch-site']==='same-origin','origin')
   const action=req.body?.action
   need(['connect','check','status','disconnect'].includes(action),'action')
+  trace('account')
   const load=await authorize(config,req.headers.authorization)
-  const hub=action==='check'?await load():null
+  trace('history')
+  const hub=action==='check'?await load(trace):null
+  trace('storage')
   return transaction(config,async record=>{
     if(action==='disconnect'){
       for(const key of Object.keys(record))delete record[key]
@@ -75,8 +81,11 @@ export async function service(req,config,{authorize=applicant,transaction=vault,
     }
     if(action==='check'){
       // Deliberately verify renewal on the first independent read after consent.
-      const reader=await provider({config}).reader(record,!record.scanned)
+      trace('reader')
+      const reader=await provider({config,trace}).reader(record,!record.scanned)
+      trace('matching')
       await inspectMail({config,hub,reader,record})
+      trace('save')
     }
     return {data:{connected:!!record.cache,scanned:record.scanned,changed:record.changed,review:record.review,unassigned:record.queue?.filter(x=>x.reason!=='sender').map(({at,kind})=>({at,kind})),notes:record.notes??{}}}
   })

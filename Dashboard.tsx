@@ -519,7 +519,8 @@ export default function Home() {
       headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.access_token},
       body:JSON.stringify({action})})
     const data=await result.json()
-    if(!result.ok||auth!==session.current)throw Error('Connection unavailable')
+    if(auth!==session.current)throw Error('session')
+    if(!result.ok)throw Error(data?.error||'unavailable')
     return data
   }
   const workspaceView=snapshot?<Workspace reviewRole={snapshot.preview?'applicant':role} key={refreshId} data={snapshot.data} actor={snapshot.actor} preview={snapshot.preview}

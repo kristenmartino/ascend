@@ -1,5 +1,6 @@
 import {useMemo,useState,useEffect} from 'react'
 import {archiveRows,findSubmissions} from './archive.mjs'
+import {advice} from './mail/issues.mjs'
 import {timeline,kinds} from './mail/timeline.mjs'
 import {orderRows} from './table-order.mjs'
 import s from './CareerHub.module.css'
@@ -41,7 +42,11 @@ function Outlook({request,mail,update}:any){
         update(response)
         say(action==='disconnect'?'Removed saved access and email matches from Ascend.':'Inbox checked.')
       }
-    }catch{say('Could not verify Outlook access. Reconnect or check the original inbox.')}
+    }catch(error){
+      const key=error instanceof Error?error.message:''
+      say(Object.hasOwn(advice,key)?advice[key]:'Outlook is temporarily unavailable. Try again shortly.')
+      if(action==='check')request('status').then(update).catch(()=>{})
+    }
     finally{setBusy(false)}
   }
   if(!mail)return null
