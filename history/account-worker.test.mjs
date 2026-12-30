@@ -78,3 +78,13 @@ test('create, email activation, then a fresh executor login, all traffic interce
   assert.deepEqual([result,phases,steps],['verified',['registration','activation','login'],['form','registration','form','login']])
  }finally{await rm(root,{recursive:true,force:true})}
 })
+test('legitimate careers site names are distinct from job routes',()=>{
+ for(const tenant of ['Jobs','External_Jobs','JobBoard']){
+   const scope={...task,tenant,home:origin+'/en-US/'+tenant}
+   const req={url:origin+'/wday/cxs/test/'+tenant+'/',type:'fetch',method:'POST'}
+   assert.ok(permit(scope,{...req,url:req.url+'jobs'},'home'))
+   for(const path of ['job/42','applyManually','applications/login','jobApplication/login']){
+     assert.ok(!permit(scope,{...req,url:req.url+path},'login'))
+   }
+ }
+})

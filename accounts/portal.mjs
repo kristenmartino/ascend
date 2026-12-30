@@ -25,10 +25,15 @@ export function permit(scope,{url,method,type,top},step,activation){
   if(u.origin!==scope.portal)return method==='GET'&&sites(scope).slice(1).includes(u.hostname)&&
     !u.port&&['script','stylesheet','font','fetch','image'].includes(type)
   const path=decodeURIComponent(u.pathname)
-  if(/%|\\|job(?!s$)|appl(?:y|ication)|submit|reset|upload|resume|forgot|changepassword|attachment|withdraw/i.test(path))return false
+  if(/%|\\/.test(path))return false
+  // Ignore only the two routing identifiers in a recognized careers prefix.
+  const cxs=path.match(/^\/wday\/cxs\/([\w-]+)\/([\w-]+)(\/.*)$/)
+  if(cxs&&cxs[2]!==scope.tenant)return false
+  const action=cxs?cxs[3]:path
+  if(/\/(?:job|jobapplications?|apply\w*|application\w*|submit\w*|reset\w*|upload\w*|resumes?|changepassword|attachments?|withdraw\w*|forgot\w*)(?:\/|$|\.)/i.test(action))return false
   if(['GET','HEAD','OPTIONS'].includes(method))return true
   if(method!=='POST'||!['xhr','fetch'].includes(type))return false
-  if(/^\/wday\/cxs\/[\w-]+\/[\w-]+\/jobs$/.test(path))return step==='home'
+  if(cxs&&action==='/jobs')return step==='home'
   if(step==='login')return /\/(?:login|signIn|authenticate|loginWithEmail)(?:\.htmld?)?\/?$/i.test(path)
   if(step==='registration')return /\/(?:createAccount|register|registration)(?:\.htmld?)?\/?$/i.test(path)
   return step==='activation'&&/\/(?:activate|verify)\/?$/i.test(path)
