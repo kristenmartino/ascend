@@ -54,6 +54,15 @@ export function permit(scope,{url,method,type,top},step,activation){
   return step==='activation'&&/\/(?:activate|verify)\/?$/i.test(path)
  }catch{return false}
 }
+// Emit only a bounded, non-sensitive stop reason. Never retry a blocked
+// request in this task, including when the timer has already elapsed.
+export function retryDelay(value,now=Date.now()){
+ const text=value?.trim()||''
+ if(/^\d{1,10}$/.test(text))return Number(text)
+ if(!/^[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT$/.test(text))return null
+ const date=Date.parse(text)
+ return Number.isFinite(date)?Math.max(0,Math.ceil((date-now)/1000)):null
+}
 async function open(browser,scope,stage,mock,activation){
  const page=await browser.newPage()
  await page.setViewport({width:1440,height:1420})
@@ -61,13 +70,22 @@ async function open(browser,scope,stage,mock,activation){
  await page.setBypassServiceWorker(true)
  await page.setRequestInterception(true)
  let step=activation?'activation':'home',blocked=false
- const mark=s=>{stage(s);step=s}
+ let limited=false
+ const mark=s=>{need(!limited,'challenge');stage(s);step=s}
+ page.on('response',r=>{
+   if(limited||r.status()!==429)return
+   limited=blocked=true
+   const delay=retryDelay(r.headers()['retry-after'])
+   stage('throttled:'+step+':'+(delay??'unknown'))
+   // Interrupt even a stalled dialog. No more requests in this browser.
+   page.close().catch(()=>{})
+ })
  const check=()=>{
    need(!blocked&&page.url()===scope.home&&Date.now()<scope.expires,'home')
  }
  page.on('request',req=>{
    const top=req.isNavigationRequest()&&req.frame()===page.mainFrame()
-   const allow=Date.now()<scope.expires&&permit(scope,{top,url:req.url(),method:req.method(),type:req.resourceType()},step,activation)
+   const allow=!limited&&Date.now()<scope.expires&&permit(scope,{top,url:req.url(),method:req.method(),type:req.resourceType()},step,activation)
    if(!allow&&(top||req.method()==='POST'&&new URL(req.url()).origin===scope.portal&&!req.url().endsWith('/jobs')))blocked=true
    const action=!allow?req.abort():mock?mock(req):req.continue()
    action.catch(()=>{blocked=true})
@@ -117,7 +135,12 @@ function accountChoice(phase,creating){
    const matches=actions.filter(n=>(n.innerText?.trim()||n.getAttribute('aria-label')||'').trim().replace(/\s+/g,' ').toLowerCase()===name)
    if(matches.length===1)return matches[0]
  }
- if(phase==='home')return !passwords.length&&unique('sign in')||null
+ if(phase==='home'&&!passwords.length){
+   const decline=unique('decline')
+   if(decline&&/cookie/i.test(body)&&/cookie/i.test(decline.parentElement?.parentElement?.innerText||'')&&
+      unique('accept cookies')&&!decline.form)return decline
+ }
+ if(phase==='home'||phase==='cookies')return !passwords.length&&unique('sign in')||null
  if(passwords.length===(creating?2:1)&&passwords.every(i=>!i.disabled&&!i.readOnly))return 'ready'
  if(phase==='fields'||passwords.length>1)return null
  if(!passwords.length&&phase==='choice'){
@@ -150,11 +173,11 @@ async function form(view,creating){
      break
    }
    const label=await button.evaluate(n=>(n.innerText?.trim()||n.getAttribute('aria-label')||'').trim().replace(/\s+/g,' ').toLowerCase())
-   need(phase==='home'?label==='sign in':phase==='choice'&&label==='sign in with email'||
+   need(phase==='home'?['decline','sign in'].includes(label):phase==='cookies'?label==='sign in':phase==='choice'&&label==='sign in with email'||
      creating&&phase!=='fields'&&label==='create account','form')
    check()
    await button.click()
-   phase=label==='sign in'?'choice':label==='sign in with email'?'email':'fields'
+   phase=label==='decline'?'cookies':label==='sign in'?'choice':label==='sign in with email'?'email':'fields'
  }
  mark('form')
  await inspect(view,creating)
@@ -200,7 +223,7 @@ async function fill(view,entry,creating){
    await submit.click()
  }
 }
-export async function accountStep({scope,entry,phase,activation,root,launch,stage,mock}){
+export async function accountStep({scope,entry,phase,activation,root,launch,stage,mock,awaitLink}){
  sites(scope)
  need((scope.mode==='rehearse')===!!mock&&Date.now()<scope.expires,'home')
  if(phase==='activation'){
@@ -233,7 +256,17 @@ export async function accountStep({scope,entry,phase,activation,root,launch,stag
          view.check()
          return 'pending'
        }})
-     return result.state
+     if(!awaitLink||result.state!=='pending')return result.state
+     // Discard the registration document before receiving the link. Keep
+     // this task's isolated browser context for first-party activation.
+     await view.page.close()
+     stage('email')
+     const link=await awaitLink()
+     const prefix=scope.portal+'/'+scope.tenant+'/activate/'
+     need(Date.now()<scope.expires&&link.startsWith(prefix)&&/^[\w-]{32,128}\/?$/.test(link.slice(prefix.length)),'activation')
+     stage('activation')
+     await open(browser,scope,stage,mock,link)
+     return 'activated'
    }finally{await browser.close()}
  }
  need(phase==='login','login')

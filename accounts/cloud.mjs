@@ -30,12 +30,36 @@ export async function isolated(scope,run){
    need(setup.exitCode===0,'setup')
    await box.writeFiles(await Promise.all(files.map(async path=>({path,content:await readFile(join(process.cwd(),path))}))),{signal})
    await box.updateNetworkPolicy(hosts.length?{allow:hosts}:'deny-all',{signal})
-   return await run(async payload=>{
-     need(Date.now()<scope.expires,'expired')
-     await box.writeFiles([{path:'/dev/shm/task.json',content:Buffer.from(JSON.stringify(payload)),mode:0o600}],{signal})
-     const result=await box.runCommand({cmd:'node',args:['accounts/runtime.mjs'],signal})
+   let active
+   const finish=async cmd=>{
+     const result=await cmd.wait({signal})
      need(result.exitCode===0,'setup')
      return (await result.stdout()).trim()
+   }
+   return await run(async payload=>{
+     need(Date.now()<scope.expires,'expired')
+     need(payload.scope===scope,'identity')
+     if(payload.phase==='activation'){
+       need(active&&payload.activation,'activation')
+       const cmd=active
+       active=null
+       await box.writeFiles([{path:'/dev/shm/activation',content:Buffer.from(payload.activation),mode:0o600}],{signal})
+       return finish(cmd)
+     }
+     need(!active&&['registration','login'].includes(payload.phase),'setup')
+     await box.writeFiles([{path:'/dev/shm/task.json',content:Buffer.from(JSON.stringify(payload)),mode:0o600}],{signal})
+     const cmd=await box.runCommand({cmd:'node',args:['accounts/runtime.mjs'],detached:true,signal})
+     if(payload.phase==='registration'){
+       // Only the non-secret pending state goes back to the host. No public
+       // ports. The browser waits while the host checks the matching mail.
+       while(Date.now()<scope.expires){
+         const status=(await box.readFileToBuffer({path:'/dev/shm/status'},{signal}))?.toString()
+         if(status==='pending'){active=cmd;return status}
+         if(status==='done')break
+         await new Promise(done=>setTimeout(done,550))
+       }
+     }
+     return finish(cmd)
    })
  }finally{
    await box.stop({signal:AbortSignal.timeout(6000)}).catch(()=>{throw Error('shutdown')})

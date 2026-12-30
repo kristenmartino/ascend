@@ -37,7 +37,10 @@ export async function executeTask({task,config,release,isolate=isolated}){
      const step=async(phase,expected,values)=>{
        stage=phase
        const state=await invoke({scope,phase,...values})
-       if(['form_choice','form_email','form_fields'].includes(state)){
+       if(/^throttled:(?:home|form(?:_cookies|_choice|_email|_fields)?|registration|login|activation):(?:unknown|\d{1,11})$/.test(state)){
+         console.info('account-worker rate limit',phase,state)
+         stage='challenge'
+       }else if(['form_cookies','form_choice','form_email','form_fields'].includes(state)){
          console.info('account-worker form step',phase,state)
          stage='form'
        }else if(failures.includes(state))stage=state

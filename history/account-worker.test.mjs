@@ -201,3 +201,72 @@ test('applicant checks and existing-account notices stop before credentials or a
    assert.deepEqual(writes,[])
  }
 })
+
+import {retryDelay} from '../accounts/portal.mjs'
+test('rate limit guidance accepts seconds or HTTP time, never arbitrary message content',async()=>{
+ const at=Date.UTC(2026,8,1,0,0,0)
+ assert.equal(retryDelay('120'),120)
+ assert.equal(retryDelay(new Date(at+180000).toUTCString(),at),180)
+ assert.equal(retryDelay(new Date(at-1000).toUTCString(),at),0)
+ for(const value of ['123x','-1','',undefined,'12\nother'])assert.equal(retryDelay(value),null)
+ let calls=0
+ const state=await executeTask({task:demo,config,isolate:(scope,run)=>run(()=>{
+   calls++
+   return 'throttled:form_choice:120'
+ })})
+ assert.deepEqual([calls,state],[1,'challenge'])
+})
+test('HTTP 429 during the sign-in dialog stops immediately without another fetch or any writes',
+ {skip:!process.env.ASCEND_TEST_CHROME},async()=>{
+ const puppeteer=(await import('puppeteer-core')).default
+ const stages=[],requests=[]
+ const state=await executeTask({task:demo,config,isolate:(scope,run)=>run(async p=>{
+   const launch=opts=>puppeteer.launch({...opts,pipe:true,executablePath:process.env.ASCEND_TEST_CHROME,args:['--disable-background-networking']})
+   const mock=r=>{
+     if(r.url().endsWith('/favicon.ico'))return r.abort()
+     requests.push(r.method())
+     if(r.url()===scope.home)return r.respond({contentType:'text/html',body:'<button onclick="setTimeout(()=>fetch(\'/dialog\'),100)">Sign In</button>'})
+     return r.respond({status:429,headers:{'Retry-After':'90'},body:'untrusted text'})
+   }
+   return accountStep({...p,launch,mock,stage:s=>stages.push(s)}).catch(()=>stages.at(-1))
+ })})
+ assert.equal(state,'challenge')
+ assert.deepEqual(requests,['GET','GET'])
+ assert.deepEqual(stages,['form_choice','throttled:form_choice:90'])
+})
+test('registration and activation share one browser, then fresh login proves credential reuse',
+ {skip:!process.env.ASCEND_TEST_CHROME},async()=>{
+ const puppeteer=(await import('puppeteer-core')).default
+ const root=await mkdtemp(join(await realpath(tmpdir()),'ascend-same-'))
+ const views=[],stages=[]
+ let launches=0
+ try{
+   const result=await executeTask({task:demo,config,isolate:(scope,run)=>{
+     const site=portal(scope,join(root,'account'))
+     let waiting,deliver
+     const launch=opts=>{launches++;return puppeteer.launch({...opts,pipe:true,executablePath:process.env.ASCEND_TEST_CHROME,args:['--disable-background-networking']})}
+     const mock=r=>{
+       if(r.url()===scope.home){
+         views.push(['home',launches])
+         const respond=r.respond.bind(r)
+         r.respond=opts=>respond({...opts,body:'<div><section>Cookie preferences<button onclick="this.parentNode.remove()">Decline</button><button>Accept Cookies</button></section></div>'+opts.body})
+       }
+       if(r.url().includes('/activate/'))views.push(['activate',launches])
+       return site(r)
+     }
+     return run(async p=>{
+       if(p.phase==='activation'){deliver(p.activation);return waiting}
+       const start=awaitLink=>accountStep({...p,root,launch,mock,stage:s=>stages.push(s),awaitLink})
+       if(p.phase==='login')return start()
+       const pending=new Promise((resolve,reject)=>{
+         waiting=start(()=>new Promise(ok=>{deliver=ok;resolve('pending')}))
+         waiting.then(()=>reject(Error('early exit')),reject)
+       })
+       return pending
+     })
+   }})
+   assert.deepEqual([result,launches],['verified',2])
+   assert.deepEqual(views,[['home',1],['activate',1],['home',2]])
+   assert.deepEqual(stages.filter(s=>s==='form_cookies'),['form_cookies','form_cookies'])
+ }finally{await rm(root,{recursive:true,force:true})}
+})
