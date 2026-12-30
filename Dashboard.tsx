@@ -1,3 +1,4 @@
+import {readLibrary} from './browser-agent/library.mjs'
 import {afterEight} from './release-window.mjs'
 import {deliveryLink} from './delivery-link.mjs'
 import {focusAction} from './attended-state.mjs'
@@ -397,6 +398,15 @@ export default function Home() {
   // callbacks that finish reading a file after lock or account switching.
   const profileGeneration=generation.current
   const profileOwner=session.current?.user.id
+  async function draftAccess(action:string,input:any){
+    const auth=await activeSession()
+    const active=()=>!!snapshot&&!snapshot.preview&&session.current===auth&&generation.current===profileGeneration&&
+      role==='applicant'&&auth.user.id===reviewOwner&&auth.user.id===profileOwner
+    if(!active())throw Error('Sign in again.')
+    const result=await readLibrary({base,key},auth,action,action==='prepare'?{jobId:input,revision:snapshot!.revision}:input)
+    if(!active())throw Error('Sign in again.')
+    return result
+  }
   async function profileAccess(edit?:any){
     if(snapshot?.preview&&isLocal())return previewProfile(localStorage,edit)
     const auth=await activeSession()
@@ -530,7 +540,7 @@ export default function Home() {
         {ids:reviewJobs,request:reviewRequest,outlook}:undefined}
       privatePanel={!snapshot.preview&&reviewOwner&&session.current?.user.id===reviewOwner?
         (props:any)=><SignedMaterials {...props} key={reviewOwner} access={materialsAccess} issue={importIssue}/>:null}
-      profileAccess={profileAccess} careerAccess={careerAccess} studyLinks={studyLinks} planHistory={planHistory} owner={session.current?.user.id||"preview"}
+      draftAccess={!snapshot.preview&&role==='applicant'&&reviewOwner===session.current?.user.id?draftAccess:undefined} profileAccess={profileAccess} careerAccess={careerAccess} studyLinks={studyLinks} planHistory={planHistory} owner={session.current?.user.id||"preview"}
       planAccess={process.env.NEXT_PUBLIC_ASCEND_PLANNER==='0'?undefined:planAccess}
       personal={snapshot.preview||role!=='applicant'?undefined:personal}
       checkForm={snapshot.preview?undefined:checkForm}

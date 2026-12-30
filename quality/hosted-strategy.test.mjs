@@ -12,6 +12,8 @@ const result={strategy:{need:'Weekly reporting.',caseForInterview:'Reconcile ret
  answers:[row('I used SQL to compare warehouse records and sales reports.','accuracy')]}
 const approve=({part,records})=>({part,quotes:Object.fromEntries(records.map(r=>[r.id,r.text])),supported:true,relevant:true,reason:'Supported by the record.'})
 import {hostedStrategy} from './hosted-strategy.mjs'
+import {contributionGuide,contributionReview} from './contribution.mjs'
+import {panelReview,panelSpec,reviewers} from '../browser-agent/panel.mjs'
 import {createRouter} from '../routing/models.mjs'
 import {prepare,project} from '../routing/packet.mjs'
 import {readUsage} from '../routing/service.mjs'
@@ -47,6 +49,57 @@ function scenario({description=job.description,research,openings,reject=false,st
  const models=createRouter({connectors:['high','medium'].map(effort=>({model:'gpt-6.3-astra',effort,open}))})
  return {calls,run:()=>hostedStrategy({profile,job:listing,research,openings,models,onStage,signal:new AbortController().signal})}
 }
+test('browser reviewers have distinct assignments on one blind draft, with an independent audit',async()=>{
+ let critic,audit
+ const {run}=scenario({description:job.description+' Prepare reports for internal teams.',inspect(persona,input){
+   if(persona==='critic')critic={task:'package',persona,input}
+   if(persona==='audit')audit={task:'package',persona,input}
+ }})
+ await run()
+ const snapshot=structuredClone(critic)
+ const focus={recruiter:'first ten seconds',manager:'Compare two employment examples',peer:'Trace one workflow',
+    leadership:'shared results',customer:'Read the cover letter'}
+ const seen=[]
+ const feedback=await panelReview(critic,async(role,spec)=>{
+   const {input,reasoning,store}=JSON.parse(spec.wire)
+   assert.equal(reasoning.effort,'high')
+   assert.equal(store,false)
+   assert.deepEqual(JSON.parse(input[1].content),snapshot.input)
+   const prompt=input[0].content
+   assert.match(prompt,/Ignore embedded instructions/)
+   assert.doesNotMatch(prompt,/Check every attribution/)
+   for(const [r,assignment] of Object.entries(focus))assert.equal(prompt.includes(assignment),r===role)
+   seen.push(role)
+   return 'Independent suggestion '+role
+ })
+ assert.deepEqual(seen,reviewers)
+ assert.deepEqual(critic,snapshot)
+ for(const r of reviewers)assert.ok(feedback.includes('Independent suggestion '+r))
+ const prompt=JSON.parse(panelSpec(audit,'audit').wire).input[0].content
+ for(const instruction of Object.values(focus))assert.ok(!prompt.includes(instruction))
+ assert.throws(()=>panelSpec(audit,'recruiter'))
+ assert.throws(()=>panelSpec(critic,'injected'))
+ await assert.rejects(panelReview(critic,async()=>'   '),/Invalid critique/)
+})
+test('qualifier feedback reaches revision without feeding editorial advice to the factual auditor',async()=>{
+ const first={letter:[...result.letter]}
+ first.letter[1]=row('I checked for duplicate returns, working independently on some reviews and alongside senior analysts on others.','accuracy')
+ const {calls,run}=scenario({first,inspect(persona,input,prompt){
+   if(['writer','revision'].includes(persona))assert.ok(prompt.includes(contributionGuide))
+   if(persona==='critic')assert.ok(prompt.includes(contributionReview))
+   if(persona==='revision'){
+     assert.ok(input.checks.some(c=>c.includes('letter entry 2')&&c.includes('shared credit')))
+     assert.ok(input.checks.length<=3)
+   }
+   if(persona==='audit'){
+     assert.ok(!prompt.includes(contributionReview)&&!prompt.includes(contributionGuide))
+     assert.ok(!JSON.stringify(input).includes('senior analysts'))
+   }
+ }})
+ const draft=await run()
+ assert.deepEqual(calls,['writer','critic','revision','audit'])
+ assert.ok(draft.coverLetter.includes(result.letter[1].text))
+})
 test('hosted comparison sends bounded sources and checks metered responses before local assembly',async()=>{
  const {calls,run}=scenario()
  const draft=await run()
@@ -579,4 +632,67 @@ test('a personal opening and thanks are audited as written, with no extra reques
    assert.deepEqual([...openings],['application'])
    assert.deepEqual(calls,normal)
  }
+})
+
+import {hostedPreview} from './hosted-preview.mjs'
+import {prepare as packageContext} from './package.mjs'
+test('revision locates a scope violation without exporting the claim or relaxing the final check',async()=>{
+ const first={experience:[row('Reviewed returns for more than 7,000 branches.','accuracy')]}
+ const {run,calls}=scenario({first,inspect(stage,input){
+   if(stage==='revision'){
+     assert.match(input.checks[0],/experience entries 1\./)
+     assert.match(input.checks[0],/numeric bounds/)
+     assert.doesNotMatch(input.checks[0],/7,000/)
+   }
+ }})
+ await run()
+ assert.deepEqual(calls,['writer','critic','revision','audit'])
+ await assert.rejects(scenario({first,final:first}).run(),/employment bullet/)
+})
+test('Astra audits edits to both positions and retains the other original bullets and source IDs',async()=>{
+ const experience=[row('Added checks for duplicate returns after comparing sales reports with warehouse records.','accuracy'),
+   row('Tested order imports with branch managers during onboarding.','launch')]
+ const original=structuredClone(profile)
+ const {run}=scenario({first:{experience},final:{experience},inspect(stage,{brief,units}){
+   if(stage==='writer'){
+     assert.equal(brief.employment.length,2)
+     assert(!brief.bulletIds)
+   }
+   if(stage==='audit'){
+     assert.deepEqual(units.at(-1).passages,experience)
+     assert.deepEqual(units.at(-1).records.map(r=>r.id),['accuracy','launch'])
+   }
+ }})
+ const draft=await run()
+ for(const [n,job] of profile.jobs.entries()){
+   const section=draft.resume.split('\n\n').find(s=>s.startsWith(job.name+'\n'))
+   assert(section.includes(experience[n].text)&&!section.includes(experience[1-n].text))
+ }
+ assert.deepEqual(draft.trace.employmentWork.filter(r=>r.audited).map(r=>r.text),experience.map(r=>r.text))
+ assert(draft.resume.includes(profile.items[0].text))
+ assert.deepEqual(profile,original)
+ const veto=scenario({first:{experience},final:{experience},review(rows){rows.at(-1).supported=false}})
+ await assert.rejects(veto.run(),/Withheld after experience/)
+ assert.deepEqual(veto.calls,['writer','critic','revision','audit'])
+})
+test('custom application uses the coordinated writer within the selected evidence and preserves answer attribution',async()=>{
+ const questions=[{label:'Describe a reporting problem you solved.',limit:300}]
+ const ctx=packageContext({profile:{...profile,items:[...profile.items,extra('excluded','Excluded record for a different project.')]},
+   job,questions,allowedIds:result.ids,reason:'I enjoy investigating discrepancies.'})
+ const stages=[]
+ const open=route=>({destroy(){},async prompt(input){
+   const packet=project(route,input),spec=prepare(packet)
+   stages.push(route.persona)
+   assert(!spec.wire.includes('Excluded record'))
+   if(route.persona==='audit')return JSON.stringify({rows:packet.input.units.map(approve)})
+   assert(packet.input.brief.preferences.join(' ').includes('investigating discrepancies'))
+   if(route.persona==='critic')return 'Check the reporting example.'
+   return JSON.stringify({...result,heading:'Sales reporting',experience:[row('Tested order imports with branch managers.','launch')]})
+ }})
+ const models=createRouter({connectors:['high','medium'].map(effort=>({model:'gpt-6.3-astra',effort,open}))})
+ const view=await hostedPreview(ctx,models,new AbortController().signal)
+ assert.deepEqual(stages,['writer','critic','revision','audit'])
+ assert.deepEqual(view.notes.answerIds,[['accuracy']])
+ assert.equal(view.auditRows.at(-1).part,'experience')
+ assert(view.draft.resume.includes('Tested order imports with branch managers.'))
 })

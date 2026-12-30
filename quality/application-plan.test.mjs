@@ -24,6 +24,7 @@ test('the same evidence supports a distinct summary, letter and professional ans
  assert.ok(seen.every(u=>!u.strategy&&!u.contact&&!u.need))
  assert.equal(seen[0].source,undefined)
  assert.equal(draft.answers[0],result.answers[0].text)
+ assert.deepEqual(draft.trace.answerSources,[['accuracy']])
  assert.deepEqual(draft.trace.summary,['accuracy','report'])
  assert.deepEqual(draft.trace.letter,[[],['accuracy'],[]])
  assert.ok(draft.resume.indexOf('• Used SQL')<draft.resume.indexOf('• Built Power BI'))
@@ -104,4 +105,51 @@ test('local timeline supplements follow the chosen bullet for the same role',asy
  assert.ok(draft.resume.indexOf(lead)<draft.resume.indexOf(supplement.text))
  assert.deepEqual(draft.trace.sources.map(x=>x.id),[...result.ids,'support'])
  assert.ok(!draft.trace.summary.includes('support')&&!draft.trace.letter.flat().includes('support'))
+})
+
+test('independent prose requires one selected project per line and its own factual verdict',async()=>{
+ const source={id:'demo',independent:true,text:'Built a dashboard using synthetic records.',limits:[],employer:'Independent work'}
+ const brief={...request,evidence:[...request.evidence,source],bulletIds:['demo']}
+ const bullet=row('Designed a dashboard to flag missing values.','demo')
+ const complete={...result,ids:[...result.ids,'demo'],bullets:[bullet]}
+ const units=reviewPlan(brief,complete)
+ assert.deepEqual(units.map(u=>u.part),['summary','letter','answers0','independent'])
+ assert.deepEqual(units.at(-1).records,[source])
+ assert.deepEqual(units.at(-1).passages,[bullet])
+ for(const bullets of [[],[bullet,bullet],[row('Reviewed orders.','accuracy')],[row('Analyzed actual records.','demo')],[row('Mixed projects.','demo','accuracy')]])
+   assert.throws(()=>reviewPlan(brief,{...complete,bullets}))
+ assert.throws(()=>reviewPlan(request,complete))
+ await assert.rejects(run({prepareRequest:()=>brief,write:()=>complete,
+  audit:unit=>({...approve(unit),supported:unit.part!=='independent'})}),/Withheld after independent/)
+})
+
+test('employment edits cannot mix sources, inflate credit, change the audience or invent metrics',()=>{
+ const employment=[['accuracy','report','returns','planning'],['launch','mapping']]
+ const brief={...request,employment}
+ const check=(experience,b=brief)=>reviewPlan(b,{...result,experience})
+ const edit=row('Checked for duplicate returns using SQL.','accuracy')
+ assert.equal(check([edit]).at(-1).part,'experience')
+ for(const edits of [[edit,edit],[row('Combined these actions.','accuracy','launch')],[row('Built a portal.','missing')],
+  [row('Owned and led the onboarding program.','launch')],[row('Improved onboarding by 70%.','launch')],
+  [row('Added checks.\n• Added a job.','accuracy')],[row('Changed titles.','report','accuracy')]])
+   assert.throws(()=>check(edits),/employment/)
+ const limited={...brief,evidence:brief.evidence.map(e=>e.id==='report'?{...e,others:'Reports specified by her, built by others.',limits:['Software was internal-customer-facing']}:e)}
+ assert.throws(()=>check([row('Built reports for external customers.','report')],limited))
+ assert.throws(()=>check([row('Built reports for managers.','report')],limited))
+ assert.throws(()=>check([edit],request))
+})
+test('an omitted position can get one reviewed line without becoming summary or answer evidence',async()=>{
+ const extraItem={...extra('older','Reviewed returns for the shipping desk.'),job:'olderJob'}
+ const second={...extra('other','Coordinated shipment schedules.'),job:'olderJob'}
+ const p={...profile,jobs:[...profile.jobs,{id:'olderJob',name:'Early job',title:'Clerk',start:'2018-01',end:'2019-01'}],
+   items:[...profile.items,extraItem,second]}
+ const prepareRequest=r=>({...r,employment:[['older','other']]})
+ const edit=row('Checked returns at the shipping desk.','older')
+ const draft=await coordinatedDraft(p,job,previewPlan(p,job),null,{questions,prepareRequest,
+   write:()=>({...result,experience:[edit]}),audit:approve})
+ assert(draft.resume.includes(edit.text))
+ assert.deepEqual(draft.trace.answerSources,[['accuracy']])
+ assert(!draft.trace.summary.includes('older'))
+ await assert.rejects(coordinatedDraft(p,job,previewPlan(p,job),null,{questions,prepareRequest,
+   write:()=>({...result,experience:[edit,row('Coordinated shipments.','other')]}),audit:approve}),/employment/)
 })

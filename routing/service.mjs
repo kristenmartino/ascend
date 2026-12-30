@@ -127,7 +127,7 @@ function validate(spec,raw){
 
 // Injected capabilities permit exercising the very same service against
 // isolated test accounts. HTTP clients cannot select dependencies or URLs.
-export async function handle(req,host){
+export async function handle(req,host,serverSpec=undefined){
   let reserved=false,stage='authorization',model,started
   try{
     demand(req.method==='POST',405)
@@ -167,7 +167,7 @@ export async function handle(req,host){
       b.consent==='send-once'&&b.ticket.automatic===undefined,403)
     const {id,expires,signature}=b.ticket
     demand(uuid(id)&&validHash(signature)&&Number.isSafeInteger(expires)&&expires>now&&expires<=now+120000,403)
-    const spec=prepare(b.packet)
+    const spec=serverSpec??prepare(b.packet)
     const {route,reserve,wire}=spec
     const signed={...mode,actor,id,hash:digest(JSON.stringify([route,wire])),reserve,model:route.model,expires}
     demand(Object.entries(signed).every(([k,v])=>b.ticket[k]===v),403)

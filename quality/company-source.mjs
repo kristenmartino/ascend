@@ -14,7 +14,7 @@ function download(url,address){
   return new Promise((resolve,reject)=>{
     // Connect to the validated address with the original TLS identity.
     const req=get({hostname:address,servername:url.hostname,path:url.pathname,port:443,
-      agent:false,signal:AbortSignal.timeout(6500),headers:{Host:url.hostname,Accept:'text/html','Accept-Encoding':'identity'}},res=>{
+      agent:false,signal:AbortSignal.timeout(6500),headers:{Host:url.hostname,'User-Agent':'Ascend/1.0 (public career research)',Accept:'text/html','Accept-Encoding':'identity'}},res=>{
       res.on('error',reject)
       if([301,302,307,308].includes(res.statusCode)&&url.pathname==='/'){
         // Only automatic discovery can consider a separately validated homepage.
@@ -46,6 +46,11 @@ export async function companyPage(input,resolve=resolve4,read=download){
   const ips=await resolve(u.hostname)
   if(!ips.length||ips.some(ip=>!isIPv4(ip)||excluded.check(ip)))throw unavailable()
   const html=await read(u,ips[0])
+  return publicCompanyText(u,html)
+}
+// Parse a previously fetched public response without a second network read.
+export function publicCompanyText(u,html){
+  if(typeof html!=='string'||Buffer.byteLength(html)>1500000)throw unavailable()
   const blocks=[],names=[],links=[]
   const attribute=(node,key)=>node.attrs?.find(a=>a.name===key)?.value||''
   function metadata(n,depth){

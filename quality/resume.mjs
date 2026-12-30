@@ -1,4 +1,6 @@
-import {chronology,datedTitle,scopedBullet} from './timeline.mjs'
+import {alignSkills} from './draft-coverage.mjs'
+import {projectOrder} from './work-evidence.mjs'
+import {chronology,datedTitle,scopedBullet,supportingWork} from './timeline.mjs'
 import {internalAudience} from './finish.mjs'
 import {evidenceGroup} from '../tailor.mjs'
 import {leadFamily} from './lead.mjs'
@@ -9,9 +11,12 @@ const words=text=>' '+text.toLowerCase().replace(/[^\p{L}\p{N}+#]+/gu,' ').trim(
 function skillLines({plan,role},selected){
   const posting=words(role.title+' '+role.description)
   const lead=selected[0]
-  const skills=plan.skills.filter(s=>s.label.trim()&&selected.some(i=>s.links.includes(i.id))&&
+  const primary=plan.skills.filter(s=>s.label.trim()&&selected.some(i=>s.links.includes(i.id))&&
     (s.links.includes(lead.id)||plan.family.skills.includes(s.id)||posting.includes(words(s.label))))
     .sort((a,b)=>Number(b.links.includes(lead.id))-Number(a.links.includes(lead.id)))
+  const records=selected.filter(i=>i.job!=='EMP-INDEPENDENT').map(source=>({id:source.id,text:source.text,source}))
+  const order=alignSkills(primary.map(s=>s.id),plan.skills,records,role)
+  const skills=order.map(id=>plan.skills.find(s=>s.id===id))
   const portfolio=s=>s.basis==='portfolio'||!selected.some(i=>i.job!=='EMP-INDEPENDENT'&&s.links.includes(i.id))
   const labels=group=>[...new Set(skills.filter(s=>portfolio(s)===group).map(s=>s.label))].join('  •  ')
   const projects=labels(true)
@@ -101,7 +106,7 @@ export function verifiedResume(ctx,ids,fullTimeline=false){
 // Look for missing employment beyond the span of the writer's examples.
 // Require a direct posting match, not a role-family bonus alone. Never
 // expand the selection, infer dates or add an ambiguous accomplishment.
-export function coverageExamples({profile,plan,evidence},ids){
+export function coverageExamples({profile,plan,evidence,role},ids){
   const slots=Math.min(2,plan.selected.length-ids.length,7-ids.length)
   if(slots<=0||ids.length<2)return []
   const used=evidence.filter(e=>ids.includes(e.id))
@@ -133,6 +138,17 @@ export function coverageExamples({profile,plan,evidence},ids){
     jobs.add(job.id)
     groups.add(evidenceGroup(e.id))
     if(additions.length===slots)break
+  }
+  // Give an omitted current role a sourced example before the final
+  // review. Never suggest unselected items or replace a chosen lead.
+  if(additions.length<slots&&role&&!jobs.has('EMP-INDEPENDENT')&&
+     profile.jobs.some(j=>j.id==='EMP-INDEPENDENT'&&j.end===null)){
+    const order=projectOrder(plan.selected,role)
+    const eligible=supportingWork(profile,plan,[...used,...additions],evidenceGroup,role)
+    const item=order.map(id=>eligible.find(i=>i.id===id)).find(Boolean)
+    const match=item&&evidence.find(e=>e.id===item.id&&e.job===item.job&&e.text===item.text&&e.variant===item.variant&&
+      profile.jobs.some(j=>j.id===e.job&&j.name===e.employer))
+    if(match)additions.push(match)
   }
   return additions
 }

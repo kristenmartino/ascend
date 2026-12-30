@@ -1,9 +1,11 @@
+import {openingGuide} from './editorial-pass.mjs'
+import {strengths,scope,critique} from './work-evidence.mjs'
 // A saved letter is private prose, never a career source. Project only a few
 // fixed descriptions of its form. No original names, phrases or numbers.
 // Opening and close are written with the rest of the letter, never pasted
 // from a saved example. Only the sign-off sits outside the reviewed prose.
-export const personalVoice='Open in first person. Name the role or team naturally and connect what draws you to one duty with specific work you have done. A direct application introduction is welcome. If the fit is adjacent, describe where your experience comes from. Never infer a lack of experience from missing evidence. Save hypothetical tests for the body. Close by telling the reader what you would like to help this team do for someone, then thank them briefly. Vary the wording and honor supplied style preferences.'
-export const voiceReview='Check that the first paragraph explains the applicant’s fit in their own voice. A direct application introduction is fine. Flag an impersonal scenario or a final paragraph that stops at a procedure. Look for a specific contribution and a brief thank-you, respecting the applicant’s style.'
+export const personalVoice=openingGuide+' Write in first person. Name the role or team naturally and connect what draws you to one duty with specific work you have done. A direct application introduction is welcome. If the fit is adjacent, describe where your experience comes from. Never infer a lack of experience from missing evidence. Save detailed tests for the body. Close by telling the reader what you would like to help this team do for someone, then thank them briefly. Vary the wording and honor supplied style preferences. '+strengths+' '+scope
+export const voiceReview='Check that the first paragraph explains the applicant’s fit in their own voice. A direct application introduction is fine. Flag an impersonal scenario or a final paragraph that stops at a procedure. Look for a specific contribution and a brief thank-you, respecting the applicant’s style. '+critique+' '+scope
 export function signOff(guide,paragraphs){
   return guide.voice.includes('brief thank-you')&&!/\b(?:thank you|thanks)\b/i.test(paragraphs.at(-1))?'Thank you,':'Sincerely,'
 }

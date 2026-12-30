@@ -55,7 +55,7 @@ export function prepare({profile,job,questions=[],stories,preferences,libraryPro
   const hints=libraryHints(profile,stories,preferences,libraryProfile)
   for(const id of Object.keys(hints.byItem))if(!items.some(i=>i.id===id))delete hints.byItem[id]
   profile={...profile,items,contact,...(profile.library?{library:{...profile.library,
-    stars:profile.library.stars.map(x=>({...x,...(x.exact?{exact:x.exact.filter(id=>items.some(i=>i.id===id))}:{}),ids:x.ids.filter(id=>items.some(i=>i.id===id))}))}}:{})}
+    draftLanguage:undefined,stars:profile.library.stars.map(x=>({...x,...(x.exact?{exact:x.exact.filter(id=>items.some(i=>i.id===id))}:{}),ids:x.ids.filter(id=>items.some(i=>i.id===id))}))}}:{})}
   const plan=previewPlan(profile,role,family,focus)
   // Never restore a position deliberately excluded from the working set.
   if(allowedIds&&profile.jobs.some(j=>!items.some(i=>i.job===j.id)))plan.fullTimeline=false

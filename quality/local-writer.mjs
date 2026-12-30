@@ -3,6 +3,7 @@
 import {metricQuestion,outcomeQuestion} from './decisions.mjs'
 import {checkPassage} from './factual.mjs'
 import {narrative} from './editorial.mjs'
+import {contributionReview} from './contribution.mjs'
 import {editorialDirection} from './original.mjs'
 import {workshop} from './desktop.mjs'
 import {evidenceGroup} from '../tailor.mjs'
@@ -102,7 +103,7 @@ export async function localWorkshop(ctx,generate,signal,status=(_message)=>{}){
     return assemble(await run('Drafting a letter…',letterTask,input(),letterFormat))
   }
   const critique=async({role,draft,questions,evidence})=>{
-    const result=await run('Reviewing the draft…','Critique the letter and answers. Explain which decision the proposed check should change. Flag outcomes claimed from plans or scale alone. Identify one concrete improvement in the proposed actions and any missed questions or factual risks. Keep it brief.',{role:brief(role),letter:draft.coverLetter,answers:draft.answers,questions,evidence:evidence.filter(e=>[basis.lead,...basis.answers].some(x=>x.id===e.id))},object({feedback:{type:'string',maxLength:440}}))
+    const result=await run('Reviewing the draft…','Critique the letter and answers. Explain which decision the proposed check should change. Flag outcomes claimed from plans or scale alone. Identify one concrete improvement in the proposed actions and any missed questions or factual risks. Keep it brief. '+contributionReview,{role:brief(role),letter:draft.coverLetter,answers:draft.answers,questions,evidence:evidence.filter(e=>[basis.lead,...basis.answers].some(x=>x.id===e.id))},object({feedback:{type:'string',maxLength:440}}))
     return result.feedback
   }
   const revise=async({first,feedback})=>{
