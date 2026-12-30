@@ -196,11 +196,13 @@ export function loginControl(email,password){
  const items=[...owner.querySelectorAll('button,[role=button]')].filter(n=>{
    if(!n.offsetWidth||!n.offsetHeight||n.disabled||n.closest('[hidden],[aria-hidden=true],[inert],[aria-disabled=true]'))return false
    const name=(n.getAttribute('aria-label')||n.innerText).trim()
-   if(name!=='Sign In'&&!(hiddenSignIn&&name==='Submit'&&n.getAttribute('role')==='button'))return false
-   const rect=n.getBoundingClientRect()
-   return n.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2))
+   return name==='Sign In'||(hiddenSignIn&&name==='Submit'&&n.getAttribute('role')==='button')
  })
- return items.length===1?items[0]:null
+ if(items.length!==1)return null
+ const [button]=items
+ button.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'})
+ const rect=button.getBoundingClientRect()
+ return button.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2))?button:null
 }
 async function fill(view,entry,creating){
  const {page,check}=view
