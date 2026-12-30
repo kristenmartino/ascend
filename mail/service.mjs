@@ -36,6 +36,7 @@ export async function inspectMail({config,hub,reader,record,now=Date.now()}){
   const result=await reviewInbox({hub:{...hub,ready:true,owner:config.owner,get:k=>notes[k]??hub.get(k)},
     mail:reader,senders:authorized,since,until:now})
   for(const {key,data} of result.privateChanges)notes[key]=data
+  record.changed=result.changed
   record.notes=notes
   record.scanned=now
   // Keep unresolved messages across incremental reads, including overlaps.
@@ -77,6 +78,6 @@ export async function service(req,config,{authorize=applicant,transaction=vault,
       const reader=await provider({config}).reader(record,!record.scanned)
       await inspectMail({config,hub,reader,record})
     }
-    return {data:{connected:!!record.cache,scanned:record.scanned,review:record.review,unassigned:record.queue?.filter(x=>x.reason!=='sender').map(({at,kind})=>({at,kind})),notes:record.notes??{}}}
+    return {data:{connected:!!record.cache,scanned:record.scanned,changed:record.changed,review:record.review,unassigned:record.queue?.filter(x=>x.reason!=='sender').map(({at,kind})=>({at,kind})),notes:record.notes??{}}}
   })
 }

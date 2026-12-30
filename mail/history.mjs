@@ -1,7 +1,7 @@
 import {archiveRows} from '../archive.mjs'
 import {hash,requireThat as need} from '../review/material.mjs'
 import {address,incoming} from './message.mjs'
-import {matching,noteKey} from './timeline.mjs'
+import {trails,noteKey} from './timeline.mjs'
 
 const fold=t=>String(t||'').normalize('NFKC').toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/g,' ').trim()
 const phrase=(text,value)=>(' '+text.replace(/[^\p{L}\p{N}]+/gu,' ')+' ').includes(' '+fold(value).replace(/[^\p{L}\p{N}]+/gu,' ').trim()+' ')
@@ -23,12 +23,14 @@ export async function reviewInbox({hub,mail,senders,since,until,now=Date.now}){
   need(Number.isSafeInteger(since)&&since<until&&Number.isSafeInteger(until)&&until<=now()+1,'window')
   const rows=archiveRows(hub)
   const notes=new Map(),seen=new Map(),pending=new Map(),review=[]
+  const changed=new Set()
   for(const r of rows){
-    const note=hub.get(noteKey(r))
-    if(note){
-      need(matching(note,r,hub.owner),'history_changed')
-      for(const event of note.events){
-        need(!seen.has(event.id),'history_conflict')
+    const {primary:note,linked,changed:stale}=trails(hub,r)
+    if(stale)changed.add(r.key)
+    for(const trail of [note,linked]){
+      for(const event of trail?.events??[]){
+        const prior=seen.get(event.id)
+        if(prior&&prior!==r.key){changed.add(prior);changed.add(r.key)}
         seen.set(event.id,r.key)
       }
     }
@@ -45,18 +47,17 @@ export async function reviewInbox({hub,mail,senders,since,until,now=Date.now}){
     const refs=[...text.matchAll(/\b(?:requisition|req|job)\s*(?:id|number|no\.?|#)\s*[:#-]?\s*([\w.-]*\d[\w-]*)/g)].map(x=>x[1])
     const candidates=rows.filter(r=>r.title&&r.company&&phrase(text,r.company)&&phrase(text,r.title))
     const row=candidates.length===1?candidates[0]:null
-    const reason=!row?'no_unique_role':row.linkConflict||row.actorConflict?'history_conflict':
+    const reason=!row?'no_unique_role':row.linkConflict||row.actorConflict||changed.has(row.key)||(seen.has(id)&&seen.get(id)!==row.key)?'history_conflict':
       !/^\d{4}-\d{2}-\d{2}$/.test(row.applied)||!(at>=Date.parse(row.applied))?'date':
       refs.some(ref=>ref!==fold(row.job?.reqId||row.ref))?'posting':null
     const senderKnown=row&&senders.get(row.key)?.has(address(m.from))===true
     if(reason||!senderKnown){review.push({id,kind,at,reason:reason||'sender'});if(reason||senders.has(row.key))continue}
-    const prior=seen.get(id)
-    if(prior){need(prior===row.key,'history_conflict');continue}
+    if(seen.has(id))continue
     seen.set(id,row.key)
     const note=notes.get(row.key)
     note.events=[...note.events,{id,kind,at,senderKnown}].sort(byTime)
     need(note.events.length<=500&&noteKey(row).length<=420,'history_full')
     pending.set(noteKey(row),note)
   }
-  return {privateChanges:[...pending].map(([key,data])=>({key,data})),review}
+  return {changed:changed.size,privateChanges:[...pending].map(([key,data])=>({key,data})),review}
 }

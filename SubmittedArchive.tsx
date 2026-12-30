@@ -49,6 +49,7 @@ function Outlook({request,mail,update}:any){
     <h2>Private Outlook connection</h2>
     <p>{mail.connected?'Connected. ':''}Read-only access. Check recent confirmations and employer replies without changing application status.</p>
     {mail.scanned&&<p>Last checked {new Date(mail.scanned).toLocaleString()} · {mail.review} messages to verify in Outlook</p>}
+    {!!mail.changed&&<p role="status">{mail.changed} changed records need review. Their original email matches are preserved separately.</p>}
     {!!mail.unassigned?.length&&<details><summary>Messages without a reliable match</summary>
       <ul>{mail.unassigned.map((m,i)=><li key={i}>{new Date(m.at).toLocaleDateString()} · {kinds[m.kind]}</li>)}</ul>
     </details>}

@@ -126,3 +126,24 @@ test('interview and assessment are separate events and the archive stays read-on
  assert.deepEqual(record.notes['n:mail:a:test'].events.map(e=>e.kind),['assessment','interview'])
  assert.equal(job.status,'Applied')
 })
+test('changing a tracked date isolates one private note while unrelated matches continue',async()=>{
+ const record={},original=hub([job])
+ await inspectMail({config,hub:original,reader:await reader(),record,now})
+ const before=structuredClone(record.notes)
+ const workspace=hub([{...job,appliedOn:date(now-4*86400000).slice(0,10)},{...job,id:'other',company:'Spruce'}])
+ const next={...receipt,id:'other-message',subject:'Spruce • Data Analyst'}
+ await inspectMail({config,hub:workspace,reader:{owner,mailbox,read:async()=>[receipt,next]},record,now})
+ assert.equal(record.changed,1)
+ assert.deepEqual(record.notes['n:mail:a:test'],before['n:mail:a:test'])
+ assert.equal(record.notes['n:mail:a:other'].events.length,1)
+})
+test('linking a private past application keeps the original email trail and blocks replay',async()=>{
+ const past={key:'h:old',data:{company:job.company,title:job.title,applied:day,source:'Demo',portal:'Submitted',recordId:job.id}}
+ const record={},original=joinCareer([past],[],{},day)
+ await inspectMail({config,hub:original,reader:await reader(),record,now})
+ const linked=joinCareer([past],[{...job,source:'Demo'}],{},day)
+ await inspectMail({config,hub:linked,reader:await reader(),record,now})
+ assert.deepEqual(Object.keys(record.notes),['n:mail:h:old'])
+ const view={...linked,owner,get:k=>record.notes[k]??linked.get(k)}
+ assert.equal(timeline(view,archiveRows(view)[0]).length,2)
+})
