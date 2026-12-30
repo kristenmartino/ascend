@@ -36,8 +36,8 @@ test('review requires a verified upload, the whole form and exact text',()=>{
   const decide=reviewedPlan(map,packet)
   assert.equal(decide(step).kind,'file')
   assert.equal(decide(step,{verified:17}).kind,'advance')
-  if(s===review)assert.equal(decide(s).kind,'final')
-  else assert.throws(()=>decide(s))
+  if(s===review)assert.equal(decide(s,{pressed:'advance'}).kind,'final')
+  else assert.throws(()=>decide(s,{pressed:'advance'}))
  }
 })
 test('one bound application only, even if the button is clicked again',()=>{
@@ -85,4 +85,27 @@ test('private transport never delegates decisions to the scheduled account worke
  assert.equal(await runBrowser(input,null,(_,start)=>start(box)),doc.sha256)
  assert.deepEqual(gates,['upload','final'])
  assert.deepEqual(put,['/dev/shm/task.json','/dev/shm/in1','/dev/shm/in2'])
+})
+
+test('discarded proposals are replanned, verified inputs and actual presses are never repeated',()=>{
+ const blank={...step,fields:[{...fields[0],selected:''},fields[1]]}
+ const plan=reviewedPlan(map,packet)
+ assert.equal(plan(blank).kind,'fill')
+ assert.equal(plan(blank,{changed:true}).kind,'fill')
+ assert.equal(plan(step,{verified:7}).kind,'file')
+ assert.equal(plan(step,{changed:true}).kind,'file')
+ assert.equal(plan(step,{verified:17}).kind,'advance')
+ assert.equal(plan(step,{changed:true}).kind,'advance')
+ assert.equal(plan(review,{pressed:'advance'}).kind,'final')
+ const stale=reviewedPlan(map,packet)
+ stale(blank)
+ assert.throws(()=>stale(blank,{verified:7}),/changed/)
+ const repeat=reviewedPlan(map,packet)
+ repeat(step)
+ repeat(step,{verified:17})
+ assert.throws(()=>repeat(step,{pressed:'advance'}),/repeat/)
+ const missing=reviewedPlan(map,packet)
+ missing(step)
+ missing(step,{verified:17})
+ assert.throws(()=>missing(review,{changed:true}),/review/)
 })

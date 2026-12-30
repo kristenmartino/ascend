@@ -84,7 +84,7 @@ export async function prepareSession({page,current,driver,vision,review,authoriz
    }
    if(plan.kind==='resume'||plan.kind==='begin')started=true
    prior=last;last=tag
-   readback=undefined
+   readback={pressed:plan.kind}
    await wait(4000)
   }finally{await target.dispose()}
  }

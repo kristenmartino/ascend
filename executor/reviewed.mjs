@@ -29,9 +29,25 @@ export function reviewedPlan(map,packet){
  const data=packet.files[doc.name],seen=new Set(),tried=new Set()
  need(map.version===1&&map.screens.length&&map.summary&&doc.bytes===Buffer.from(data,'base64').length&&
     hash(Buffer.from(data,'base64'))===doc.sha256,'document')
- let attached=false,waiting=false
+ let attached=false,pending
  return (s,last)=>{
   need(!last?.halt&&!last?.options&&!s.applied&&!s.challenge,'field')
+  // A proposal can be discarded while the page settles. Only the executor
+  // can attest that the previous control was actually used.
+  const previous=pending
+  pending=undefined
+  if(previous&&!last?.changed){
+   if(previous.kind==='file'||previous.kind==='fill'){
+    need(last?.verified===previous.id,'readback')
+    if(previous.kind==='file'){
+     need(!s.review&&s.text.includes(doc.name)&&/successfully uploaded/i.test(s.text),'file')
+     attached=true
+    }else tried.add(previous.index+':'+previous.key)
+   }else{
+    need(last?.pressed===previous.kind,'readback')
+    seen.add(previous.index)
+   }
+  }
   if(s.review){
    need(!s.invalid&&attached&&map.screens.every((v,i)=>v.transient||v.expand||seen.has(i))&&
     summary(s.text,doc.name)===map.summary,'review')
@@ -54,10 +70,6 @@ export function reviewedPlan(map,packet){
    const base={id:f.id,type:f.type,label:f.label}
    if(c.document){
     need(c.document==='resume'&&f.type==='file','file')
-    if(waiting){
-     need(last?.verified===f.id&&s.text.includes(doc.name)&&/successfully uploaded/i.test(s.text),'file')
-     waiting=false;attached=true
-    }
     if(!attached&&!screen.expand&&!screen.transient)changes.push({kind:'file',...base,document:doc,value:data})
     continue
    }
@@ -68,12 +80,11 @@ export function reviewedPlan(map,packet){
   }
   const change=changes.sort((a,b)=>(a.rank??Infinity)-(b.rank??Infinity))[0]
   if(change){
-    if(change.kind==='file')waiting=true
-    else tried.add(index+':'+change.key)
+    pending={kind:change.kind,index,key:change.key,id:change.id}
     return change
   }
   need(!screen.transient&&!s.invalid,'invalid')
-  seen.add(index)
-  return {kind:screen.expand?'add':'advance'}
+  pending={kind:screen.expand?'add':'advance',index}
+  return {kind:pending.kind}
  }
 }
