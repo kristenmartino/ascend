@@ -2,11 +2,11 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import puppeteer from 'puppeteer-core'
 import {workdayDraft} from '../adapters/workday-draft.mjs'
-import {signedPage,navigation,instructionText,nextAssessment} from '../adapters/workday-controls.mjs'
+import {signedPage,navigation,instructionText,nextAssessment,publicIntroduction} from '../adapters/workday-controls.mjs'
 import {prepareSession} from './prepare-session.mjs'
 
 const portal='https://example.wd99.myworkdayjobs.com',home=portal+'/en-US/Jobs'
-const scope={home,portal,tenant:'Jobs',mode:'login',purpose:'draft',approved:true,posting:home+'/job/Remote/Example_Ab-45',reqId:'Ab-45',expires:Date.now()+120000,
+const scope={home,portal,tenant:'Jobs',mode:'login',purpose:'draft',approved:true,posting:home+'/job/Remote/Example_Ab-45',reqId:'Ab-45',expires:Date.now()+240000,
  title:'Analyst',mailbox:'user@example.invalid',delivery:false,instructions:true}
 const record=portal+'/wday/calypso/cxs/jobapplication/example/jobapplication/'+'a'.repeat(32)
 const endpoint=record+'/inlineassessment'
@@ -59,10 +59,15 @@ test('only an adjacent assessment can arm the transition',()=>{
  assert(!nextAssessment({...s,review:true}))
  assert(!nextAssessment({...s,applied:true}))
 })
-for(const mode of ['delayed','immediate','unarmed'])test(mode+' native request loads instructions with no automatic start or second write',{skip:!process.env.ASCEND_TEST_CHROME},async()=>{
+test('instruction excerpt excludes private links, test content and untrusted markup',()=>{
+ assert.equal(publicIntroduction('<p>Allow 20 minutes.</p>'),'Allow 20 minutes.')
+ for(const v of [undefined,{},'<iframe src="a">','https://example.invalid','Question 1','Access code 999','<a href="private">Open</a>','x'.repeat(100)])
+   assert.equal(publicIntroduction(v),'')
+})
+for(const mode of ['delayed','immediate','unarmed','repeat','broken','revoked','parallel'])test(mode+' native request loads instructions with no automatic start or second write',{skip:!process.env.ASCEND_TEST_CHROME},async()=>{
  const browser=await puppeteer.launch({executablePath:process.env.ASCEND_TEST_CHROME,pipe:true,args:['--host-resolver-rules=MAP * ~NOTFOUND']})
  try{
-  const writes=[],diag=[]
+  const writes=[],diag=[];let live=true
   const fixture={newPage:async()=>{
     const page=await browser.newPage()
     page.on('request',req=>{req.continue=async()=>{
@@ -70,12 +75,15 @@ for(const mode of ['delayed','immediate','unarmed'])test(mode+' native request l
        writes.push(req.url())
        return req.respond({status:200,contentType:'application/json',body:'{}'})
       }
+      if(req.url()===endpoint)return req.respond({status:200,contentType:'application/json',body:JSON.stringify({
+       instructionalText:'<p>Set aside twenty minutes.</p>',url:'https://private.invalid/sensitive',other:'SECRET'
+      })})
       const body=req.url()===home+'/userHome'?'My Applications<br>You have no applications':'Analyst Ab-45 <button>Apply</button>'
       return req.respond({status:200,contentType:'text/html',body:'<p>user@example.invalid</p>'+body})
     }})
     return page
   }}
-  const current=async()=>true
+  const current=async()=>live
   const driver=await signedPage({browser:fixture,scope,current,diagnostic:x=>diag.push(x)})
   driver.arm('begin')
   await driver.page.goto(scope.posting+'/apply/applyManually')
@@ -89,26 +97,55 @@ for(const mode of ['delayed','immediate','unarmed'])test(mode+' native request l
   if(mode==='unarmed'){
     await driver.page.evaluate(async url=>{
      document.body.innerHTML='user@example.invalid<br>current step 3 of 5<br>Take Assessment<br>'
-     await fetch(url,{method:'POST',body:'{}'}).catch(()=>{})
+     await fetch(url,{method:'POST',headers:{'form-definition':'true'},body:'{}'}).catch(()=>{})
     },endpoint)
     assert.deepEqual(writes,[record+'/address'])
     assert(diag.includes('instruction step mismatch'))
     return
   }
   driver.arm('advance',before)
-  await driver.page.evaluate(async (url,late)=>{
+  if(mode==='revoked'){
+   await driver.page.exposeFunction('revoke',()=>{live=false})
+  }
+  await driver.page.evaluate(async (url,late,mode)=>{
     const heading='user@example.invalid<br>current step 3 of 5<br>Take Assessment<br>'
     if(!late)document.body.innerHTML=heading
-    await fetch(url,{method:'POST',body:late?'{"siteId":"Jobs","assessmentConfiguration":{"redirectURL":"https://example.invalid/a?region=us"}}':'locale=en&site=Jobs'})
-    document.body.innerHTML=heading+'Allow twenty minutes.<button onclick="window.started=true">Start</button>'
+    const headers={'form-definition':'true','content-type':'application/json'}
+    await fetch(url)
+    const parallel=mode==='parallel'?fetch(url,{method:'POST',headers,body:'{}'}):null
+    await fetch(url,{method:'POST',headers,body:late?'{"siteId":"Jobs","assessmentConfiguration":{"redirectURL":"https://example.invalid/a?region=us"}}':'locale=en&site=Jobs'})
+    if(parallel)await parallel
+    document.body.innerHTML=heading
+    if(mode==='repeat'||mode==='revoked'){
+      if(mode==='revoked')await window.revoke()
+      const definition=await fetch(url,{method:'POST',headers,body:'{}'}).catch(()=>null)
+      if(!definition?.ok){document.body.innerHTML+='Something went wrong.';return}
+      for(const path of [url+'?action=start',url+'/submit',url.replace('a'.repeat(32),'c'.repeat(32))]){
+        await fetch(path,{method:'POST',headers,body:'{}'}).catch(()=>{})
+      }
+    }
+    if(mode==='broken'){console.error('TypeError: Invalid URL https://private.invalid/SECRET');document.body.innerHTML+='Something went wrong. Please refresh the page and then try again.';return}
+    document.body.innerHTML+='Allow twenty minutes.<button data-automation-id="inlineAssessmentButton" onclick="window.started=true">Take Assessment</button>'
     for(const target of [url,url+'/start',url+'/answers',url+'/submit',url.replace('/inlineassessment','/name')]){
       await fetch(target,{method:'POST'}).catch(()=>{})
     }
-  },endpoint,mode==='delayed')
+  },endpoint,mode==='delayed',mode)
+  if(mode==='revoked'){
+    assert.deepEqual(writes,[record+'/address',endpoint])
+    assert(diag.includes('instruction session mismatch'))
+    return
+  }
   const out=await prepareSession({page:driver.page,driver,current,review:assert.fail,vision:assert.fail})
   assert.match(out.instructions,/twenty minutes/)
   assert.equal(await driver.page.evaluate(()=>window.started),undefined)
-  assert.deepEqual(writes,[record+'/address',endpoint])
+  assert.deepEqual(writes,[record+'/address',endpoint,...(['repeat','parallel'].includes(mode)?[endpoint]:[])])
   assert(diag.includes('instruction response 200'))
+  assert.equal(driver.instructionsRendered(),mode!=='broken')
+  if(mode==='broken'){
+    assert.equal(out.instructions,'Set aside twenty minutes.')
+    assert.match(driver.instructionDetail(),/invalid link/)
+  }
+  assert.match(driver.instructionDetail(),/Instructions 200 .*form definition 200/)
+  assert.doesNotMatch(JSON.stringify([diag,out,driver.instructionDetail()]),/SECRET|private.invalid|sensitive/)
  }finally{await browser.close()}
 })

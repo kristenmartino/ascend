@@ -90,7 +90,9 @@ export function workdayDraft(scope){
    return false
  }
  let until=0,consumed=false,assessment=false
+ const instructionPath=url=>!!record&&url===portal+group+'jobapplication/'+record+'/inlineassessment'
  return {
+   instructionPath,
    // The portal requests its inline instructions itself. A draft host can
    // opt in to one initialization for the already bound application. Never
    // infer the record from an assessment request or turn it into a sender.

@@ -73,14 +73,12 @@ try{
     authorize:delivery?async gate=>(await rpc({gate})).allow===true:undefined})
    if(continuing&&verdict?.state==='handoff'){
      const text=verdict.instructions
-     const ok=diag.some(x=>/^instruction response 2[0-9]{2}$/.test(x))&&text&&
-       !/something went wrong|refresh the page|failed to|try again|unable to load/i.test(text)
-     handoff=verdict.reason==='review'?{stage:'review'}:ok?{stage:'assessment',instructions:text}:{stage:'instructions'}
+     handoff=verdict.reason==='review'?{stage:'review'}:{
+       stage:driver.instructionsRendered()?'assessment':'instructions',
+       instructions:text,detail:driver.instructionDetail()
+     }
      if(until>Date.now()+5000){
        const check=driver.pause(verdict.reason)
-       const detail=diag.find(s=>/^instruction (?:navigation held|scope mismatch|record mismatch|query mismatch|step mismatch|session mismatch|interrupted)$/.test(s))||
-         diag.find(s=>/^instruction (?:response [0-9]{3}|blocked)$/.test(s))||'instruction request not observed'
-       if(detail)handoff.detail=detail
        await holdPage({page:driver.page,check:async()=>await current()&&await check(),until,handoff})
      }
    }else if(!delivery&&verdict?.state==='handoff'){

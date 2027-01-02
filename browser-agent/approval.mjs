@@ -100,7 +100,7 @@ export async function approvedDraft({action,id,ticket},{owner,sid,email,expires,
    const stage=['assessment','instructions','review'].includes(proof?.stage)?proof.stage:'stopped'
    const recorded=await gate('finish',stage)
    if(recorded?.state!==stage)return {state:'interrupted'}
-   const instructions=stage==='assessment'&&typeof proof.instructions==='string'?proof.instructions.slice(0,3600):undefined
+   const instructions=['instructions','assessment'].includes(stage)&&typeof proof.instructions==='string'?proof.instructions.slice(0,3600):undefined
    return {state:'visited',stage,phase,instructions,reason,available:proof?.available===true,detail:proof?.detail}
  }
  const stopped=state=>{
