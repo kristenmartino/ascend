@@ -16,6 +16,7 @@ import {emailIn,validEmail,reasons,lockedRun} from './delivery.mjs'
 import {ProfileLink} from './CareerProfile'
 import {isSubmitted,weekCount} from './workflow.mjs'
 import {descriptionKind} from './posting.mjs'
+import PostingRecovery from './PostingRecovery'
 import s from './Workspace.module.css'
 import q from './DailyQueue.module.css'
 
@@ -269,6 +270,7 @@ export default function DailyQueue({linkIds,threads,setThreads,data,actor,profil
       <p>New letters automatically check public job and company sources. Ascend may look up the company name in Wikidata. Drafts are shared with your workspace. Existing materials stay intact. No application is sent.</p>
       {progress&&<div className={q.line}><span role="status">{progress}</span>{cancel.current&&<button className={s.link} onClick={()=>cancel.current?.abort()}>Cancel preparation</button>}</div>}
     </div>}
+    <PostingRecovery {...{data,actor,readPosting,save}} busy={working}/>
     {!pool.length&&!rows.length&&<p className={q.message}>Add a role or import a shortlist to prepare applications.</p>}
     {error&&<p className={q.warn} role="alert">{error}</p>}
     {note&&<div className={q.message} role="status">{note}</div>}
