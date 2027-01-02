@@ -5,11 +5,22 @@ import {matchJob} from '../workflow.mjs'
 import {sites} from '../accounts/portal.mjs'
 import {openPacket} from './library.mjs'
 
-export const databaseGate=(channel,owner,sid,id,revision,attempt)=>(op,stamp='')=>
+const blocked=check=>({state:check?.state==='confirmed'?'recorded':check?.state||'held'})
+
+export const databaseGate=(channel,owner,sid,id,revision,attempt)=>(op,stamp='',validate)=>
  channel.begin(async tx=>{
-  const [r]=await tx`select application_review.browser_gate(${owner}::uuid,${sid}::uuid,${id},${revision}::bigint,
-   ${attempt}::uuid,${op},${stamp}) as result`
-  return r.result
+  const invoke=async (operation,value)=>{
+   const [r]=await tx`select application_review.browser_gate(${owner}::uuid,${sid}::uuid,${id},${revision}::bigint,
+    ${attempt}::uuid,${operation},${value}) as result`
+   return r.result
+  }
+  if(op==='claim'){
+   // Keep the form, account and history locks through the one-use claim.
+   const snapshot=await invoke('check','')
+   if(snapshot?.state!=='ready')return blocked(snapshot)
+   if(!validate?.(snapshot))return {state:'expired'}
+  }
+  return invoke(op,stamp)
  })
 
 // The client can select only a saved digest. It never supplies a destination,
@@ -27,23 +38,28 @@ export async function approvedDraft({action,id,ticket},{owner,sid,email,expires,
  const attempt=randomUUID()
  const gate=databaseGate(channel,owner,sid,id,revision,attempt)
  const ready=await gate('check')
- if(ready?.state!=='ready')return {state:ready?.state==='confirmed'?'recorded':ready?.state||'held'}
+ if(ready?.state!=='ready')return blocked(ready)
  need(ready.email===email&&ready.account&&ready.generation&&data.applicationEmail===email&&data.automatedSubmissionsPaused===false,'owner')
  const job={id:'private-'+id,company:m.company,title:m.title,reqId:m.reqId,url:m.url,status:'Saved',versions:[]}
  const current=()=>expires>now()&&!signal.aborted
+ if(!current()||expires-now()<=270000)return {state:'session'}
  const inventory={...data,jobs:[...data.jobs,job]}
  const items=await store.history()
  bindHistory(inventory,{owner,session:sid,revision,items,count:ready.count,complete:true,current})
  if(priorIssue(inventory,job)||matchJob(job,data.jobs).kind==='duplicate')return {state:'history'}
- if(expires-now()<270000)return {state:'session'}
- const seal=until=>createHmac('sha256',key).update(JSON.stringify(['one-browser-v1',owner,sid,id,revision,ready.shape,
-   ready.account,ready.generation,until])).digest('hex')
- if(action==='check'){
-  const until=Math.min(expires-270000,now()+300000)
-  return {state:'ready',ticket:{until,seal:seal(until)}}
- }
- if(!Number.isSafeInteger(ticket?.until)||ticket.until<=now()||ticket.seal!==seal(ticket.until)||!current())return {state:'expired'}
- if((await gate('claim',ready.generation))?.state!=='claimed')return {state:'locked'}
+ const validUntil=Math.min(expires-270000,now()+300000)
+ if(!current()||validUntil<=now())return {state:'session'}
+ const seal=(until,snapshot)=>createHmac('sha256',key).update(JSON.stringify(['one-browser-v1',owner,sid,id,revision,
+   snapshot.shape,snapshot.account,snapshot.generation,until])).digest('hex')
+ if(action==='check')return {state:'ready',ticket:{until:validUntil,seal:seal(validUntil,ready)}}
+
+ // A stale ticket identifies what was reviewed. Only this explicit request
+ // can refresh readiness, after repeating all checks for that exact snapshot.
+ const matches=snapshot=>ticket.seal===seal(ticket.until,snapshot)
+ if(!Number.isSafeInteger(ticket?.until)||!matches(ready))return {state:'expired'}
+ const claim=await gate('claim',ready.generation,latest=>current()&&now()<validUntil&&
+   latest.email===email&&latest.count===ready.count&&matches(latest))
+ if(claim?.state!=='claimed')return {state:claim?.state||'locked'}
  let phase='login',proof
  try{
   const scope={applicant:owner,session:attempt,account:ready.account,mailbox:email,mode:'login',purpose:'draft',

@@ -3,20 +3,20 @@ import s from './DraftLibrary.module.css'
 
 const labels:Record<string,string>={
  checking:'Checking the signed-in account, saved version and prior applications…',
- ready:'Ready for your decision. The browser will compare the live form with this version before submitting.',
+ ready:'Ready for your decision. Ascend rechecks this version when you click Approve & Submit. The browser will also compare the live form before submitting.',
  held:'Individual delivery is unavailable. Keep this draft for review.',
  unmapped:'This version has no verified form match. Review the current employer form before submitting.',
  changed:'The account, profile, pause or latest draft changed. Refresh and review the latest version.',
  history:'Check the tracker, prior applications and any active account task before proceeding.',
  unavailable:'Ascend couldn’t complete the readiness check. Nothing was sent. Reopen the draft to check again.',
  session:'Sign in again to check this draft. A recent login is required.',
- expired:'Review expired or changed. Reopen this version and check again.',
+ expired:'Ascend couldn’t verify the original review. Nothing was sent. Reopen the draft and check the latest version.',
  locked:'An approval already exists. Check the original application before taking any action.',
- working:'Running the private browser. Keep this page open. Do not submit separately.',
+ working:'Rechecking your review and starting the private browser. Keep this page open. Do not submit separately.',
  recorded:'This posting already has a confirmed application. Check your tracker. Nothing new was sent.',
  confirmed:'Employer confirmation verified. Refresh the tracker to see the recorded application.',
  receipt:'Employer confirmation verified. Tracking needs reconciliation. Do not resubmit.',
- stopped:'Stopped before final submission. Check the employer draft before making changes.',
+ stopped:'Stopped before final submission. This approval is closed. Check the employer draft before making changes.',
  unknown:'Outcome unverified. Check the original application and inbox. Do not resubmit.'
 }
 export default function ApproveDraft({item,access,disabled,onBusy}:any){
