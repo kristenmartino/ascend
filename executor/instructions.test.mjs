@@ -23,6 +23,9 @@ test('one native initialization only after a verified record, no later writes',(
   assert(!f.takeInstructions(endpoint+'?action='+action,'POST'))
  }
  assert(!f.takeInstructions(endpoint,'PUT'))
+ assert(f.instructionPath(endpoint+'?locale=en-US'))
+ for(const suffix of ['?start=true','?%73tart=true','?locale=en&locale=fr','?id=other','/launch','#private'])
+   assert(!f.instructionPath(endpoint+suffix))
  assert(f.takeInstructions(endpoint,'POST'))
  assert(!f.takeInstructions(endpoint,'POST'))
  assert(!f.permits(record+'/address','PUT'))
@@ -75,7 +78,7 @@ for(const mode of ['delayed','immediate','unarmed','repeat','broken','revoked','
        writes.push(req.url())
        return req.respond({status:200,contentType:'application/json',body:'{}'})
       }
-      if(req.url()===endpoint)return req.respond({status:200,contentType:'application/json',body:JSON.stringify({
+      if(req.url().split('?')[0]===endpoint)return req.respond({status:200,contentType:'application/json',body:JSON.stringify({
        instructionalText:'<p>Set aside twenty minutes.</p>',url:'https://private.invalid/sensitive',other:'SECRET'
       })})
       const body=req.url()===home+'/userHome'?'My Applications<br>You have no applications':'Analyst Ab-45 <button>Apply</button>'
@@ -103,6 +106,7 @@ for(const mode of ['delayed','immediate','unarmed','repeat','broken','revoked','
     assert(diag.includes('instruction step mismatch'))
     return
   }
+  const readURL=mode==='repeat'?endpoint+'?locale=en-US':endpoint
   driver.arm('advance',before)
   if(mode==='revoked'){
    await driver.page.exposeFunction('revoke',()=>{live=false})
@@ -129,7 +133,7 @@ for(const mode of ['delayed','immediate','unarmed','repeat','broken','revoked','
     for(const target of [url,url+'/start',url+'/answers',url+'/submit',url.replace('/inlineassessment','/name')]){
       await fetch(target,{method:'POST'}).catch(()=>{})
     }
-  },endpoint,mode==='delayed',mode)
+  },readURL,mode==='delayed',mode)
   if(mode==='revoked'){
     assert.deepEqual(writes,[record+'/address',endpoint])
     assert(diag.includes('instruction session mismatch'))
@@ -138,7 +142,7 @@ for(const mode of ['delayed','immediate','unarmed','repeat','broken','revoked','
   const out=await prepareSession({page:driver.page,driver,current,review:assert.fail,vision:assert.fail})
   assert.match(out.instructions,/twenty minutes/)
   assert.equal(await driver.page.evaluate(()=>window.started),undefined)
-  assert.deepEqual(writes,[record+'/address',endpoint,...(['repeat','parallel'].includes(mode)?[endpoint]:[])])
+  assert.deepEqual(writes,[record+'/address',readURL,...(['repeat','parallel'].includes(mode)?[readURL]:[])])
   assert(diag.includes('instruction response 200'))
   assert.equal(driver.instructionsRendered(),mode!=='broken')
   if(mode==='broken'){

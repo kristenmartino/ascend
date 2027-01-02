@@ -90,7 +90,17 @@ export function workdayDraft(scope){
    return false
  }
  let until=0,consumed=false,assessment=false
- const instructionPath=url=>!!record&&url===portal+group+'jobapplication/'+record+'/inlineassessment'
+ function instructionPath(url,explain=()=>{}){
+     if(!record)return false
+     const u=new URL(url)
+     if(u.username||u.password||u.hash||u.origin+u.pathname!==portal+group+'jobapplication/'+record+'/inlineassessment'){
+       explain('instruction record mismatch');return false
+     }
+     if(u.search&&(!fieldContext(u)||[...u.searchParams].some(pair=>/start|launch|answer|attempt|response|test|assessment/i.test(pair.join(' '))))){
+       explain('instruction query mismatch');return false
+     }
+     return true
+ }
  return {
    instructionPath,
    // The portal requests its inline instructions itself. A draft host can
@@ -101,13 +111,7 @@ export function workdayDraft(scope){
        !editable||!record||files||Date.now()>=expires||method!=='POST'){
        explain('instruction scope mismatch');return false
      }
-     const u=new URL(url)
-     if(u.username||u.password||u.hash||u.origin+u.pathname!==portal+group+'jobapplication/'+record+'/inlineassessment'){
-       explain('instruction record mismatch');return false
-     }
-     if(u.search&&(!fieldContext(u)||/start|launch|answer|attempt|response|test|assessment/i.test(u.search))){
-       explain('instruction query mismatch');return false
-     }
+     if(!instructionPath(url,explain))return false
      // Authorization comes from the verified transition, before any test
      // interaction. Leave the portal's initialization data entirely opaque.
      // No new request is constructed. The first one closes all writes.
