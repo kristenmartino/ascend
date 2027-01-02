@@ -47,48 +47,78 @@ export async function signedPage({browser,scope,current,diagnostic,reviewHistory
    if(r.request().method()==='POST'&&r.ok()&&/\/attachments$/.test(r.url()))fileOK=true
    if(r.status()>=400&&r.url().startsWith(scope.portal+'/')&&['POST','PUT','PATCH'].includes(r.request().method())&&!telemetry(r.url(),r.request().method()))blocked=true
  })
- let instructionRequest,locked=false,received=false,ok=false,transitionUntil=0
- page.on('response',r=>{
-   if(r.request()===instructionRequest){
-     received=true;ok=r.ok()
+ // Workday reads the instructions and availability by GET. The schema is
+ // a separate read (form-definition POST) which the page can request again
+ // when it mounts. A 200 for the schema does not prove the page rendered.
+ let locked=false,transitionUntil=0,definitionUntil=0,definitions=0
+ let readStatus,definitionStatus,description='',failure='',rendered=false,renderError=''
+ const schema=new WeakSet(),reads=new WeakSet()
+ const locationOK=()=>page.url()===scope.posting+'/apply/applyManually'
+ const native=req=>!req.isNavigationRequest()&&req.frame()===page.mainFrame()&&
+   !req.redirectChain().length&&['fetch','xhr'].includes(req.resourceType())
+ page.on('response',async r=>{
+   if(schema.has(r.request())){
+     definitionStatus=r.status()
      diagnostic('instruction response '+r.status())
    }
+   if(!reads.has(r.request())||manual)return
+   readStatus=r.status()
+   if(!r.ok()||!/^application\/json\b/i.test(r.headers()['content-type']||''))return
+   try{
+     // Only take the published introductory text. No launch URL, provider
+     // navigation, question content or unfiltered response leaves this VM.
+     const value=(await r.json())?.instructionalText
+     if(!manual&&locationOK()&&!description)description=publicIntroduction(value)
+   }catch{failure='unreadable instructions'}
  })
+ // Only report a category. Exception messages may contain private URLs.
+ const categorize=message=>{
+   if(!locked||manual)return
+   if(/invalid url|failed to construct .URL./i.test(message))renderError='invalid link'
+   else if(/TypeError|ReferenceError|SyntaxError/.test(message)&&!renderError)renderError='page script error'
+ }
+ page.on('pageerror',e=>categorize(e.message))
+ page.on('console',e=>{if(e.type()==='error'&&locked&&!manual)categorize(e.text())})
  const questionnaires=new WeakSet()
  page.on('response',r=>{
    if(questionnaires.has(r.request()))diagnostic('questionnaire response '+r.status())
  })
  page.on('requestfailed',r=>{
    if(questionnaires.has(r))diagnostic('questionnaire transport failed')
-   if(r===instructionRequest)diagnostic('instruction interrupted')
+   if(schema.has(r)||reads.has(r))failure='request interrupted'
  })
  page.on('response',r=>{if(/\/attachments$/.test(r.url())&&r.request().method()==='POST')diagnostic('file status '+r.status());if(r.status()>=400&&r.url().startsWith(scope.portal+'/')&&['POST','PUT','PATCH'].includes(r.request().method()))diagnostic('save error '+r.status());if(r.status()===429){blocked=true;diagnostic('restricted')}})
  page.on('request',async req=>{
    const method=req.method(),url=req.url()
    const top=req.isNavigationRequest()&&req.frame()===page.mainFrame()
    if(manual){await req.abort().catch(()=>{});return}
-   if(new URL(url).pathname.endsWith('/inlineassessment')&&method==='POST'){
-    const refuse=()=>{diagnostic('instruction blocked');return req.abort().catch(()=>{})}
-    if(locked||blocked||top||req.frame()!==page.mainFrame()||req.isNavigationRequest()||
-       req.redirectChain().length||!['fetch','xhr'].includes(req.resourceType())||
-       scope.instructions!==true||scope.delivery!==false||page.url()!==scope.posting+'/apply/applyManually')return refuse()
-    locked=true
-    try{
-     // The portal can await this request *before* it repaints the stepper.
-     // A freshly verified adjacent transition is evidence during that gap.
-     const observed=await page.evaluate(surface)
-     const armed=Date.now()<transitionUntil
+   const inline=new URL(url).pathname.endsWith('/inlineassessment')
+   if(inline&&method==='GET'&&scope.instructions===true&&scope.delivery===false&&
+      (locked||Date.now()<transitionUntil)&&locationOK()&&native(req)&&fence.instructionPath(url))reads.add(req)
+   if(inline&&method==='POST'){
+    const refuse=()=>{failure='request held';diagnostic('instruction blocked');return req.abort().catch(()=>{})}
+    if(blocked||!native(req)||scope.instructions!==true||scope.delivery!==false||!locationOK()||
+       req.headers()['form-definition']!=='true')return refuse()
+    // Reserve the one transition synchronously. Simultaneous schema reads
+    // still have to pass their own document and session checks.
+    if(!locked){
+     locked=true
+     if(!fence.takeInstructions(url,method,diagnostic))return refuse()
+     definitionUntil=transitionUntil
      transitionUntil=0
-     const adjacent=armed&&nextAssessment(observed)
-     if(!armed||(!observed.handoff&&!adjacent)){
+    }else if(!fence.instructionPath(url))return refuse()
+    try{
+     const observed=await page.evaluate(surface)
+     const limit=definitionUntil
+     if((!observed.handoff&&!nextAssessment(observed))||Date.now()>=limit){
        diagnostic('instruction step mismatch');return refuse()
      }
-     if(observed.challenge||observed.applied||observed.review||
-        !await current()||blocked||page.url()!==scope.posting+'/apply/applyManually'){
+     if(observed.challenge||observed.applied||observed.review||!observed.text.toLowerCase().includes(scope.mailbox)||
+        !await current()||manual||blocked||!locationOK()||Date.now()>=Math.min(limit,scope.expires)){
        diagnostic('instruction session mismatch');return refuse()
      }
-     if(!fence.takeInstructions(url,method,diagnostic))return refuse()
-     instructionRequest=req
+     definitions++
+     schema.add(req)
      diagnostic('loading instructions')
      await req.continue()
     }catch{diagnostic('instructions unavailable');await refuse()}
@@ -96,6 +126,7 @@ export async function signedPage({browser,scope,current,diagnostic,reviewHistory
    }
    if(locked&&(top||req.isNavigationRequest()||!['GET','HEAD','OPTIONS'].includes(method))){
     if(req.isNavigationRequest())diagnostic('instruction navigation held')
+    else if(!telemetry(url,method))failure='other write held'
     req.abort().catch(()=>{})
     return
    }
@@ -155,7 +186,12 @@ export async function signedPage({browser,scope,current,diagnostic,reviewHistory
  }finally{await history.close()}
  if(scope.delivery===true)diagnostic('opening posting')
  await open()
- return {page,resume,pause(reason){
+ return {page,resume,
+ instructionsRendered:()=>rendered,
+ instructionDetail(){
+   return ['Instructions '+(readStatus||'not observed'),'form definition '+(definitionStatus||'not observed')+
+     (definitions>1?' ('+definitions+' reads)':''),failure,rendered?'':renderError||'page did not render'].filter(Boolean).join(' · ')
+ },pause(reason){
    need(!manual&&scope.delivery===false&&scope.draftVisit===true&&['assessment','review'].includes(reason),'handoff')
    manual=true
    const bound=page.url()
@@ -165,8 +201,7 @@ export async function signedPage({browser,scope,current,diagnostic,reviewHistory
      const state=await page.evaluate(surface)
      if(state.applied||state.challenge||!state.text.toLowerCase().includes(scope.mailbox))return false
      if(state.handoff==='assessment'){
-       const text=instructionText(state)
-       return !ok||!text||/something went wrong|refresh the page|failed to|try again|unable to load/i.test(text)?'instructions':'assessment'
+       return rendered&&visibleInstructions(state)?'assessment':'instructions'
      }
      return state.review?'review':false
    }
@@ -192,21 +227,21 @@ export async function signedPage({browser,scope,current,diagnostic,reviewHistory
     for(let n=0;n<20;n++){
      const s=await page.evaluate(surface)
      if(s.handoff||locked){
-     // Wait for the ordinary portal rendering. Never refresh, start a
-     // provider session by clicking a link or repeat the request.
-     if(scope.instructions===true&&scope.delivery===false){
-       for(let i=0;i<30&&!received;i++)await wait(300)
-       // The portal may render the page later than its HTTP response.
-       for(let i=0;i<12;i++){
-         await wait(500)
-         const snapshot=await page.evaluate(surface)
-         if(i>=4&&snapshot.handoff&&!/loading|please wait/i.test(snapshot.text))break
-       }
+     // Let the portal finish its own reads. Never refresh, create a
+     // request or click a launch control. Stop at an error boundary too.
+     if(scope.instructions!==true||scope.delivery!==false)return {handoff:'assessment',challenge:s.challenge,applied:s.applied}
+     let now=s
+     for(let i=0;i<30&&Date.now()<scope.expires;i++){
+       await wait(500)
+       now=await page.evaluate(surface)
+       if(now.challenge||now.applied||now.review||blocked)break
+       if(i>=5&&now.handoff&&definitionStatus&&(pageError(now.text)||visibleInstructions(now)))break
      }
-     const now=await page.evaluate(surface)
+     const signed=!blocked&&Date.now()<scope.expires&&locationOK()&&!now.review&&now.handoff&&now.text.toLowerCase().includes(scope.mailbox)
+     rendered=Boolean(signed&&definitionStatus>=200&&definitionStatus<300&&visibleInstructions(now))
+     const intro=signed&&readStatus===200&&instructionText(now)?description:''
      return {handoff:'assessment',challenge:now.challenge,applied:now.applied,
-      instructions:scope.instructions===true&&scope.delivery===false&&now.handoff?
-       instructionText(now):undefined}
+       instructions:rendered?instructionText(now):intro||undefined}
     }
     if(!s.step||!/(^|\n)Loading(\n|$)/i.test(s.text)||s.buttons.some(b=>/^(save and continue|submit)$/i.test(b.label)))return s
      await wait(500)
@@ -369,6 +404,19 @@ import {permit} from '../accounts/portal.mjs'
 
 // Only the owner's draft host receives instruction text. No links, answers,
 // provider frames or form values travel with it.
+const pageError=text=>/something went wrong|refresh the page|failed to|try again|unable to load|problem loading your assessment/i.test(text)
+function visibleInstructions(s){
+ return !pageError(s.text)&&!s.review&&!s.invalid&&!!instructionText(s)&&
+   s.buttons.some(b=>b.type==='inlineAssessmentButton'||/^(?:take|start|begin) (?:the )?assessment$/i.test(b.label))
+}
+export function publicIntroduction(value){
+ if(typeof value!=='string'||value.length>16000)return ''
+ // Plain text only. Refuse links, hidden content, opaque tokens and prompts.
+ const text=value.replace(/<\/?(?:p|br|li|ol|ul|strong|em|b|i|div|span|h[1-6])\s*\/?>/gi,' ')
+   .replace(/&nbsp;/gi,' ').replace(/&amp;/gi,'&').replace(/\s+/g,' ').trim()
+ if(text.length>3600||/[<>@]|https?:|www\.|[\w-]{28,}|\b(?:question\s*\d+|choose (?:one|the correct)|time remaining|password|code to enter|access code)\b/i.test(text))return ''
+ return text
+}
 export function instructionText(s){
  if(s.challenge||s.applied||!s.handoff||s.fields.some(f=>f.label||f.type!=='submit'))return ''
  const part=s.text.split(/current step\s+\d+\s+of\s+\d+\s+/i)[1]||''

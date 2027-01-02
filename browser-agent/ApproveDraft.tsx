@@ -24,7 +24,7 @@ const labels:Record<string,string>={
  unknown:'Outcome unverified. Check the original application and inbox. Do not resubmit.'
 }
 const progress:Record<string,string>={
- instructions:'The form reached Take Assessment, but the instructions didn’t load. Final review is still ahead.',
+ instructions:'The form reached Take Assessment, but the assessment page didn’t finish loading. Final review is still ahead.',
  assessment:'The employer requires your attention at the assessment step. Ascend stopped before starting the assessment.',
  review:'The browser reached the employer review page. The final answers and attachment still need verification before submission.',
  stopped:'Draft preparation stopped. Check your employer account for saved changes.',
@@ -62,7 +62,7 @@ export default function ApproveDraft({item,access,disabled,onBusy}:any){
    <button disabled={disabled||!consent} onClick={()=>run('continue')}>Continue application</button>
   </>}
   {state==='visited'&&<>
-    {result.detail&&result.stage==='instructions'&&<p>Browser check · {result.detail}</p>}
+    {result.detail&&['instructions','assessment'].includes(result.stage)&&<p>Browser check · {result.detail}</p>}
    {result.instructions&&<div className={s.instructions}><strong>Employer instructions</strong><pre>{result.instructions}</pre></div>}
    {result.stage==='stopped'&&explanation(result.reason)&&<p>{explanation(result.reason)}</p>}
    <p>Nothing was submitted. Your materials remain saved in Ascend.</p>
