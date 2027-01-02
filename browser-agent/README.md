@@ -23,3 +23,11 @@ Use the restricted runtime for browser_gate only. Only a confirmed response and 
 On a reviewed browser run the worker evaluates the signed-in history inside the private browser. Empty history or a complete list of identifiable, unrelated roles permits the normal start path. One clearly identified draft requires a matching resume action at the exact posting. The browser cannot switch from that path to a new application. A partial list, prior application, ambiguous draft, changed history or mismatched account stops before editing. A resumed form still needs every required screen, verified upload and exact final review. Never assume an existing attachment matches by filename.
 
 The approved worker sends fixed failure codes instead of page text. The applicant sees a reason and the file boundary when available. Operational logs contain only the phase and allowlisted code. An interrupted response or reopened record can have less detail. The journal is authoritative for permissions and confirmed outcomes. Never retry on a diagnostic alone.
+
+### Continue application
+
+For a partial draft with operator-verified controls, install review/continue.sql after browser-epoch.sql. Stage the private field inventory without any predicted final summary in draft_progress, bound to the exact owner and immutable draft. No public client can register a form or read the inventory. Keep the previous browser_form and browser_run separate. A draft without verified controls cannot use this path.
+
+The signed-in applicant checks readiness and separately elects one private visit. Continue has its own ticket and record. It can use the verified account once and authorize one résumé upload, with no permission for a final click. It stops before interacting with an assessment or final review. The operator must independently verify any later full form match before the regular approval path can be used. An interruption preserves the visit and does not trigger a retry. Only the terminal stage is saved. Instructions are shown to the owner in the active response.
+
+Roll back the frontend independently and revoke execute on application_review.continue_draft(uuid,uuid,text,bigint,uuid,text,text) from ascend_delivery_runtime. Retain all draft and delivery records.

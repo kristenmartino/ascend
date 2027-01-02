@@ -1,6 +1,8 @@
 // The only failure information allowed across the browser boundary.
 // Never interpolate site text, exceptions, identifiers or credential values.
 const explanations={
+ clock:'A date in this draft no longer matches the employer’s calendar. Review the date before continuing.',
+ assessment:'This step needs you. Check the assessment instructions in your employer account.',
  setup:'The private browser could not start. Check browser availability.',
  login:'Ascend could not verify a signed-in employer session. Check your employer account.',
  challenge:'The employer requires a verification step. Check the account directly.',
@@ -33,6 +35,7 @@ export function stopCode(code,fallback='connection'){
 export function workerStop(stage,reason){
  if(stage.startsWith('throttled:')||reason==='restricted')return 'restricted'
  if(['challenge','history_challenge','verification'].includes(reason)||stage==='challenge')return 'challenge'
+ if(reason==='clock')return 'clock'
  if(reason==='expired')return 'session'
  if(stage==='setup')return 'setup'
  if(stage==='history')return stopCode(reason,'history_load')

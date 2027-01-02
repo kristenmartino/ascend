@@ -38,7 +38,7 @@ export function workdayDraft(scope){
    return true
  }
  function permits(url,method,top=false,explain=()=>{}){
-   if(Date.now()>=expires)return false
+   if(Date.now()>=expires||assessment&&!['GET','OPTIONS','HEAD'].includes(method))return false
    const u=new URL(url)
    if(u.username||u.password||u.port||u.protocol!=='https:')return false
    if(top)return method==='GET'&&pages.includes(u.origin+u.pathname)&&!u.search
@@ -89,8 +89,29 @@ export function workdayDraft(scope){
    }
    return false
  }
- let until=0,consumed=false
+ let until=0,consumed=false,assessment=false
  return {
+   // The portal requests its inline instructions itself. A draft host can
+   // opt in to one initialization for the already bound application. Never
+   // infer the record from an assessment request or turn it into a sender.
+   takeInstructions(url,method,explain=()=>{}){
+     if(scope.delivery!==false||scope.instructions!==true||scope.verifyDraft||assessment||
+       !editable||!record||files||Date.now()>=expires||method!=='POST'){
+       explain('instruction scope mismatch');return false
+     }
+     const u=new URL(url)
+     if(u.username||u.password||u.hash||u.origin+u.pathname!==portal+group+'jobapplication/'+record+'/inlineassessment'){
+       explain('instruction record mismatch');return false
+     }
+     if(u.search&&(!fieldContext(u)||/start|launch|answer|attempt|response|test|assessment/i.test(u.search))){
+       explain('instruction query mismatch');return false
+     }
+     // Authorization comes from the verified transition, before any test
+     // interaction. Leave the portal's initialization data entirely opaque.
+     // No new request is constructed. The first one closes all writes.
+     assessment=true
+     return true
+   },
    armFinal(){
      need(scope.delivery===true&&!scope.verifyDraft&&record&&editable&&!files&&!until&&!consumed,'record')
      until=Math.min(expires,Date.now()+10000)

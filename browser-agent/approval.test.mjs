@@ -123,3 +123,24 @@ test('distinguish a denied login from a service interruption without retrying de
  await assert.rejects(perform('approve-once',409))
  assert.deepEqual(calls,['check','check','approve-once','approve-once'])
 })
+
+test('partial observations are only accepted in preparation, never for final review',()=>{
+ const partial={...map,summary:undefined}
+ assert.throws(()=>reviewedPlan(partial,packet))
+ const plan=reviewedPlan(partial,packet,false,true)
+ assert.equal(plan({...step,text:'Attach résumé'}).kind,'file')
+ assert.throws(()=>reviewedPlan(partial,packet,false,true)(step))
+ assert.throws(()=>reviewedPlan(map,packet,false,true)(review))
+})
+test('only the exact draft-only action is allowed in the library',async()=>{
+ let calls=0
+ const invoke=action=>readLibrary({base:'https://fixture.invalid',key:'test'},{access_token:'fiction',user:{id:'a'}},'approval',
+  {id:doc.sha256,action},async(url,o)=>{
+    calls++
+    assert.equal(JSON.parse(o.body).action,'continue')
+    return Response.json({state:'visited',stage:'assessment'})
+  })
+ await assert.rejects(invoke('continue-and-send'))
+ assert.equal((await invoke('continue')).stage,'assessment')
+ assert.equal(calls,1)
+})

@@ -9,17 +9,18 @@ import {openPacket} from './library.mjs'
 
 const blocked=check=>({state:check?.state==='confirmed'?'recorded':check?.state||'held'})
 
-export const databaseGate=(channel,owner,sid,id,revision,attempt)=>(op,stamp='',validate)=>
+export const databaseGate=(channel,owner,sid,id,revision,attempt,prepare=false)=>(op,stamp='',validate)=>
  channel.begin(async tx=>{
   const invoke=async (operation,value)=>{
-   const [r]=await tx`select application_review.browser_gate(${owner}::uuid,${sid}::uuid,${id},${revision}::bigint,
+   const [r]=prepare?await tx`select application_review.continue_draft(${owner}::uuid,${sid}::uuid,${id},${revision}::bigint,
+    ${attempt}::uuid,${operation},${value}) as result`:await tx`select application_review.browser_gate(${owner}::uuid,${sid}::uuid,${id},${revision}::bigint,
     ${attempt}::uuid,${operation},${value}) as result`
    return r.result
   }
   if(op==='claim'){
    // Keep the form, account and history locks through the one-use claim.
    const snapshot=await invoke('check','')
-   if(snapshot?.state!=='ready')return blocked(snapshot)
+   if(snapshot?.state!==(prepare?'continuable':'ready'))return blocked(snapshot)
    if(!validate?.(snapshot))return {state:'expired'}
   }
   return invoke(op,stamp)
@@ -28,7 +29,7 @@ export const databaseGate=(channel,owner,sid,id,revision,attempt)=>(op,stamp='',
 // The client can select only a saved digest. It never supplies a destination,
 // field map, browser action, account reference, approval lifetime or result.
 export async function approvedDraft({action,id,ticket},{owner,sid,email,expires,key,store,library,channel,execute,signal,now=Date.now}){
- need(['check','approve-once'].includes(action)&&/^[a-f0-9]{64}$/.test(id)&&key?.length>=32,'request')
+ need(['check','continue','approve-once'].includes(action)&&/^[a-f0-9]{64}$/.test(id)&&key?.length>=32,'request')
  const raw=(await library.read(id)).toString()
  const packet=JSON.parse(raw),m=packet.materials
  await openPacket(id,raw)
@@ -38,9 +39,18 @@ export async function approvedDraft({action,id,ticket},{owner,sid,email,expires,
  need(m.url.startsWith(home+'/job/')&&m.url.endsWith('_'+m.reqId),'destination')
  const {revision,data}=await store.read()
  const attempt=randomUUID()
- const gate=databaseGate(channel,owner,sid,id,revision,attempt)
- const ready=await gate('check')
- if(ready?.state!=='ready')return blocked(ready)
+ let gate=databaseGate(channel,owner,sid,id,revision,attempt)
+ let ready=await gate('check')
+ const prepare=ready?.state==='unmapped'&&action!=='approve-once'
+ if(prepare){
+   gate=databaseGate(channel,owner,sid,id,revision,attempt,true)
+   ready=await gate('check')
+   if(ready?.state==='visited')return {state:'visited',stage:ready.stage}
+   if(ready?.state!=='continuable')return blocked(ready)
+ }else{
+   if(action==='continue')return {state:'changed'}
+   if(ready?.state!=='ready')return blocked(ready)
+ }
  need(ready.email===email&&ready.account&&ready.generation&&data.applicationEmail===email&&data.automatedSubmissionsPaused===false,'owner')
  const job={id:'private-'+id,company:m.company,title:m.title,reqId:m.reqId,url:m.url,status:'Saved',versions:[]}
  const current=()=>expires>now()&&!signal.aborted
@@ -51,13 +61,14 @@ export async function approvedDraft({action,id,ticket},{owner,sid,email,expires,
  if(priorIssue(inventory,job)||matchJob(job,data.jobs).kind==='duplicate')return {state:'history'}
  const validUntil=Math.min(expires-270000,now()+300000)
  if(!current()||validUntil<=now())return {state:'session'}
- const seal=(until,snapshot)=>createHmac('sha256',key).update(JSON.stringify(['one-browser-v1',owner,sid,id,revision,
+ const seal=(until,snapshot)=>createHmac('sha256',key).update(JSON.stringify([prepare?'draft-only-v1':'one-browser-v1',owner,sid,id,revision,
    snapshot.shape,snapshot.account,snapshot.generation,until])).digest('hex')
- if(action==='check')return {state:'ready',ticket:{until:validUntil,seal:seal(validUntil,ready)}}
+ if(action==='check')return {state:ready.state,...(prepare?{stage:ready.stage}:{}),ticket:{until:validUntil,seal:seal(validUntil,ready)}}
 
  // A stale ticket identifies what was reviewed. Only this explicit request
  // can refresh readiness, after repeating all checks for that exact snapshot.
  const matches=snapshot=>ticket.seal===seal(ticket.until,snapshot)
+ if(prepare&&(!ticket||ticket.until<=now()))return {state:'expired'}
  if(!Number.isSafeInteger(ticket?.until)||!matches(ready))return {state:'expired'}
  const claim=await gate('claim',ready.generation,latest=>current()&&now()<validUntil&&
    latest.email===email&&latest.count===ready.count&&matches(latest))
@@ -65,7 +76,8 @@ export async function approvedDraft({action,id,ticket},{owner,sid,email,expires,
  let phase='login',proof,reason
  try{
   const scope={applicant:owner,session:attempt,account:ready.account,mailbox:email,mode:'login',purpose:'draft',
-    packet:id,portal,home,tenant,posting:m.url,title:m.title,reqId:m.reqId,approved:true,delivery:true,expires:Math.min(now()+265000,expires)}
+    packet:id,portal,home,tenant,posting:m.url,title:m.title,reqId:m.reqId,approved:true,delivery:!prepare,
+    ...(prepare?{draftVisit:true,instructions:true,signOut:true}:{}),expires:Math.min(now()+265000,expires)}
   const check=()=>current()&&now()<scope.expires
   const release=async()=>{
     need(phase==='login'&&check(),'session')
@@ -75,7 +87,7 @@ export async function approvedDraft({action,id,ticket},{owner,sid,email,expires,
     return result
   }
   const authorize=async name=>{
-    need(check()&&((name==='upload'&&phase==='form')||(name==='final'&&phase==='upload')),'order')
+    need(check()&&((name==='upload'&&phase==='form')||(!prepare&&name==='final'&&phase==='upload')),'order')
     need((await gate(name,ready.generation))?.state==='allowed'&&check(),'session')
     phase=name
     return true
@@ -83,6 +95,13 @@ export async function approvedDraft({action,id,ticket},{owner,sid,email,expires,
   proof=await execute({packet,scope,release,authorize,current:check})
  }catch(error){
   reason=stopCode(error instanceof Halt?error.message:null,phase==='login'?'login':'connection')
+ }
+ if(prepare){
+   const stage=['assessment','instructions','review'].includes(proof?.stage)?proof.stage:'stopped'
+   const recorded=await gate('finish',stage)
+   if(recorded?.state!==stage)return {state:'interrupted'}
+   const instructions=stage==='assessment'&&typeof proof.instructions==='string'?proof.instructions.slice(0,3600):undefined
+   return {state:'visited',stage,phase,instructions,reason}
  }
  const stopped=state=>{
    const code=reason||(phase==='final'?'receipt':'connection')
