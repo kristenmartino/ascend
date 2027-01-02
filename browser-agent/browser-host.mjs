@@ -31,6 +31,7 @@ export function visualPlanner(host,auth,actor){
 
 export async function runBrowser({packet,scope,release,authorize,current},vision,isolate=privateDraft){
  let proof,stage='setup'
+ const prepare=scope.draftVisit===true&&scope.delivery===false
  try{
   await isolate(scope,async(box,signal)=>{
    const put=(name,value)=>box.writeFiles([{path:'/dev/shm/'+name,content:Buffer.from(JSON.stringify(value)),mode:0o600}],{signal})
@@ -49,6 +50,11 @@ export async function runBrowser({packet,scope,release,authorize,current},vision
       if(end){
        const result=JSON.parse(end)
        need((await command.wait({signal})).exitCode===0,'connection')
+       if(prepare){
+         need(result.handoff?.stage&&!result.receipt,stopCode(result.reason))
+         proof=result.handoff
+         return
+       }
        need(typeof result.receipt==='string'&&/^[a-f0-9]{64}$/.test(result.receipt),stopCode(result.reason))
        proof=result.receipt
        return
@@ -60,11 +66,12 @@ export async function runBrowser({packet,scope,release,authorize,current},vision
     const {gate,images,scene}=JSON.parse(data)
     if(gate){
      stage='approval'
+     need(!prepare||gate==='upload','approval')
      const allow=await authorize(gate)
      stage='connection'
      await put('in'+k,{allow})
     }else{
-     need(images?.length===1&&typeof scene?.canFinish==='boolean','connection')
+     need((!prepare||scene?.canFinish===false)&&images?.length===1&&typeof scene?.canFinish==='boolean','connection')
      stage='planner'
      const choice=await vision(images[0],scene.canFinish)
      need(current(),'session')
@@ -74,7 +81,7 @@ export async function runBrowser({packet,scope,release,authorize,current},vision
    }
   })
  }catch(error){
-  if(!proof)throw new Halt(stopCode(error instanceof Halt?error.message:null,stage))
+  if(prepare||!proof)throw new Halt(stopCode(error instanceof Halt?error.message:null,stage))
   // Verified receipt survived a cleanup error. Never discard it or resend.
   console.warn('Private browser retirement unverified')
  }

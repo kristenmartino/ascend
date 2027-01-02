@@ -83,5 +83,5 @@ export const draftFiles=files.filter(x=>!['accounts/runtime.mjs','accounts/rehea
 export function privateDraft(scope,run){
  need(scope.mode==='login'&&scope.purpose==='draft'&&scope.approved===true&&
   scope.posting.startsWith(scope.home+'/job/')&&scope.expires>Date.now()&&scope.expires<=Date.now()+1200000,'scope')
- return privateCloud(scope,'ascend-draft-',scope.delivery?285000:1200000,draftFiles,run)
+ return privateCloud(scope,'ascend-draft-',(scope.delivery||scope.draftVisit)?285000:1200000,draftFiles,run)
 }

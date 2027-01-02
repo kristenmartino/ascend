@@ -3,7 +3,7 @@ import {requireStep as need,normalize} from '../executor/observe.mjs'
 import {workdayDraft,telemetry} from './workday-draft.mjs'
 import {setTimeout as wait} from 'node:timers/promises'
 export function navigation(state,kind){
- if(state.challenge||state.applied||state.review)return
+ if(state.handoff||state.challenge||state.applied||state.review)return
  if(kind==='add'){
    const a=state.buttons.filter(b=>normalize(b.label)==='add another'&&b.type==='add-button')
    if(state.intermediate&&a.length===1)return {...a[0],kind:'advance'}
@@ -26,8 +26,10 @@ export function surface(){
    const label=clean(e.labels?.[0]?.innerText||e.closest('fieldset')?.querySelector('legend')?.innerText||e.getAttribute('aria-label')||e.closest('[data-automation-id^=formField]')?.querySelector('label,legend')?.innerText)
    return [{id,label,group:clean(e.closest('fieldset,[role=group],[data-automation-id^=formField]')?.innerText).slice(0,460),name:e.id,selected:e.tagName==='BUTTON'?clean(e.innerText):e.type==='password'?undefined:e.value,type:e.type||e.tagName,aid:e.getAttribute('data-automation-id'),required:e.required||e.getAttribute('aria-required')==='true'||label.includes('*'),filled:!!(e.checked||e.type!=='checkbox'&&e.type!=='radio'&&e.value)}]
  })
+ // An upcoming progress label is not the current task.
+ const assessment=/current step\s+\d+\s+of\s+\d+\s+(?:take (?:an? )?|complete (?:an? )?)?(?:online )?assessments?\b/i.test(text)
  const review=buttons.some(x=>/^submit( application)?$/i.test(x.label))||!!m&&m[1]===m[2]
- return {location:location.pathname,step,review,intermediate:!!m&&+m[1]<+m[2]&&!review&&!/review|confirm/i.test(step),
+ return {location:location.pathname,step,review,...(assessment?{handoff:'assessment'}:{}),intermediate:!!m&&+m[1]<+m[2]&&!review&&!/review|confirm/i.test(step),
    applied:/already applied|application submitted|withdraw application|thank you for applying/i.test(text),
    challenge:/verification code|verify (you are|your identity)|security code/i.test(text)||[...document.querySelectorAll('input[type=password],iframe[src*=captcha]')].some(visible),
    invalid:!!document.querySelector('[aria-invalid=true]'),fields,buttons,
@@ -45,6 +47,13 @@ export async function signedPage({browser,scope,current,diagnostic,reviewHistory
    if(r.request().method()==='POST'&&r.ok()&&/\/attachments$/.test(r.url()))fileOK=true
    if(r.status()>=400&&r.url().startsWith(scope.portal+'/')&&['POST','PUT','PATCH'].includes(r.request().method())&&!telemetry(r.url(),r.request().method()))blocked=true
  })
+ let instructionRequest,locked=false,received=false,transitionUntil=0
+ page.on('response',r=>{
+   if(r.request()===instructionRequest){
+     received=true
+     diagnostic('instruction response '+r.status())
+   }
+ })
  const questionnaires=new WeakSet()
  page.on('response',r=>{
    if(questionnaires.has(r.request()))diagnostic('questionnaire response '+r.status())
@@ -53,9 +62,40 @@ export async function signedPage({browser,scope,current,diagnostic,reviewHistory
    if(questionnaires.has(r))diagnostic('questionnaire transport failed')
  })
  page.on('response',r=>{if(/\/attachments$/.test(r.url())&&r.request().method()==='POST')diagnostic('file status '+r.status());if(r.status()>=400&&r.url().startsWith(scope.portal+'/')&&['POST','PUT','PATCH'].includes(r.request().method()))diagnostic('save error '+r.status());if(r.status()===429){blocked=true;diagnostic('restricted')}})
- page.on('request',req=>{
+ page.on('request',async req=>{
    const method=req.method(),url=req.url()
    const top=req.isNavigationRequest()&&req.frame()===page.mainFrame()
+   if(new URL(url).pathname.endsWith('/inlineassessment')&&method==='POST'){
+    const refuse=()=>req.abort().catch(()=>{})
+    if(locked||blocked||top||req.frame()!==page.mainFrame()||req.isNavigationRequest()||
+       req.redirectChain().length||!['fetch','xhr'].includes(req.resourceType())||
+       scope.instructions!==true||scope.delivery!==false||page.url()!==scope.posting+'/apply/applyManually')return refuse()
+    locked=true
+    try{
+     // The portal can await this request *before* it repaints the stepper.
+     // A freshly verified adjacent transition is evidence during that gap.
+     const observed=await page.evaluate(surface)
+     const armed=Date.now()<transitionUntil
+     transitionUntil=0
+     const adjacent=armed&&nextAssessment(observed)
+     if(!armed||(!observed.handoff&&!adjacent)){
+       diagnostic('instruction step mismatch');return refuse()
+     }
+     if(observed.challenge||observed.applied||observed.review||
+        !await current()||blocked||page.url()!==scope.posting+'/apply/applyManually'){
+       diagnostic('instruction session mismatch');return refuse()
+     }
+     if(!fence.takeInstructions(url,method,diagnostic))return refuse()
+     instructionRequest=req
+     diagnostic('loading instructions')
+     await req.continue()
+    }catch{diagnostic('instructions unavailable');await refuse()}
+    return
+   }
+   if(locked&&(top||req.isNavigationRequest()||!['GET','HEAD','OPTIONS'].includes(method))){
+    req.abort().catch(()=>{})
+    return
+   }
    if(!blocked&&!top&&method==='POST'&&req.frame()===page.mainFrame()&&page.url()===scope.posting+'/apply/applyManually'&&fence.location(page.url())&&fence.takeFinal(url,method)){
      request=req
      req.continue().catch(()=>{blocked=true})
@@ -100,7 +140,7 @@ export async function signedPage({browser,scope,current,diagnostic,reviewHistory
    const read=async()=>candidateHistory(await history.evaluate(observeHistory),scope)
    const state=await read()
    diagnostic('history '+state)
-   if(scope.delivery===true){
+   if(scope.delivery===true||scope.draftVisit===true){
     need(['empty','other','draft'].includes(state),'history_'+state)
     await wait(350)
     need(history.url()===url&&await read()===state&&await current(),'history_changed')
@@ -114,7 +154,7 @@ export async function signedPage({browser,scope,current,diagnostic,reviewHistory
  await open()
  return {page,resume,action(state,kind){
    const action=navigation(state,kind)
-   if(scope.delivery===true&&kind==='resume')need(resume&&action&&normalize(action.label)!=='continue','history_changed')
+   if((scope.delivery===true||scope.draftVisit===true)&&kind==='resume')need(resume&&action&&normalize(action.label)!=='continue','history_changed')
    return action
   },
   finalControl(state){
@@ -133,15 +173,28 @@ export async function signedPage({browser,scope,current,diagnostic,reviewHistory
   },inspect:async()=>{
     for(let n=0;n<20;n++){
      const s=await page.evaluate(surface)
-     if(!s.step||!/(^|\n)Loading(\n|$)/i.test(s.text)||s.buttons.some(b=>/^(save and continue|submit)$/i.test(b.label)))return s
+     if(s.handoff||locked){
+     // Wait for the ordinary portal rendering. Never refresh, start a
+     // provider session by clicking a link or repeat the request.
+     if(scope.instructions===true&&scope.delivery===false){
+       for(let i=0;i<20&&!received;i++)await wait(300)
+       await wait(2200)
+     }
+     const now=await page.evaluate(surface)
+     return {handoff:'assessment',challenge:now.challenge,applied:now.applied,
+      instructions:scope.instructions===true&&scope.delivery===false&&now.handoff?
+       instructionText(now):undefined}
+    }
+    if(!s.step||!/(^|\n)Loading(\n|$)/i.test(s.text)||s.buttons.some(b=>/^(save and continue|submit)$/i.test(b.label)))return s
      await wait(500)
     }
     return page.evaluate(surface)
    },
   valid:async()=>!blocked&&fence.location(page.url())&&await page.evaluate(email=>document.body.innerText.toLowerCase().includes(email),scope.mailbox),
-  arm(kind){
+  arm(kind,state){
+   transitionUntil=editing&&kind==='advance'&&!locked&&nextAssessment(state)?Date.now()+12000:0
    if(scope.verifyDraft===true){need(['resume','open'].includes(kind),'read only');return}
-   if(scope.delivery===true&&!editing){
+   if((scope.delivery===true||scope.draftVisit===true)&&!editing){
     need(resume?kind==='resume':kind==='begin'||kind==='open','history_changed')
    }
    if(!editing&&['begin','resume'].includes(kind)){fence.edit(kind==='resume');editing=true}
@@ -212,8 +265,8 @@ export async function populate(page,fence,plan,valid,scratch='/dev/shm'){
     need(await node.evaluate((e,v)=>e.innerText.includes(v)||e.value===v||e.closest('[data-automation-id^=formField]')?.innerText.includes(v.split(' --> ').at(-1)),path.at(-1)),'readback')
    }else{
     need(['text','email','tel','url','textarea','number'].includes(q.type)&&typeof v==='string'&&v.trim()&&!/[\r\n]/.test(v),'value')
-    const date=/^dateSection(Month|Year)-input$/.test(q.aid)
-    if(date)need(q.aid.includes('Month')?/^(0?[1-9]|1[0-2])$/.test(v):/^\d{4}$/.test(v),'date')
+    const date=/^dateSection(Month|Day|Year)-input$/.test(q.aid)
+    if(date)need(q.aid.includes('Day')?/^(0?[1-9]|[12][0-9]|3[01])$/.test(v):q.aid.includes('Month')?/^(0?[1-9]|1[0-2])$/.test(v):/^\d{4}$/.test(v),'date')
     const before=await node.evaluate(e=>e.value)
     if(before!==v&&!(date&&before&&Number(before)===Number(v))){
      need(!before||before===plan.previous,'existing')
@@ -290,3 +343,21 @@ export async function signOutDraft(browser,scope,diagnostic){
  finally{await page.close().catch(()=>{})}
 }
 import {permit} from '../accounts/portal.mjs'
+
+// Only the owner's draft host receives instruction text. No links, answers,
+// provider frames or form values travel with it.
+export function instructionText(s){
+ if(s.challenge||s.applied||!s.handoff||s.fields.some(f=>f.label||f.type!=='submit'))return ''
+ const part=s.text.split(/current step\s+\d+\s+of\s+\d+\s+/i)[1]||''
+ const text=part.split(/\n(?:Follow Us|US State Privacy|Back|Save and Continue)\s*(?:\n|$)/i)[0]
+ if(/\b(?:question\s*\d+|choose (?:one|the correct)|time remaining|password|code to enter|access code)\b/i.test(text))return ''
+ return text.replace(/(?:https?:\/\/|www\.)\S+|\S+@\S+|[a-z0-9_-]{30,}/gi,'[private]').slice(0,3600).trim()
+}
+
+// Only an immediately following step counts. Future labels elsewhere on
+// the page cannot turn ordinary form editing into an assessment handoff.
+export function nextAssessment(state){
+ if(!state?.intermediate||state.invalid||state.challenge||state.applied||state.review)return false
+ const m=state.text?.match(/current step\s+(\d+) of (\d+)\s*\n[^\n]+\n\s*step (\d+) of (\d+)\s+(?:take (?:an? )?|complete (?:an? )?)?(?:online )?assessments?\b/i)
+ return !!m&&+m[1]+1===+m[3]&&m[2]===m[4]&&+m[3]<=+m[4]
+}

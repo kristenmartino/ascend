@@ -4,7 +4,7 @@ import {hash} from '../review/material.mjs'
 import {setTimeout as wait} from 'node:timers/promises'
 
 // High-level host decisions only. No script, arbitrary URL, selector or coordinate input.
-export async function prepareSession({page,current,driver,vision,review,authorize}){
+export async function prepareSession({page,current,driver,vision,review,authorize,beforeFile,stopAtReview=false}){
  let readback,started=false,prior='',last='',reopening=false
  const valid=async()=>await current()&&await driver.valid()
  for(let round=0;round<100;round++){
@@ -12,6 +12,17 @@ export async function prepareSession({page,current,driver,vision,review,authoriz
   const state=await driver.inspect()
   need(!state.challenge,'challenge')
   need(!state.applied,'history_prior')
+  // An applicant-only step is terminal even if a generic Next button
+  // appears. Never give test content or navigation to the planner.
+  if(state.handoff==='assessment'){
+   need(await valid(),'session')
+   if(authorize)throw new Halt('assessment')
+   return {state:'handoff',reason:'assessment',instructions:state.instructions}
+  }
+  if(stopAtReview&&state.review){
+   need(!authorize&&started&&await valid(),'review')
+   return {state:'handoff',reason:'review'}
+  }
   const key=hash(state)
   const plan=await review(state,readback)
   if(plan.kind==='stop')return
@@ -44,7 +55,7 @@ export async function prepareSession({page,current,driver,vision,review,authoriz
   need(!state.review,'review')
   if(plan.kind==='fill'||plan.kind==='file'){
    need(started&&state.intermediate,'step')
-   if(plan.kind==='file'&&authorize)need(await authorize('upload')===true&&await valid()&&key===hash(await driver.inspect()),'approval')
+   if(plan.kind==='file'&&(beforeFile||authorize))need(await (beforeFile||authorize)('upload')===true&&await valid()&&key===hash(await driver.inspect()),'approval')
    try{readback=await driver.enter(plan,valid)}catch(e){readback={halt:e.name,reason:e instanceof Halt?e.message:'control'};await wait(800)}
    continue
   }
@@ -70,7 +81,7 @@ export async function prepareSession({page,current,driver,vision,review,authoriz
    // A transient prompt may disappear during visual planning. Discard the
    // proposed action and obtain a new decision on the actual page.
    if(!await unchanged()){readback={changed:true};continue}
-   driver.arm(plan.kind)
+   driver.arm(plan.kind,state)
    let stale=false
    try{
     await checkedClick(page,target,async()=>{

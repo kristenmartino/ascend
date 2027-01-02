@@ -24,10 +24,10 @@ function matches(f,v){
  if(f.type==='tel'&&v)return f.selected.replace(/\D/g,'')===v.replace(/\D/g,'')
  return f.selected===v
 }
-export function reviewedPlan(map,packet,resume=false){
+export function reviewedPlan(map,packet,resume=false,draftOnly=false){
  const doc=packet.materials.documents.resume
  const data=packet.files[doc.name],seen=new Set(),tried=new Set()
- need(map.version===1&&map.screens.length&&map.summary&&doc.bytes===Buffer.from(data,'base64').length&&
+ need(map.version===1&&map.screens.length&&(draftOnly||map.summary)&&doc.bytes===Buffer.from(data,'base64').length&&
     hash(Buffer.from(data,'base64'))===doc.sha256,'document')
  let attached=false,pending
  return (s,last)=>{
@@ -49,7 +49,7 @@ export function reviewedPlan(map,packet,resume=false){
    }
   }
   if(s.review){
-   need(!s.invalid&&attached&&map.screens.every((v,i)=>v.transient||v.expand||seen.has(i))&&
+   need(!draftOnly&&!s.invalid&&attached&&map.screens.every((v,i)=>v.transient||v.expand||seen.has(i))&&
     summary(s.text,doc.name)===map.summary,'review')
    return {kind:'final'}
   }
@@ -74,7 +74,10 @@ export function reviewedPlan(map,packet,resume=false){
    const base={id:f.id,type:f.type,label:f.label}
    if(c.document){
     need(c.document==='resume'&&f.type==='file','file')
-    if(!attached&&!screen.expand&&!screen.transient)changes.push({kind:'file',...base,document:doc,value:data})
+    if(!attached&&!screen.expand&&!screen.transient){
+     need(!draftOnly||(!s.text.includes(doc.name)&&!/successfully uploaded|\.pdf\b/i.test(s.text)),'document')
+     changes.push({kind:'file',...base,document:doc,value:data})
+    }
     continue
    }
    if(matches(f,v))continue

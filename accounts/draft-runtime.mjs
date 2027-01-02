@@ -8,11 +8,11 @@ import {reviewedPlan} from '../executor/reviewed.mjs'
 import {Halt} from '../executor/observe.mjs'
 import {workerStop} from '../executor/browser-stop.mjs'
 
-let seq=0,diag=[],delivery=false,reason,incident
+let seq=0,diag=[],delivery=false,continuing=false,reason,incident
 async function rpc(data){
  const k=++seq
  const path='/dev/shm/'
- await writeFile(path+'pending',JSON.stringify(delivery?data:{...data,diag}),{mode:0o600})
+ await writeFile(path+'pending',JSON.stringify(delivery||continuing?data:{...data,diag}),{mode:0o600})
  await rename(path+'pending',path+'out'+k)
  while(Date.now()<deadline){
    try{
@@ -25,7 +25,7 @@ async function rpc(data){
  throw new Halt('expired')
 }
 const file='/dev/shm/task.json'
-let state='setup',deadline=0,receipt
+let state='setup',deadline=0,receipt,handoff
 try{
  if((await statfs('/dev/shm')).type!==0x01021994)throw Error()
  const input=JSON.parse(await readFile(file,'utf8'))
@@ -41,20 +41,41 @@ try{
 
  const {scope}=input
  delivery=scope.delivery===true
+ continuing=scope.delivery===false&&scope.draftVisit===true
  deadline=scope.expires
+ if(continuing){
+   const date=input.packet.answers.find(a=>a.label==='Self Identify · Date')
+   scope.expectedDay=date?.value
+ }
  state=await prepareWithLogin({...input,root,launch,stage:x=>state=x},async({browser,current})=>{
    state='history'
-   const driver=await signedPage({browser,current,scope,reviewHistory:delivery?undefined:async text=>(await rpc({view:{history:true,text,fields:[],buttons:[]}})).kind==="draft",diagnostic:x=>{
+   const driver=await signedPage({browser,current,scope,reviewHistory:delivery||continuing?undefined:async text=>(await rpc({view:{history:true,text,fields:[],buttons:[]}})).kind==="draft",diagnostic:x=>{
     if(x==='opening posting')state='posting'
     if(!delivery)diag.push(x)
-    else if(x==='restricted')incident='restricted'
+    if(x==='restricted')incident='restricted'
     else if(!incident&&/^save error |^questionnaire transport failed/.test(x))incident='save'
    }})
+   if(!delivery&&scope.expectedDay){
+     const local=await driver.page.evaluate(()=>new Intl.DateTimeFormat('en-US',{year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()))
+     if(local!==scope.expectedDay)throw new Halt('clock')
+     diag.push('browser date verified')
+   }
    state='draft'
    const verdict=await prepareSession({page:driver.page,driver,current,
     vision:({images,scene})=>rpc({images:images.map(i=>i.toString('base64')),scene}),
-    review:delivery?reviewedPlan(input.inventory,input.packet,driver.resume):(view,readback)=>rpc({view,readback}),
+    beforeFile:continuing?async gate=>(await rpc({gate})).allow===true:undefined,
+    stopAtReview:continuing,
+    review:delivery||continuing?reviewedPlan(input.inventory,input.packet,driver.resume,continuing):(view,readback)=>rpc({view,readback}),
     authorize:delivery?async gate=>(await rpc({gate})).allow===true:undefined})
+   if(continuing&&verdict?.state==='handoff'){
+     const text=verdict.instructions
+     const ok=diag.some(x=>/^instruction response 2[0-9]{2}$/.test(x))&&text&&
+       !/something went wrong|refresh the page|failed to|try again|unable to load/i.test(text)
+     handoff=verdict.reason==='review'?{stage:'review'}:ok?{stage:'assessment',instructions:text}:{stage:'instructions'}
+   }else if(!delivery&&verdict?.state==='handoff'){
+     handoff=verdict
+     await rpc({view:{handoff:verdict.reason,instructions:verdict.instructions,fields:[],buttons:[]}})
+   }
    if(delivery&&verdict?.state==='confirmed')receipt=verdict.proof
    return 'closed'
  },scope.signOut===true?browser=>signOutDraft(browser,scope,x=>diag.push(x)):undefined)
@@ -62,6 +83,6 @@ try{
  reason=incident||workerStop(state,e instanceof Halt?e.message:'')
  if(!delivery)state+=' '+(e instanceof Halt?e.message:e.name)
 }
-await writeFile('/dev/shm/end',JSON.stringify(delivery?{reason,receipt}:{state,receipt}),{mode:0o600})
+await writeFile('/dev/shm/end',JSON.stringify(continuing?{reason,handoff}:delivery?{reason,receipt}:{state,receipt,diag:diag.filter(x=>/^(sign-out confirmed|signed-out page only|sign-out unverified|sign-out unavailable)$/.test(x))}),{mode:0o600})
 import {signedPage,signOutDraft} from '../adapters/workday-controls.mjs'
 import {prepareSession} from '../executor/prepare-session.mjs'
