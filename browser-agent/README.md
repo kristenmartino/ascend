@@ -31,3 +31,11 @@ For a partial draft with operator-verified controls, install review/continue.sql
 The signed-in applicant checks readiness and separately elects one private visit. Continue has its own ticket and record. It can use the verified account once and authorize one résumé upload, with no permission for a final click. It stops before interacting with an assessment or final review. The operator must independently verify any later full form match before the regular approval path can be used. An interruption preserves the visit and does not trigger a retry. Only the terminal stage is saved. Instructions are shown to the owner in the active response.
 
 Roll back the frontend independently and revoke execute on application_review.continue_draft(uuid,uuid,text,bigint,uuid,text,text) from ascend_delivery_runtime. Retain all draft and delivery records.
+
+### Signed-in handoff
+
+Install review/takeover.sql after continue.sql. A completed, unused-for-submission draft visit can leave the original signed-in page available to its owner in **Take over browser**. Only a separate, explicitly authorized operator action can retire a finished visit after its window closes. Never delete or automatically retire a visit to allow another run. Recheck identity, version, packet, original history, pauses and permission before any new visit.
+
+There is no remote desktop port. The authenticated service resolves the existing, non-resumable machine by its private visit ID and rechecks the original login, workspace revision and account on every action. The user can scroll, enlarge the view, and open local instruction disclosures. No password, cookie, public session URL or screenshots go to the planner. Frames are transient and displayed only to the applicant. The draft page blocks new requests at handoff. Start, answers, submission, credentials, provider launches, other tabs and navigation are outside this mode. Return to Ascend drops the current frame and checks the step again. It does not repeat preparation or approve a send. Close ends control and stops the machine. Access expires within 30 minutes of the Ascend sign-in and cannot outlast the private machine.
+
+Rollback by reverting the web change after closing active sessions. Retain the private visit history and unique current-visit index. Do not restore a function that reads retired visits as current.

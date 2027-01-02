@@ -40,17 +40,17 @@ export async function signedPage({browser,scope,current,diagnostic,reviewHistory
  await page.setViewport({width:1440,height:1150})
  await page.setBypassServiceWorker(true)
  await page.setRequestInterception(true)
- let resume=false
+ let resume=false,manual=false
  let blocked=false,editing=false,request,accepted=false,fileOK=false
  page.on('response',r=>{
    if(request&&r.request()===request&&r.ok())accepted=true
    if(r.request().method()==='POST'&&r.ok()&&/\/attachments$/.test(r.url()))fileOK=true
    if(r.status()>=400&&r.url().startsWith(scope.portal+'/')&&['POST','PUT','PATCH'].includes(r.request().method())&&!telemetry(r.url(),r.request().method()))blocked=true
  })
- let instructionRequest,locked=false,received=false,transitionUntil=0
+ let instructionRequest,locked=false,received=false,ok=false,transitionUntil=0
  page.on('response',r=>{
    if(r.request()===instructionRequest){
-     received=true
+     received=true;ok=r.ok()
      diagnostic('instruction response '+r.status())
    }
  })
@@ -60,13 +60,15 @@ export async function signedPage({browser,scope,current,diagnostic,reviewHistory
  })
  page.on('requestfailed',r=>{
    if(questionnaires.has(r))diagnostic('questionnaire transport failed')
+   if(r===instructionRequest)diagnostic('instruction interrupted')
  })
  page.on('response',r=>{if(/\/attachments$/.test(r.url())&&r.request().method()==='POST')diagnostic('file status '+r.status());if(r.status()>=400&&r.url().startsWith(scope.portal+'/')&&['POST','PUT','PATCH'].includes(r.request().method()))diagnostic('save error '+r.status());if(r.status()===429){blocked=true;diagnostic('restricted')}})
  page.on('request',async req=>{
    const method=req.method(),url=req.url()
    const top=req.isNavigationRequest()&&req.frame()===page.mainFrame()
+   if(manual){await req.abort().catch(()=>{});return}
    if(new URL(url).pathname.endsWith('/inlineassessment')&&method==='POST'){
-    const refuse=()=>req.abort().catch(()=>{})
+    const refuse=()=>{diagnostic('instruction blocked');return req.abort().catch(()=>{})}
     if(locked||blocked||top||req.frame()!==page.mainFrame()||req.isNavigationRequest()||
        req.redirectChain().length||!['fetch','xhr'].includes(req.resourceType())||
        scope.instructions!==true||scope.delivery!==false||page.url()!==scope.posting+'/apply/applyManually')return refuse()
@@ -93,6 +95,7 @@ export async function signedPage({browser,scope,current,diagnostic,reviewHistory
     return
    }
    if(locked&&(top||req.isNavigationRequest()||!['GET','HEAD','OPTIONS'].includes(method))){
+    if(req.isNavigationRequest())diagnostic('instruction navigation held')
     req.abort().catch(()=>{})
     return
    }
@@ -152,7 +155,22 @@ export async function signedPage({browser,scope,current,diagnostic,reviewHistory
  }finally{await history.close()}
  if(scope.delivery===true)diagnostic('opening posting')
  await open()
- return {page,resume,action(state,kind){
+ return {page,resume,pause(reason){
+   need(!manual&&scope.delivery===false&&scope.draftVisit===true&&['assessment','review'].includes(reason),'handoff')
+   manual=true
+   const bound=page.url()
+   need(bound===scope.posting+'/apply/applyManually','location')
+   return async()=>{
+     if(page.url()!==bound||page.isClosed())return false
+     const state=await page.evaluate(surface)
+     if(state.applied||state.challenge||!state.text.toLowerCase().includes(scope.mailbox))return false
+     if(state.handoff==='assessment'){
+       const text=instructionText(state)
+       return !ok||!text||/something went wrong|refresh the page|failed to|try again|unable to load/i.test(text)?'instructions':'assessment'
+     }
+     return state.review?'review':false
+   }
+ },action(state,kind){
    const action=navigation(state,kind)
    if((scope.delivery===true||scope.draftVisit===true)&&kind==='resume')need(resume&&action&&normalize(action.label)!=='continue','history_changed')
    return action
@@ -177,8 +195,13 @@ export async function signedPage({browser,scope,current,diagnostic,reviewHistory
      // Wait for the ordinary portal rendering. Never refresh, start a
      // provider session by clicking a link or repeat the request.
      if(scope.instructions===true&&scope.delivery===false){
-       for(let i=0;i<20&&!received;i++)await wait(300)
-       await wait(2200)
+       for(let i=0;i<30&&!received;i++)await wait(300)
+       // The portal may render the page later than its HTTP response.
+       for(let i=0;i<12;i++){
+         await wait(500)
+         const snapshot=await page.evaluate(surface)
+         if(i>=4&&snapshot.handoff&&!/loading|please wait/i.test(snapshot.text))break
+       }
      }
      const now=await page.evaluate(surface)
      return {handoff:'assessment',challenge:now.challenge,applied:now.applied,

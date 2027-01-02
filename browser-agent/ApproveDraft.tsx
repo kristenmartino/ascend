@@ -1,5 +1,6 @@
 import {explanation} from '../executor/browser-stop.mjs'
 import {useRef,useState} from 'react'
+import BrowserControl from './BrowserControl'
 import s from './DraftLibrary.module.css'
 
 const labels:Record<string,string>={
@@ -56,15 +57,16 @@ export default function ApproveDraft({item,access,disabled,onBusy}:any){
   {!state&&<button disabled={disabled} onClick={()=>run('check')}>Check submission readiness</button>}
   <p role="status">{['continuable','visited'].includes(state)?progress[result.stage]||progress.incomplete:labels[state]}</p>
   {state==='continuable'&&<>
-   <p>Ascend will look for a saved draft. If none exists, it will refill the form with these entries and the résumé. The employer may retain another copy. Browser and visual AI usage may incur charges.</p>
+   <p>Ascend will look for a saved draft. If none exists, it will refill the form with these entries and the résumé. The employer may retain another copy. The private browser can stay open for up to 30 minutes for you to take over. Browser and visual AI usage may incur charges.</p>
    <label><input type="checkbox" disabled={disabled} checked={consent} onChange={e=>check(e.target.checked)}/> Use my saved login and materials once. Stop before starting an assessment or submitting.</label>
    <button disabled={disabled||!consent} onClick={()=>run('continue')}>Continue application</button>
   </>}
   {state==='visited'&&<>
+    {result.detail&&result.stage==='instructions'&&<p>Browser check · {result.detail}</p>}
    {result.instructions&&<div className={s.instructions}><strong>Employer instructions</strong><pre>{result.instructions}</pre></div>}
    {result.stage==='stopped'&&explanation(result.reason)&&<p>{explanation(result.reason)}</p>}
    <p>Nothing was submitted. Your materials remain saved in Ascend.</p>
-   {account&&<a href={account} target="_blank" rel="noopener noreferrer">Open Candidate Home</a>}
+   {result.available?<BrowserControl id={item.id} access={access} disabled={disabled}/>:account&&<a href={account} target="_blank" rel="noopener noreferrer">Open Candidate Home</a>}
   </>}
   {['stopped','unknown'].includes(state)&&explanation(result.reason)&&<p>{explanation(result.reason)}</p>}
   {state==='stopped'&&result.phase&&<p>{result.phase==='upload'?'The employer may have stored the résumé.':'This run stopped before file selection.'}</p>}
