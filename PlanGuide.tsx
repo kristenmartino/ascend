@@ -111,6 +111,7 @@ export function Suggestions({day,data,date,today:current,now,timestamp,history,b
   const report=useMemo(()=>recommend({day,data,date,current,now:min,history,goals,durations,skip,rebuild,weekendWork:optional,gym}),
     [day,data,date,current,min,history,goals,durations,skip,rebuild,optional,gym])
   const {base,changes,deferred,omitted,weekly,free,open,target,hold,replaceable,replaced}=report
+  const reviews=changes.filter(t=>t.area==='apply'&&t.jobId&&!t.moved).length
   const total=changes.reduce((sum,t)=>sum+t.minutes,0)
   const next=nextWork(!expanded&&day?day:base,min)
   const empty=changes.length===0
@@ -130,12 +131,13 @@ export function Suggestions({day,data,date,today:current,now,timestamp,history,b
   return <section className={s.guide} aria-label="Adaptive daily planner">
     <div className={s.top}>
       <div className={s.next}>
-        <div className={s.label}>{day?.adaptive?'Adaptive plan':'Suggested plan'} · {weekly} of {data.goal.min} weekly applications</div>
+        <div className={s.label}>{day?.adaptive?'Adaptive plan':'Suggested plan'} · {weekly} submitted · Weekly goal {data.goal.min}–{data.goal.max}</div>
         <h2>{hold||(!expanded&&next?timeLabel(next.start)+' · '+next.title:empty?
           (deferred.length?'No more blocks fit':open?'No extra blocks needed':'No open time left'):
           changes.length+' '+(changes.length===1?'block':'blocks')+' · '+timeText(total)+' of work')}</h2>
         {!hold&&<div className={s.sub}>
-          <span>{target?target+' applications suggested':weekly>=data.goal.min?'Weekly minimum reached':'On pace for today'}</span>
+          <span>{reviews} new application reviews fit</span>
+          <span>{report.capacity?'Use available time':target?target+' at this day’s pace':'On pace for this day'}</span>
           <span>{timeText(expanded?free:open)} left open</span>
           {day&&<span>{report.completed} of {report.kept} saved tasks done</span>}
         </div>}
@@ -145,6 +147,18 @@ export function Suggestions({day,data,date,today:current,now,timestamp,history,b
       </button>}
     </div>
     {expanded&&!hold&&<form onSubmit={save} className={s.detail}>
+      {!weekend(date)&&<div className={s.settings}>
+        <label>Weekday application reviews
+          <select value={goals.volume} onChange={e=>fix('volume',e.target.value)}>
+            <option value="minimum">Weekly minimum ({data.goal.min})</option>
+            <option value="target">Weekly target ({data.goal.max})</option>
+            <option value="capacity">Use available time</option>
+          </select>
+        </label>
+        <p>{report.plannedEarlier>0&&<span>Pace accounts for {report.plannedEarlier} earlier scheduled reviews this week. Only submissions count toward the weekly goal. </span>}Remaining pace · {report.floor} for the minimum · {report.stretch} for the target.
+          {report.capacity?'Reviews can continue beyond the weekly target while protecting other goals and your buffer. ':''}This choice carries forward when saved.
+          Reviews never submit applications.</p>
+      </div>}
       <div className={s.options}>
         <div className={s.flex}>
           <button type="button" className={s.text} aria-expanded={settings} onClick={()=>adjust(!settings)}>Adjust times, goals & buffer</button>

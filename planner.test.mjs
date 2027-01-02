@@ -577,3 +577,107 @@ test('AI task defaults, personal settings and one-off edits reflow the plan',()=
   assert.deepEqual(times(suggest({day:saved,data,goals:saved.adaptive.goals,rebuild:true})),{a:10,b:7,c:3,d:5})
   assert.deepEqual(times(suggest({data,durations:{'role:a':-1},goals:{...quiet,review:0}})),{a:10,b:5,c:3,d:5})
 })
+
+const monday='2026-12-14'
+const highVolume=(params={})=>suggest({date:monday,current:monday,data:workspace({goal:{min:100,max:150},
+  jobs:Array.from({length:90},(_,i)=>lead('slot'+i,{resume:'Draft'}))}),goals:quiet,...params})
+const reviewCount=r=>r.changes.filter(t=>t.jobId&&t.area==='apply').length
+
+test('weekly minimum and target pace separately and neither is a batch limit',()=>{
+  const minimum=highVolume()
+  assert.equal(reviewCount(minimum),20)
+  const target=highVolume({goals:{...quiet,volume:'target'}})
+  assert.equal(reviewCount(target),30)
+  assert.equal(target.stretch,30)
+  assert.equal(target.floor,20)
+  assert.equal(reviewCount(highVolume({goals:{...quiet,volume:'unknown'}})),20)
+  const later=highVolume({date:'2026-12-16'})
+  assert.equal(later.target,34)
+  assert.equal(reviewCount(later),34)
+})
+test('capacity uses spare time past the target, protects practice and buffer, and persists privately',()=>{
+  const report=highVolume({goals:{...defaults,volume:'capacity'}})
+  assert.ok(reviewCount(report)>30)
+  assert.ok(report.free>=defaults.buffer)
+  assert.ok(report.changes.some(x=>x.resource==='stories'))
+  const saved=saveRecommendation(report,monday,480)
+  assert.equal(preferences(null,historyOf([monday,saved]).rows,date).volume,'capacity')
+  assert.equal(timeline(saved).reduce((total,b)=>total+b.minutes,0),540)
+  const full=highVolume({now:1100,goals:{...quiet,volume:'capacity'}})
+  assert.equal(reviewCount(full),0)
+  assert.ok(full.deferred.length<=12)
+})
+test('capacity after weekly goal excludes expired, closed, submitted, skipped and duplicate jobs',()=>{
+  const data=workspace({goal:{min:1,max:1},jobs:[lead('sent',{status:'Applied',appliedOn:monday}),
+    lead('expired',{postingInfo:{validThrough:'2026-12-13'}}),lead('closed',{status:'Closed'}),
+    lead('skip'),lead('valid'),lead('duplicate',{company:'Team valid'})]})
+  const before=structuredClone(data)
+  const report=highVolume({data,skip:['role:skip'],goals:{...quiet,volume:'capacity'}})
+  assert.equal(report.target,0)
+  assert.deepEqual(report.changes.map(t=>t.jobId),['valid'])
+  assert.deepEqual(data,before)
+  assert.equal(report.omitted.length,1)
+})
+test('capacity leaves weekends opt-in and respects the existing weekend pace',()=>{
+  const options={date:'2026-12-19',goals:{...quiet,volume:'capacity'}}
+  assert.match(highVolume(options).hold,/optional/)
+  assert.equal(reviewCount(highVolume({...options,weekendWork:true})),2)
+})
+test('short review can fit after twelve oversized suggestions',()=>{
+  const durations=Object.fromEntries(Array.from({length:12},(_,i)=>['role:slot'+i,120]))
+  const report=highVolume({now:1055,goals:{...quiet,buffer:0,volume:'capacity'},durations})
+  assert.equal(reviewCount(report),2)
+  assert.equal(report.deferred.length,12)
+})
+
+test('private volume choice survives reload and rejects another owner’s plan',async()=>{
+  const db=new Map(),date='2026-12-14'
+  function call(id,mode,wrong=false){
+   return remoteDay({base:'https://fixture.invalid',key:'fixture'},{user:{id},access_token:'fixture'},date,mode?{expected:0,data:{...createDay(false),adaptive:{date,goals:{...defaults,volume:mode}}}}:null,async(url,o)=>{
+   if(o.method==='POST'){
+   const row=JSON.parse(o.body);assert(!('owner_id' in row))
+   db.set(id,{...row,owner_id:id,revision:1})
+   }else assert.equal(new URL(url).searchParams.get('owner_id'),'eq.'+id)
+   return Response.json([db.get(wrong?'first':id)].filter(Boolean))
+   })
+  }
+  await call('first','capacity')
+  assert.equal(await call('second'),null)
+  await call('second','target')
+  for(const [id,mode] of [['first','capacity'],['second','target']])assert.equal(preferences((await call(id)).data,[],date).volume,mode)
+  await assert.rejects(call('second',null,true),/verify planner access/)
+})
+
+test('planning a week ahead reserves earlier reviews without giving submission credit',()=>{
+  for(const volume of ['minimum','target','capacity']){
+    const data=workspace({goal:{min:100,max:150},jobs:Array.from({length:500},(_,i)=>lead('week'+i,{resume:'Draft'}))})
+    const history=historyOf(),ids=new Set()
+    for(const day of [14,15,16,17,18]){
+      const date='2026-12-'+day
+      const plan=highVolume({date,data,history,goals:{...defaults,volume}})
+      assert.equal(plan.weekly,0)
+      assert.equal(plan.plannedEarlier,ids.size)
+      assert.ok(plan.free>=defaults.buffer)
+      const reviews=plan.changes.filter(t=>t.jobId)
+      if(volume==='capacity')assert.ok(reviews.length>30)
+      else assert.equal(reviews.length,volume==='minimum'?20:30)
+      for(const t of reviews){
+        assert.ok(!ids.has(t.jobId))
+        ids.add(t.jobId)
+      }
+      history.rows.push({plan_date:date,data:saveRecommendation(plan,date,480)})
+    }
+  }
+})
+test('advance pacing releases old reservations and counts each submitted role once',()=>{
+  const data=workspace({goal:{min:100,max:150},jobs:Array.from({length:60},(_,i)=>lead('j'+i,{resume:'Draft'}))})
+  const plan=highVolume({data})
+  const history=historyOf([monday,saveRecommendation(plan,monday,480)])
+  const tuesday='2026-12-15'
+  const first=data.jobs.find(j=>j.id===plan.changes.find(t=>t.jobId).jobId)
+  Object.assign(first,{status:'Applied',appliedOn:monday})
+  const future=highVolume({data,history,date:tuesday})
+  assert.deepEqual([future.weekly,future.plannedEarlier,future.target],[1,19,20])
+  const today=highVolume({data,history,date:tuesday,current:tuesday})
+  assert.deepEqual([today.weekly,today.plannedEarlier,today.target],[1,0,25])
+})
