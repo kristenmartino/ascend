@@ -28,6 +28,7 @@ export async function readLibrary({base,key},session,action,input,request=fetch)
   valid(idOK(input.id)&&['check','approve-once'].includes(input.action))
   const response=await request('/api/approved-draft',{...options,method:'POST',
    headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(input)})
+  if(input.action==='check'&&response.status===403)return {state:'session'}
   valid(response.ok)
   return response.json()
  }

@@ -109,3 +109,17 @@ test('discarded proposals are replanned, verified inputs and actual presses are 
  missing(step,{verified:17})
  assert.throws(()=>missing(review,{changed:true}),/review/)
 })
+
+test('distinguish a denied login from a service interruption without retrying delivery',async()=>{
+ const calls=[]
+ const perform=(action,status)=>readLibrary({base:'https://fixture.invalid',key:'test'},
+  {access_token:'fiction',user:{id:'test'}},'approval',{action,id:doc.sha256},async()=>{
+   calls.push(action)
+   return new Response(null,{status})
+  })
+ assert.deepEqual(await perform('check',403),{state:'session'})
+ await assert.rejects(perform('check',409))
+ await assert.rejects(perform('approve-once',403))
+ await assert.rejects(perform('approve-once',409))
+ assert.deepEqual(calls,['check','check','approve-once','approve-once'])
+})
