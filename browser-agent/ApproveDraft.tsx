@@ -8,6 +8,7 @@ const labels:Record<string,string>={
  unmapped:'This version has no verified form match. Review the current employer form before submitting.',
  changed:'The account, profile, pause or latest draft changed. Refresh and review the latest version.',
  history:'Check the tracker, prior applications and any active account task before proceeding.',
+ unavailable:'Ascend couldn’t complete the readiness check. Nothing was sent. Reopen the draft to check again.',
  session:'Sign in again to check this draft. A recent login is required.',
  expired:'Review expired or changed. Reopen this version and check again.',
  locked:'An approval already exists. Check the original application before taking any action.',
@@ -30,7 +31,7 @@ export default function ApproveDraft({item,access,disabled,onBusy}:any){
   try{
    const reply=await access('approval',{action,id:item.id,...(send?{ticket:result.ticket}:{})})
    set(reply)
-  }catch{set({state:send?'unknown':'session'})}
+  }catch{set({state:send?'unknown':'unavailable'})}
   finally{check(false);lock.current=false;onBusy(false)}
  }
  const state=result.state
