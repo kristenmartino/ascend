@@ -24,7 +24,7 @@ function matches(f,v){
  if(f.type==='tel'&&v)return f.selected.replace(/\D/g,'')===v.replace(/\D/g,'')
  return f.selected===v
 }
-export function reviewedPlan(map,packet){
+export function reviewedPlan(map,packet,resume=false){
  const doc=packet.materials.documents.resume
  const data=packet.files[doc.name],seen=new Set(),tried=new Set()
  need(map.version===1&&map.screens.length&&map.summary&&doc.bytes===Buffer.from(data,'base64').length&&
@@ -56,6 +56,10 @@ export function reviewedPlan(map,packet){
   if(!s.intermediate){
    need(!s.step&&!seen.size,'step')
    const labels=s.buttons.map(b=>normalize(b.label))
+   if(resume){
+    need(!labels.some(label=>['apply','apply manually','start your application'].includes(label)),'history_changed')
+    return {kind:'resume'}
+   }
    return {kind:labels.includes('apply manually')||labels.includes('start your application')?'begin':'open'}
   }
   const fields=identify(s.fields)

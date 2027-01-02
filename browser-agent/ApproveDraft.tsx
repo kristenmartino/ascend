@@ -1,3 +1,4 @@
+import {explanation} from '../executor/browser-stop.mjs'
 import {useRef,useState} from 'react'
 import s from './DraftLibrary.module.css'
 
@@ -40,7 +41,8 @@ export default function ApproveDraft({item,access,disabled,onBusy}:any){
   <p>{item.materials.url}</p>
   {!state&&<button disabled={disabled} onClick={()=>run('check')}>Check submission readiness</button>}
   <p role="status">{labels[state]}</p>
-  {state==='stopped'&&result.phase&&<p>{result.phase==='login'?'The private login could not start.':result.phase==='form'?'The account or form check stopped before file selection.':'The résumé may already be stored. Ascend could not verify the completed form.'}</p>}
+  {['stopped','unknown'].includes(state)&&explanation(result.reason)&&<p>{explanation(result.reason)}</p>}
+  {state==='stopped'&&result.phase&&<p>{result.phase==='upload'?'The employer may have stored the résumé.':'This run stopped before file selection.'}</p>}
   {state==='ready'&&<>
    <p>Send the résumé and {item.answers.length} reviewed entries. {item.materials.documents.coverLetter&&'The cover letter stays in Ascend. This form has no cover letter field.'}</p>
    <p>Ascend will sign in once using the saved employer login. Browser and visual AI usage may incur charges. The employer may retain entries and uploads even if submission stops.</p>
