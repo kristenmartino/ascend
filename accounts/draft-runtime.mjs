@@ -8,6 +8,7 @@ import {reviewedPlan} from '../executor/reviewed.mjs'
 import {Halt} from '../executor/observe.mjs'
 import {workerStop} from '../executor/browser-stop.mjs'
 
+import {holdPage} from '../executor/takeover.mjs'
 let seq=0,diag=[],delivery=false,continuing=false,reason,incident
 async function rpc(data){
  const k=++seq
@@ -47,7 +48,10 @@ try{
    const date=input.packet.answers.find(a=>a.label==='Self Identify · Date')
    scope.expectedDay=date?.value
  }
- state=await prepareWithLogin({...input,root,launch,stage:x=>state=x},async({browser,current})=>{
+ const until=continuing&&Number.isSafeInteger(scope.controlUntil)&&scope.controlUntil<=Date.now()+1800000?scope.controlUntil:0
+ // The executor and its traffic rules keep their original, shorter deadline.
+ const loginScope=until>deadline?{...scope,expires:until}:scope
+ state=await prepareWithLogin({...input,scope:loginScope,root,launch,stage:x=>state=x},async({browser,current})=>{
    state='history'
    const driver=await signedPage({browser,current,scope,reviewHistory:delivery||continuing?undefined:async text=>(await rpc({view:{history:true,text,fields:[],buttons:[]}})).kind==="draft",diagnostic:x=>{
     if(x==='opening posting')state='posting'
@@ -72,13 +76,20 @@ try{
      const ok=diag.some(x=>/^instruction response 2[0-9]{2}$/.test(x))&&text&&
        !/something went wrong|refresh the page|failed to|try again|unable to load/i.test(text)
      handoff=verdict.reason==='review'?{stage:'review'}:ok?{stage:'assessment',instructions:text}:{stage:'instructions'}
+     if(until>Date.now()+5000){
+       const check=driver.pause(verdict.reason)
+       const detail=diag.find(s=>/^instruction (?:navigation held|scope mismatch|record mismatch|query mismatch|step mismatch|session mismatch|interrupted)$/.test(s))||
+         diag.find(s=>/^instruction (?:response [0-9]{3}|blocked)$/.test(s))||'instruction request not observed'
+       if(detail)handoff.detail=detail
+       await holdPage({page:driver.page,check:async()=>await current()&&await check(),until,handoff})
+     }
    }else if(!delivery&&verdict?.state==='handoff'){
      handoff=verdict
      await rpc({view:{handoff:verdict.reason,instructions:verdict.instructions,fields:[],buttons:[]}})
    }
    if(delivery&&verdict?.state==='confirmed')receipt=verdict.proof
    return 'closed'
- },scope.signOut===true?browser=>signOutDraft(browser,scope,x=>diag.push(x)):undefined)
+ },scope.signOut===true?browser=>signOutDraft(browser,loginScope,x=>diag.push(x)):undefined)
 }catch(e){
  reason=incident||workerStop(state,e instanceof Halt?e.message:'')
  if(!delivery)state+=' '+(e instanceof Halt?e.message:e.name)

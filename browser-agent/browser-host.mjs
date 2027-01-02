@@ -33,7 +33,7 @@ export async function runBrowser({packet,scope,release,authorize,current},vision
  let proof,stage='setup'
  const prepare=scope.draftVisit===true&&scope.delivery===false
  try{
-  await isolate(scope,async(box,signal)=>{
+  await isolate(scope,async(box,signal,retain)=>{
    const put=(name,value)=>box.writeFiles([{path:'/dev/shm/'+name,content:Buffer.from(JSON.stringify(value)),mode:0o600}],{signal})
    const get=async name=>(await box.readFileToBuffer({path:'/dev/shm/'+name},{signal}))?.toString()
    stage='login'
@@ -46,6 +46,16 @@ export async function runBrowser({packet,scope,release,authorize,current},vision
    for(let k=1;k<=40;k++){
     let data
     while(!(data=await get('out'+k))){
+      if(prepare&&retain&&scope.controlUntil){
+       const paused=await get('paused')
+       if(paused){
+        const handoff=JSON.parse(paused)
+        need(current()&&Date.now()<scope.controlUntil&&['instructions','assessment','review'].includes(handoff.stage),'session')
+        proof={...handoff,available:true}
+        retain()
+        return
+       }
+      }
       const end=await get('end')
       if(end){
        const result=JSON.parse(end)

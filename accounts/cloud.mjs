@@ -10,7 +10,10 @@ async function privateCloud(scope,prefix,lifetime,sourcesToCopy,run){
  const hosts=sites(scope)
  const signal=AbortSignal.timeout(lifetime-12000)
  const {Sandbox}=await import('@vercel/sandbox')
- const name=prefix+randomUUID()
+ const retainable=scope.draftVisit===true&&scope.delivery===false&&prefix==='ascend-draft-'&&
+   Number.isSafeInteger(scope.controlUntil)&&scope.controlUntil>Date.now()&&scope.controlUntil<=Date.now()+1800000
+ const name=prefix+(retainable?scope.session:randomUUID())
+ let retained=false
  const box=await Sandbox.create({name,image:'vercel/sandbox/node:24',region:'iad1',timeout:lifetime,
    persistent:false,ports:[],resources:{vcpus:2},networkPolicy:{allow:['archive.ubuntu.com','security.ubuntu.com']},signal})
  try{
@@ -30,9 +33,9 @@ async function privateCloud(scope,prefix,lifetime,sourcesToCopy,run){
    need(setup.exitCode===0,'setup')
    await box.writeFiles(await Promise.all(sourcesToCopy.map(async path=>({path,content:await readFile(join(process.cwd(),path))}))),{signal})
    await box.updateNetworkPolicy(hosts.length?{allow:hosts}:'deny-all',{signal})
-   return await run(box,signal)
+   return await run(box,signal,retainable?()=>{retained=true}:undefined)
  }finally{
-   await box.stop({signal:AbortSignal.timeout(6000)}).catch(()=>{throw Error('shutdown')})
+   if(!retained)await box.stop({signal:AbortSignal.timeout(6000)}).catch(()=>{throw Error('shutdown')})
  }
 }
 
@@ -77,11 +80,16 @@ export async function isolated(scope,run){
  })
 }
 export const draftFiles=files.filter(x=>!['accounts/runtime.mjs','accounts/rehearsal.mjs'].includes(x)).concat(
- ['accounts/draft-runtime.mjs','executor/reviewed.mjs','executor/browser-stop.mjs','executor/vision.mjs','executor/prepare-session.mjs','adapters/workday-controls.mjs','adapters/workday-history.mjs','adapters/workday-draft.mjs'])
+ ['accounts/draft-runtime.mjs','executor/takeover.mjs','executor/reviewed.mjs','executor/browser-stop.mjs','executor/vision.mjs','executor/prepare-session.mjs','adapters/workday-controls.mjs','adapters/workday-history.mjs','adapters/workday-draft.mjs'])
 
 // Trusted operator entry only. Neither the scheduler nor a page may enqueue this.
 export function privateDraft(scope,run){
  need(scope.mode==='login'&&scope.purpose==='draft'&&scope.approved===true&&
   scope.posting.startsWith(scope.home+'/job/')&&scope.expires>Date.now()&&scope.expires<=Date.now()+1200000,'scope')
- return privateCloud(scope,'ascend-draft-',(scope.delivery||scope.draftVisit)?285000:1200000,draftFiles,run)
+ let lifetime=scope.delivery||scope.draftVisit?285000:1200000
+ if(scope.draftVisit&&scope.controlUntil&&scope.delivery===false){
+  need(Number.isSafeInteger(scope.controlUntil)&&scope.controlUntil<=Date.now()+1800000,'scope')
+  lifetime=Math.min(1800000,Math.max(lifetime,scope.controlUntil-Date.now()+6000))
+ }
+ return privateCloud(scope,'ascend-draft-',lifetime,draftFiles,run)
 }

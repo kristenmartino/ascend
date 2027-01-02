@@ -45,7 +45,7 @@ export async function approvedDraft({action,id,ticket},{owner,sid,email,expires,
  if(prepare){
    gate=databaseGate(channel,owner,sid,id,revision,attempt,true)
    ready=await gate('check')
-   if(ready?.state==='visited')return {state:'visited',stage:ready.stage}
+   if(ready?.state==='visited')return {state:'visited',stage:ready.stage,available:ready.available===true}
    if(ready?.state!=='continuable')return blocked(ready)
  }else{
    if(action==='continue')return {state:'changed'}
@@ -61,7 +61,7 @@ export async function approvedDraft({action,id,ticket},{owner,sid,email,expires,
  if(priorIssue(inventory,job)||matchJob(job,data.jobs).kind==='duplicate')return {state:'history'}
  const validUntil=Math.min(expires-270000,now()+300000)
  if(!current()||validUntil<=now())return {state:'session'}
- const seal=(until,snapshot)=>createHmac('sha256',key).update(JSON.stringify([prepare?'draft-only-v1':'one-browser-v1',owner,sid,id,revision,
+ const seal=(until,snapshot)=>createHmac('sha256',key).update(JSON.stringify([prepare?'draft-view-v2':'one-browser-v1',owner,sid,id,revision,
    snapshot.shape,snapshot.account,snapshot.generation,until])).digest('hex')
  if(action==='check')return {state:ready.state,...(prepare?{stage:ready.stage}:{}),ticket:{until:validUntil,seal:seal(validUntil,ready)}}
 
@@ -77,7 +77,7 @@ export async function approvedDraft({action,id,ticket},{owner,sid,email,expires,
  try{
   const scope={applicant:owner,session:attempt,account:ready.account,mailbox:email,mode:'login',purpose:'draft',
     packet:id,portal,home,tenant,posting:m.url,title:m.title,reqId:m.reqId,approved:true,delivery:!prepare,
-    ...(prepare?{draftVisit:true,instructions:true,signOut:true}:{}),expires:Math.min(now()+265000,expires)}
+    ...(prepare?{draftVisit:true,instructions:true,signOut:true,controlUntil:Math.min(claim.until||0,expires-10000)}:{}),expires:Math.min(now()+265000,expires)}
   const check=()=>current()&&now()<scope.expires
   const release=async()=>{
     need(phase==='login'&&check(),'session')
@@ -101,7 +101,7 @@ export async function approvedDraft({action,id,ticket},{owner,sid,email,expires,
    const recorded=await gate('finish',stage)
    if(recorded?.state!==stage)return {state:'interrupted'}
    const instructions=stage==='assessment'&&typeof proof.instructions==='string'?proof.instructions.slice(0,3600):undefined
-   return {state:'visited',stage,phase,instructions,reason}
+   return {state:'visited',stage,phase,instructions,reason,available:proof?.available===true,detail:proof?.detail}
  }
  const stopped=state=>{
    const code=reason||(phase==='final'?'receipt':'connection')

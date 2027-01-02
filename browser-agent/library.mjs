@@ -25,7 +25,7 @@ export async function readLibrary({base,key},session,action,input,request=fetch)
  const headers={apikey:key,Authorization:'Bearer '+session.access_token}
  const options={headers,credentials:'omit',cache:'no-store',redirect:'error'}
  if(action==='approval'){
-  valid(idOK(input.id)&&['check','continue','approve-once'].includes(input.action))
+  valid(idOK(input.id)&&['check','continue','control','approve-once'].includes(input.action))
   const response=await request('/api/approved-draft',{...options,method:'POST',
    headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(input)})
   if(input.action!=='approve-once'&&response.status===403)return {state:'session'}
