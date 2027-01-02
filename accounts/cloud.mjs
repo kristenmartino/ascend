@@ -77,7 +77,7 @@ export async function isolated(scope,run){
  })
 }
 export const draftFiles=files.filter(x=>!['accounts/runtime.mjs','accounts/rehearsal.mjs'].includes(x)).concat(
- ['accounts/draft-runtime.mjs','executor/reviewed.mjs','executor/vision.mjs','executor/prepare-session.mjs','adapters/workday-controls.mjs','adapters/workday-draft.mjs'])
+ ['accounts/draft-runtime.mjs','executor/reviewed.mjs','executor/browser-stop.mjs','executor/vision.mjs','executor/prepare-session.mjs','adapters/workday-controls.mjs','adapters/workday-history.mjs','adapters/workday-draft.mjs'])
 
 // Trusted operator entry only. Neither the scheduler nor a page may enqueue this.
 export function privateDraft(scope,run){

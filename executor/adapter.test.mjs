@@ -156,7 +156,7 @@ test('a fresh draft check observes history even with an empty heading and cannot
    return p
   }}
   const driver=await signedPage({browser:fixture,scope,current:async()=>true,diagnostic:s=>diag.push(s),reviewHistory:async text=>text.includes('Ab-45 In Progress')})
-  assert.deepEqual(diag,['history draft'])
+  assert.deepEqual(diag,['history unclear'])
   assert.throws(()=>driver.arm('begin'),/read only/)
   driver.arm('resume')
   assert.throws(()=>driver.enter({kind:'fill'}),/read only/)

@@ -6,12 +6,13 @@ import chrome from '@sparticuz/chromium'
 import {prepareWithLogin} from './portal.mjs'
 import {reviewedPlan} from '../executor/reviewed.mjs'
 import {Halt} from '../executor/observe.mjs'
+import {workerStop} from '../executor/browser-stop.mjs'
 
-let seq=0,diag=[]
+let seq=0,diag=[],delivery=false,reason,incident
 async function rpc(data){
  const k=++seq
  const path='/dev/shm/'
- await writeFile(path+'pending',JSON.stringify({...data,diag}),{mode:0o600})
+ await writeFile(path+'pending',JSON.stringify(delivery?data:{...data,diag}),{mode:0o600})
  await rename(path+'pending',path+'out'+k)
  while(Date.now()<deadline){
    try{
@@ -39,20 +40,28 @@ try{
    env:{HOME:root,PATH:process.env.PATH,FONTCONFIG_PATH:'/tmp/fonts',LD_LIBRARY_PATH:libs+'/lib'}})
 
  const {scope}=input
+ delivery=scope.delivery===true
  deadline=scope.expires
  state=await prepareWithLogin({...input,root,launch,stage:x=>state=x},async({browser,current})=>{
-   state='posting'
-   const driver=await signedPage({browser,current,scope,reviewHistory:async text=>(await rpc({view:{history:true,text,fields:[],buttons:[]}})).kind==="draft",diagnostic:x=>diag.push(x)})
+   state='history'
+   const driver=await signedPage({browser,current,scope,reviewHistory:delivery?undefined:async text=>(await rpc({view:{history:true,text,fields:[],buttons:[]}})).kind==="draft",diagnostic:x=>{
+    if(x==='opening posting')state='posting'
+    if(!delivery)diag.push(x)
+    else if(x==='restricted')incident='restricted'
+    else if(!incident&&/^save error |^questionnaire transport failed/.test(x))incident='save'
+   }})
    state='draft'
-   const deliver=scope.delivery===true
    const verdict=await prepareSession({page:driver.page,driver,current,
     vision:({images,scene})=>rpc({images:images.map(i=>i.toString('base64')),scene}),
-    review:deliver?reviewedPlan(input.inventory,input.packet):(view,readback)=>rpc({view,readback}),
-    authorize:deliver?async gate=>(await rpc({gate})).allow===true:undefined})
-   if(deliver&&verdict?.state==='confirmed')receipt=verdict.proof
+    review:delivery?reviewedPlan(input.inventory,input.packet,driver.resume):(view,readback)=>rpc({view,readback}),
+    authorize:delivery?async gate=>(await rpc({gate})).allow===true:undefined})
+   if(delivery&&verdict?.state==='confirmed')receipt=verdict.proof
    return 'closed'
  },scope.signOut===true?browser=>signOutDraft(browser,scope,x=>diag.push(x)):undefined)
-}catch(e){state+=' '+(e instanceof Halt?e.message:e.name)}
-await writeFile('/dev/shm/end',JSON.stringify({state,receipt}),{mode:0o600})
+}catch(e){
+ reason=incident||workerStop(state,e instanceof Halt?e.message:'')
+ if(!delivery)state+=' '+(e instanceof Halt?e.message:e.name)
+}
+await writeFile('/dev/shm/end',JSON.stringify(delivery?{reason,receipt}:{state,receipt}),{mode:0o600})
 import {signedPage,signOutDraft} from '../adapters/workday-controls.mjs'
 import {prepareSession} from '../executor/prepare-session.mjs'

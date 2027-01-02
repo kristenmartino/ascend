@@ -1,3 +1,4 @@
+import {observeHistory,candidateHistory} from './workday-history.mjs'
 import {requireStep as need,normalize} from '../executor/observe.mjs'
 import {workdayDraft,telemetry} from './workday-draft.mjs'
 import {setTimeout as wait} from 'node:timers/promises'
@@ -37,6 +38,7 @@ export async function signedPage({browser,scope,current,diagnostic,reviewHistory
  await page.setViewport({width:1440,height:1150})
  await page.setBypassServiceWorker(true)
  await page.setRequestInterception(true)
+ let resume=false
  let blocked=false,editing=false,request,accepted=false,fileOK=false
  page.on('response',r=>{
    if(request&&r.request()===request&&r.ok())accepted=true
@@ -91,25 +93,30 @@ export async function signedPage({browser,scope,current,diagnostic,reviewHistory
       ['GET','OPTIONS','HEAD'].includes(r.method())&&fence.permits(r.url(),r.method())
     ;(ok?r.continue():r.abort()).catch(()=>{})
    })
-   await history.goto(url,{waitUntil:'domcontentloaded'})
+   const response=await history.goto(url,{waitUntil:'domcontentloaded'})
+   need(response?.status()!==429,'restricted')
+   need(response?.ok()&&history.url()===url,'history_load')
    await wait(6800)
-   const state=await history.evaluate(({mailbox,title,reqId})=>{
-    const text=document.body.innerText
-    if(!text.toLowerCase().includes(mailbox)||!/My Applications/i.test(text))return 'unverified'
-    const matching=[...document.querySelectorAll('tr,[role=row],li')].filter(r=>r.innerText.includes(title)||r.innerText.includes(reqId))
-    if(matching.length===1&&/draft|in progress|continue application/i.test(matching[0].innerText)&&!/submitted|received|under consideration|withdraw/i.test(matching[0].innerText))return 'draft'
-    if((text.includes(title)||text.includes(reqId))&&/continue application|draft/i.test(text)&&!/submitted|received|under consideration|withdraw/i.test(text))return 'possibleDraft'
-    if(/You have no applications/i.test(text)&&!matching.length&&!text.includes(reqId)&&!text.includes(title))return 'empty'
-    return 'check'
-   },{mailbox:scope.mailbox,title:scope.title,reqId:scope.reqId})
+   const read=async()=>candidateHistory(await history.evaluate(observeHistory),scope)
+   const state=await read()
    diagnostic('history '+state)
-   if(state!=='empty'||scope.verifyDraft===true){
+   if(scope.delivery===true){
+    need(['empty','other','draft'].includes(state),'history_'+state)
+    await wait(350)
+    need(history.url()===url&&await read()===state&&await current(),'history_changed')
+    resume=state==='draft'
+   }else if(state!=='empty'||scope.verifyDraft===true){
     const record=await history.evaluate(()=>document.body.innerText.slice(0,5500))
-    need(state!=='unverified'&&typeof reviewHistory==='function'&&await reviewHistory(record)===true&&await current(),'history')
+    need(!['identity','challenge','prior','incomplete'].includes(state)&&typeof reviewHistory==='function'&&await reviewHistory(record)===true&&await current(),'history')
    }
  }finally{await history.close()}
+ if(scope.delivery===true)diagnostic('opening posting')
  await open()
- return {page,action:navigation,
+ return {page,resume,action(state,kind){
+   const action=navigation(state,kind)
+   if(scope.delivery===true&&kind==='resume')need(resume&&action&&normalize(action.label)!=='continue','history_changed')
+   return action
+  },
   finalControl(state){
    const list=state.buttons.filter(x=>/^submit( application)?$/i.test(x.label)&&x.type==='pageFooterNextButton')
    if(page.url()===scope.posting+'/apply/applyManually'&&state.review&&!state.challenge&&!state.invalid&&!blocked&&fileOK&&list.length===1)return {...list[0],kind:'final'}
@@ -134,6 +141,9 @@ export async function signedPage({browser,scope,current,diagnostic,reviewHistory
   valid:async()=>!blocked&&fence.location(page.url())&&await page.evaluate(email=>document.body.innerText.toLowerCase().includes(email),scope.mailbox),
   arm(kind){
    if(scope.verifyDraft===true){need(['resume','open'].includes(kind),'read only');return}
+   if(scope.delivery===true&&!editing){
+    need(resume?kind==='resume':kind==='begin'||kind==='open','history_changed')
+   }
    if(!editing&&['begin','resume'].includes(kind)){fence.edit(kind==='resume');editing=true}
   },
   control:async action=>page.evaluateHandle(id=>document.querySelectorAll('button,a,[role=button]')[id],action.id),

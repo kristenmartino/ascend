@@ -1,3 +1,5 @@
+import {stopCode} from '../executor/browser-stop.mjs'
+import {Halt} from '../executor/observe.mjs'
 import {randomUUID,createHmac} from 'node:crypto'
 import {hash,requireThat as need} from '../review/material.mjs'
 import {bindHistory,priorIssue} from '../history/prior.mjs'
@@ -60,7 +62,7 @@ export async function approvedDraft({action,id,ticket},{owner,sid,email,expires,
  const claim=await gate('claim',ready.generation,latest=>current()&&now()<validUntil&&
    latest.email===email&&latest.count===ready.count&&matches(latest))
  if(claim?.state!=='claimed')return {state:claim?.state||'locked'}
- let phase='login',proof
+ let phase='login',proof,reason
  try{
   const scope={applicant:owner,session:attempt,account:ready.account,mailbox:email,mode:'login',purpose:'draft',
     packet:id,portal,home,tenant,posting:m.url,title:m.title,reqId:m.reqId,approved:true,delivery:true,expires:Math.min(now()+265000,expires)}
@@ -79,10 +81,17 @@ export async function approvedDraft({action,id,ticket},{owner,sid,email,expires,
     return true
   }
   proof=await execute({packet,scope,release,authorize,current:check})
- }catch{/* Never expose browser text, identity, provider errors or login details. */}
+ }catch(error){
+  reason=stopCode(error instanceof Halt?error.message:null,phase==='login'?'login':'connection')
+ }
+ const stopped=state=>{
+   const code=reason||(phase==='final'?'receipt':'connection')
+   console.warn('Reviewed browser stopped',phase,code)
+   return {state,phase,reason:code}
+ }
  try{
   if(phase==='final'&&/^[0-9a-f]{64}$/.test(proof))return {state:(await gate('confirmed',proof))?.state||'unknown'}
   const result=await gate('stop')
-  return {state:result?.state||'unknown',phase}
- }catch{return {state:'unknown'}}
+  return stopped(result?.state||'unknown')
+ }catch{return stopped('unknown')}
 }

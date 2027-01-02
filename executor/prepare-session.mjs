@@ -10,7 +10,8 @@ export async function prepareSession({page,current,driver,vision,review,authoriz
  for(let round=0;round<100;round++){
   need(await valid(),'session')
   const state=await driver.inspect()
-  need(!state.challenge&&!state.applied,'blocked')
+  need(!state.challenge,'challenge')
+  need(!state.applied,'history_prior')
   const key=hash(state)
   const plan=await review(state,readback)
   if(plan.kind==='stop')return
